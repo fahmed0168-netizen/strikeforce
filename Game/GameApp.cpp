@@ -214,6 +214,8 @@ void GameApp::processInput(double frameDelta) {
         if (input.keyPressed(Key::Digit3)) m_arsenal.equipById("smg");
         if (input.keyPressed(Key::Digit4)) m_arsenal.equipById("shotgun");
         if (input.keyPressed(Key::Digit5)) m_arsenal.equipById("sniper");
+        if (input.keyPressed(Key::Digit6)) m_arsenal.equipById("machinegun");
+        if (input.keyPressed(Key::Digit7)) m_arsenal.equipById("knife");
         if (input.keyPressed(Key::Q)) m_arsenal.cycleWeapon(-1);
         if (input.keyPressed(Key::E)) m_arsenal.cycleWeapon(1);
         if (input.mousePressed(0)) m_triggerEdge = true;

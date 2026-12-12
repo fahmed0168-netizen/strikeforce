@@ -45,6 +45,8 @@ Key translateKey(int glfwKey) {
     case GLFW_KEY_3: return Key::Digit3;
     case GLFW_KEY_4: return Key::Digit4;
     case GLFW_KEY_5: return Key::Digit5;
+    case GLFW_KEY_6: return Key::Digit6;
+    case GLFW_KEY_7: return Key::Digit7;
     case GLFW_KEY_UP: return Key::Up;
     case GLFW_KEY_DOWN: return Key::Down;
     case GLFW_KEY_LEFT: return Key::Left;

@@ -534,6 +534,46 @@ void testArsenalFireAndReload() {
     CHECK(arsenal.magazineAmmo() == magazineSize);
 }
 
+void testAllSevenWeaponsEquipAndFire() {
+    // The spec asks for seven weapon categories. This test exists so a weapon
+    // cannot quietly drop out of the data file or lose its key binding.
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    CHECK(database.size() == 7);
+
+    const char* ids[] = {"pistol", "rifle", "smg", "shotgun", "sniper", "machinegun", "knife"};
+    const char* categories[] = {"pistol",     "assault_rifle", "smg",          "shotgun",
+                                "sniper_rifle", "machine_gun",  "melee"};
+    for (int i = 0; i < 7; ++i) {
+        const sf::WeaponDefinition* definition = database.find(ids[i]);
+        CHECK(definition != nullptr);
+        if (!definition) continue;
+        CHECK(definition->category == categories[i]);
+
+        sf::Arsenal arsenal;
+        arsenal.reset(database);
+        // Every weapon must be reachable by its id, including the one already
+        // in hand at spawn (equipping it again is a no-op by design).
+        if (arsenal.current().id != ids[i]) CHECK(arsenal.equipById(ids[i]));
+        CHECK(arsenal.current().id == ids[i]);
+        arsenal.update(0.6f); // finish the switch
+
+        const int magazineBefore = arsenal.magazineAmmo();
+        sf::ShotRequest shot;
+        CHECK(arsenal.updateTrigger(true, true, 0.0f, &shot));
+        CHECK(shot.fired);
+        CHECK(shot.damage > 0.0f);
+        if (definition->category == "melee") {
+            // A knife has no magazine to empty.
+            CHECK(arsenal.magazineAmmo() == magazineBefore);
+            CHECK(shot.range < 5.0f);
+        } else {
+            CHECK(arsenal.magazineAmmo() == magazineBefore - 1);
+        }
+    }
+}
+
 void testCombatHitscan() {
     sf::Scene scene;
     sf::CollisionWorld world;
@@ -745,6 +785,7 @@ int main() {
 
     testWeaponData();
     testArsenalFireAndReload();
+    testAllSevenWeaponsEquipAndFire();
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();

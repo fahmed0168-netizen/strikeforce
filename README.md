@@ -31,7 +31,7 @@ the executable; if anything fails at startup, that file says what.
 | `Ctrl` or `C` | Crouch |
 | Left mouse | Fire |
 | `R` | Reload |
-| `1`-`5` | Pistol, rifle, SMG, shotgun, sniper |
+| `1`-`7` | Pistol, rifle, SMG, shotgun, sniper, machine gun, knife |
 | `Q` / `E` | Cycle weapons |
 | `F1` `F2` `F3` | Quality preset LOW / MEDIUM / HIGH |
 | `F4` | Toggle the debug HUD |

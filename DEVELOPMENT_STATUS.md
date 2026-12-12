@@ -43,7 +43,7 @@ environment without passing through geometry (M2), in a Windows x64 build.
 | Data driven weapon table (7 weapons, all categories) | done | `Assets/Data/weapons.wpn`, parsed by `Game/Weapons.cpp` |
 | Firing modes single / auto / burst | done | `Arsenal::updateTrigger`, unit tested |
 | Fire interval, magazine, reserve, reload accounting | done | unit tested |
-| Weapon switching with a draw delay | done | `1`-`5`, `Q`/`E`, ammo kept per weapon |
+| Weapon switching with a draw delay | done | `1`-`7`, `Q`/`E`, ammo kept per weapon |
 | Hitscan hit detection against level and targets | done | `CollisionWorld::raycast`, `CombatSystem::resolveShot` |
 | Damage falloff and headshot multipliers | done | unit tested (40 body / 120 head at 10 m) |
 | Recoil and movement spread | done | camera kick per shot, spread grows with speed |
