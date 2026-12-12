@@ -82,6 +82,18 @@ bool readTextFile(const std::string& path, std::string& outContents) {
     return true;
 }
 
+bool readBinaryFile(const std::string& path, std::vector<unsigned char>& outBytes) {
+    std::ifstream file(path, std::ios::in | std::ios::binary);
+    if (!file.is_open()) return false;
+    file.seekg(0, std::ios::end);
+    const std::streamoff size = file.tellg();
+    if (size <= 0) return false;
+    file.seekg(0, std::ios::beg);
+    outBytes.resize(static_cast<std::size_t>(size));
+    file.read(reinterpret_cast<char*>(outBytes.data()), size);
+    return file.good();
+}
+
 bool writeTextFile(const std::string& path, const std::string& contents) {
     std::ofstream file(path, std::ios::out | std::ios::binary | std::ios::trunc);
     if (!file.is_open()) return false;

@@ -8,6 +8,7 @@
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
 #include "Game/Economy.h"
+#include "Audio/Audio.h"
 #include "Game/BuyMenu.h"
 #include "Game/Round.h"
 #include "Game/CombatSystem.h"
@@ -120,6 +121,12 @@ private:
     std::vector<ActorView> m_actors;
     RoundManager m_round;
     BuyMenu m_buyMenu;
+    Audio m_audio;
+    float m_volume = 0.8f;
+    float m_footstepTimer = 0.0f;
+    float m_bombBeepTimer = 0.0f;
+    bool m_wasGrounded = true;
+    SoundId m_lastWeaponSound = SoundId::RifleShot;
     bool m_buyMenuOpen = false;
     Economy m_economy;
     int m_playerMoney = 800;

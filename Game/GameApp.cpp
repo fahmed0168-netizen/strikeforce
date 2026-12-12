@@ -212,6 +212,17 @@ bool GameApp::initialize(const AppOptions& options) {
     }
 
     m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
+
+    {
+        std::string audioError;
+        if (m_audio.init(&audioError)) {
+            m_audio.loadFromDirectory(fsutil::assetPath("Sounds"));
+            m_audio.setMasterVolume(m_volume);
+        } else {
+            SF_WARN("Audio disabled: %s", audioError.c_str());
+        }
+    }
+
     loadSettings();
 
     m_player.configure(PlayerConfig());
@@ -249,6 +260,7 @@ bool GameApp::initialize(const AppOptions& options) {
 
 void GameApp::shutdown() {
     saveSettings();
+    m_audio.shutdown();
     if (kCombatEnabled) m_lines.shutdown();
     m_overlay.shutdown();
     m_renderer.shutdown();
@@ -321,7 +333,7 @@ void GameApp::processInput(double frameDelta) {
     }
 
     if (kCombatEnabled) {
-        if (input.keyPressed(Key::R)) m_arsenal.startReload();
+        if (input.keyPressed(Key::R) && m_arsenal.startReload()) m_audio.play(SoundId::Reload, 0.6f);
         if (input.keyPressed(Key::Digit1)) m_arsenal.equipById("pistol");
         if (input.keyPressed(Key::Digit2)) m_arsenal.equipById("rifle");
         if (input.keyPressed(Key::Digit3)) m_arsenal.equipById("smg");
@@ -351,6 +363,7 @@ void GameApp::processInput(double frameDelta) {
                     m_arsenal.refillWeapon(bought);
                     m_arsenal.equipById(bought);
                 }
+                m_audio.play(SoundId::Purchase, 0.6f);
                 SF_INFO("Bought %s, $%d left", bought.c_str(), m_playerMoney);
             }
         } else {
@@ -427,6 +440,16 @@ void GameApp::simulate(double stepSeconds) {
     const float horizontalSpeed =
         std::sqrt(playerVelocity.x * playerVelocity.x + playerVelocity.z * playerVelocity.z);
     const bool roundLive = m_round.phase() == RoundPhase::Live;
+    {
+        const std::string& weapon = m_arsenal.current().id;
+        if (weapon == "pistol") m_lastWeaponSound = SoundId::PistolShot;
+        else if (weapon == "rifle") m_lastWeaponSound = SoundId::RifleShot;
+        else if (weapon == "smg") m_lastWeaponSound = SoundId::SmgShot;
+        else if (weapon == "shotgun") m_lastWeaponSound = SoundId::ShotgunShot;
+        else if (weapon == "sniper") m_lastWeaponSound = SoundId::SniperShot;
+        else if (weapon == "machinegun") m_lastWeaponSound = SoundId::MachineGunShot;
+        else if (weapon == "knife") m_lastWeaponSound = SoundId::KnifeSwing;
+    }
     ShotRequest shot;
     if (roundLive && m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot)) {
         const float yawRadians = radiansf(m_player.yaw());
@@ -465,6 +488,7 @@ void GameApp::simulate(double stepSeconds) {
                     const bool killed = bot.applyDamage(damage);
                     m_botHitTimer = 0.16f;
                     m_combat.registerExternalHit(damage, killed, "BOT");
+                    m_audio.play(killed ? SoundId::KillMarker : SoundId::HitMarker, 0.8f);
                     if (killed) {
                         ++m_botKills;
                         m_playerMoney = m_economy.awardKill(kPlayerTeam, m_playerMoney, false);
@@ -475,6 +499,7 @@ void GameApp::simulate(double stepSeconds) {
         }
 
         m_muzzleFlash = 0.055f;
+        m_audio.play(m_lastWeaponSound, 0.9f, 0.96f + 0.08f * Arsenal::nextRandom(&m_randomState));
         m_weaponKick = std::min(1.0f, m_weaponKick + 0.35f);
         // Recoil kicks the view up; the player brings it back down.
         m_player.setViewAngles(
@@ -482,7 +507,7 @@ void GameApp::simulate(double stepSeconds) {
             m_player.pitch() + shot.recoilDegrees);
     }
     if (m_arsenal.magazineAmmo() == 0 && !m_arsenal.reloading()) {
-        m_arsenal.startReload();
+        if (m_arsenal.startReload()) m_audio.play(SoundId::Reload, 0.6f);
     }
     m_combat.update(step, m_scene);
 
@@ -490,6 +515,27 @@ void GameApp::simulate(double stepSeconds) {
         updateBots(step);
         updateRound(step);
         if (m_botHitTimer > 0.0f) m_botHitTimer -= step;
+    }
+
+    // Footsteps and the jump/land pair.
+    {
+        const bool grounded = m_player.grounded();
+        const float speed = std::sqrt(m_player.velocity().x * m_player.velocity().x +
+                                      m_player.velocity().z * m_player.velocity().z);
+        if (grounded && !m_wasGrounded) m_audio.play(SoundId::Land, 0.4f);
+        if (!grounded && m_wasGrounded && m_player.velocity().y > 1.0f) {
+            m_audio.play(SoundId::Jump, 0.35f);
+        }
+        if (grounded && speed > 1.2f) {
+            m_footstepTimer -= step;
+            if (m_footstepTimer <= 0.0f) {
+                m_audio.play(SoundId::Footstep, 0.28f, 0.92f + 0.16f * static_cast<float>(m_randomState % 7) / 7.0f);
+                m_footstepTimer = speed > 6.0f ? 0.30f : 0.44f;
+            }
+        } else {
+            m_footstepTimer = 0.0f;
+        }
+        m_wasGrounded = grounded;
     }
 
     // Verification: the capsule must never end a step inside geometry.
@@ -845,6 +891,9 @@ void GameApp::loadSettings() {
         if (key == "sensitivity") {
             m_sensitivity = clampf(static_cast<float>(std::atof(value.c_str())), kMinSensitivity,
                                    kMaxSensitivity);
+        } else if (key == "volume") {
+            m_volume = clampf(static_cast<float>(std::atof(value.c_str())), 0.0f, 1.0f);
+            m_audio.setMasterVolume(m_volume);
         } else if (key == "fov") {
             m_fieldOfView = clampf(static_cast<float>(std::atof(value.c_str())), kMinFieldOfView,
                                    kMaxFieldOfView);
@@ -861,8 +910,8 @@ void GameApp::loadSettings() {
 void GameApp::saveSettings() const {
     if (m_settingsPath.empty()) return;
     char buffer[256];
-    std::snprintf(buffer, sizeof(buffer), "sensitivity %.3f\nfov %.0f\npreset %s\n",
-                  m_sensitivity, m_fieldOfView, m_renderer.preset().name.c_str());
+    std::snprintf(buffer, sizeof(buffer), "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\n",
+                  m_sensitivity, m_fieldOfView, m_volume, m_renderer.preset().name.c_str());
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }
@@ -1005,6 +1054,10 @@ void GameApp::resolveBotShots(float stepSeconds) {
             }
         }
 
+        const float distance = glm::length(shot.origin - m_player.eyePosition());
+        m_audio.play(SoundId::RifleShot, std::clamp(0.55f - distance * 0.006f, 0.05f, 0.55f),
+                     0.92f + 0.1f * static_cast<float>(m_randomState % 5) / 5.0f);
+
         m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
                         glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
     }
@@ -1125,9 +1178,21 @@ void GameApp::updateRound(float stepSeconds) {
     if (bombBefore == BombState::Carried && m_round.bomb() == BombState::Planted) {
         m_bombPosition = m_player.feetPosition();
         m_bombPlantedThisRound = true;
+        m_audio.play(SoundId::BombPlanted, 0.7f);
+        m_bombBeepTimer = 0.0f;
         placeBombVisual(true);
         SF_INFO("Bomb planted by the player; %.0f s fuse", m_round.bombTimeRemaining());
     }
+    if (m_round.bomb() == BombState::Planted) {
+        // The beep speeds up as the fuse runs down.
+        m_bombBeepTimer -= stepSeconds;
+        if (m_bombBeepTimer <= 0.0f) {
+            const float fuse = std::max(0.05f, m_round.bombTimeRemaining() / m_round.config().bombFuseSeconds);
+            m_audio.play(SoundId::BombBeep, 0.5f, 0.9f + 0.6f * (1.0f - fuse));
+            m_bombBeepTimer = std::max(0.12f, 1.0f * fuse);
+        }
+    }
+
     if (m_round.phase() == RoundPhase::Ended && !m_roundSettled) {
         m_roundSettled = true;
         const auto awards = m_economy.settleRound(m_round.lastWinner(), m_round.lastReason(),
@@ -1135,6 +1200,10 @@ void GameApp::updateRound(float stepSeconds) {
         // The player is always on team 0, so their wallet takes team 0's award
         // whether that team won or lost.
         m_playerMoney = m_economy.clampMoney(m_playerMoney + awards[kPlayerTeam].money);
+        if (m_round.lastReason() == RoundEndReason::BombDefuse) {
+            m_audio.play(SoundId::BombDefused, 0.7f);
+        }
+        m_audio.play(m_round.lastWinner() == kPlayerTeam ? SoundId::RoundWin : SoundId::RoundLose, 0.7f);
         SF_INFO("Round %d: %s, +$%d, wallet $%d", m_round.roundNumber(),
                 roundEndReasonName(m_round.lastReason()), awards[kPlayerTeam].money, m_playerMoney);
     }
@@ -1153,6 +1222,7 @@ void GameApp::updateRound(float stepSeconds) {
         m_roundSettled = false;
         m_bombPlantedThisRound = false;
         beginRoundSpawns();
+        m_audio.play(SoundId::RoundStart, 0.6f);
     }
 }
 
@@ -1297,6 +1367,14 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
         char buffer[96];
         std::snprintf(buffer, sizeof(buffer), "bots %d", count);
         setOutput(buffer);
+        return true;
+    }
+    if (command == "volume") {
+        const float value = static_cast<float>(std::atof(arguments.c_str()));
+        if (value >= 0.0f) m_volume = clampf(value, 0.0f, 1.0f);
+        m_audio.setMasterVolume(m_volume);
+        saveSettings();
+        setOutput("volume " + formatFloat(m_volume, 2));
         return true;
     }
     if (command == "settings") {
@@ -1468,10 +1546,10 @@ int GameApp::run(const AppOptions& options) {
             lastPhase = m_round.phase();
         }
         SF_INFO("MATCH_CHECK_OK simulated=%.1fs rounds=%d score=%d-%d phase=%s last_reason=%s wallet=%d "
-                "player_alive=%d max_penetration=%.5f",
+                "player_alive=%d max_penetration=%.5f sounds_played=%d",
                 elapsed, roundsSeen, m_round.score(kPlayerTeam), m_round.score(kEnemyTeam),
                 roundPhaseName(lastPhase), roundEndReasonName(m_round.lastReason()), m_playerMoney,
-                m_playerAlive ? 1 : 0, m_maxPenetration);
+                m_playerAlive ? 1 : 0, m_maxPenetration, m_audio.playsStarted());
         shutdown();
         return 0;
     }
