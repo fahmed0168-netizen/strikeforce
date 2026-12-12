@@ -685,6 +685,8 @@ void GameApp::simulate(double stepSeconds) {
     m_playerInput.jump = input.keyDown(Key::Space);
     m_playerInput.crouch = input.keyDown(Key::LeftControl) || input.keyDown(Key::C);
 
+    if (!m_walkWaypoints.empty()) updateWalkRoute(step);
+
     m_previousEyePosition = m_player.eyePosition();
     m_previousYawDegrees = m_player.yaw();
     m_previousPitchDegrees = m_player.pitch();
@@ -780,7 +782,7 @@ void GameApp::simulate(double stepSeconds) {
     }
     m_combat.update(step, m_scene);
 
-    if (kCombatEnabled && m_nav.valid()) {
+    if (kCombatEnabled && m_nav.valid() && m_walkWaypoints.empty()) {
         updateBots(step);
         updateRound(step);
         if (m_botHitTimer > 0.0f) m_botHitTimer -= step;
@@ -911,6 +913,13 @@ void GameApp::buildOverlay() {
     const int height = m_renderer.viewportHeight();
     if (width <= 0 || height <= 0) return;
 
+    if (!m_walkWaypoints.empty()) {
+        if (m_walkRouteName == "tour") {
+            m_overlay.drawRect(14, 14, 185, 29, glm::vec4(0.04f, 0.06f, 0.08f, 0.88f));
+            m_overlay.drawTextShadowed(24, 19, glm::vec4(0.97f, 0.95f, 0.86f, 1.0f), m_tourArea, 0.9f);
+        }
+        return;
+    }
     if (menuIsOpen()) {
         drawMenu();
         return;   // drawFrame renders the batch
@@ -1185,6 +1194,12 @@ void GameApp::drawFrame() {
         m_stats.endFrame();
         return;
     }
+    if (m_walkRouteName == "tour") {
+        buildOverlay();
+        m_overlay.render(m_renderer.viewportWidth(), m_renderer.viewportHeight());
+        m_stats.endFrame();
+        return;
+    }
     m_lines.render(m_camera);
 
     // Held weapon, built from parts in view space after the depth buffer is
@@ -1245,6 +1260,66 @@ void GameApp::drawFrame() {
     m_stats.endFrame();
 }
 
+
+bool GameApp::updateWalkRoute(float stepSeconds) {
+    if (m_walkFinished) return true;
+    if (m_tourHoldRemaining > 0.0f) {
+        m_tourHoldRemaining -= stepSeconds;
+        const float turn = std::remainder(m_tourLookYaw - m_player.yaw(), 360.0f);
+        m_player.setViewAngles(m_player.yaw() + std::clamp(turn, -22.0f * stepSeconds, 22.0f * stepSeconds), 0.0f);
+        m_playerInput = {};
+        m_walkSeconds += stepSeconds;
+        return true;
+    }
+    if (m_walkSeconds > 50.0f) {
+        m_walkFinished = true;
+        SF_WARN("WALK_ROUTE_FAILED route=%s stuck at waypoint %zu after %.1f s at x=%.2f z=%.2f",
+                m_walkRouteName.c_str(), m_walkIndex, static_cast<double>(m_walkSeconds),
+                static_cast<double>(m_player.feetPosition().x), static_cast<double>(m_player.feetPosition().z));
+        m_running = false;
+        return true;
+    }
+    if (m_walkIndex >= m_walkWaypoints.size()) {
+        m_walkFinished = true;
+        SF_INFO("WALK_ROUTE_OK route=%s seconds=%.2f waypoints=%zu", m_walkRouteName.c_str(),
+                static_cast<double>(m_walkSeconds), m_walkWaypoints.size());
+        m_running = false;
+        return true;
+    }
+    const glm::vec3 target = m_walkWaypoints[m_walkIndex];
+    const glm::vec3 feet = m_player.feetPosition();
+    glm::vec3 delta(target.x - feet.x, 0.0f, target.z - feet.z);
+    const float distance = glm::length(delta);
+    if (distance < 0.36f && std::abs(target.y - feet.y) < 0.27f) {
+        SF_INFO("WALK_WAYPOINT %zu (%.1f, %.1f) at %.2f s", m_walkIndex,
+                static_cast<double>(target.x), static_cast<double>(target.z),
+                static_cast<double>(m_walkSeconds));
+        if (m_walkRouteName == "tour") {
+            switch (m_walkIndex) {
+                case 0: m_tourHoldRemaining = 3.5f; m_tourLookYaw = -32.0f; break;
+                case 2: m_tourArea = "A Short"; break;
+                case 6: m_tourArea = "Site A"; m_tourHoldRemaining = 8.0f; m_tourLookYaw = -155.0f; break;
+                case 9: m_tourArea = "Mid Crossing"; m_tourHoldRemaining = 8.0f; m_tourLookYaw = -104.0f; break;
+                case 10: m_tourArea = "B Tunnel"; break;
+                case 14: m_tourArea = "Site B"; m_tourHoldRemaining = 8.0f; m_tourLookYaw = 121.0f; break;
+                default: break;
+            }
+        }
+        ++m_walkIndex;
+        return updateWalkRoute(stepSeconds);
+    }
+    if (distance > 1e-4f) delta /= distance;
+    // Face the way the route goes, so the walk is a real player's walk.
+    const float yaw = std::atan2(delta.z, delta.x) * 57.2957795f;
+    const float turn = std::remainder(yaw - m_player.yaw(), 360.0f);
+    m_player.setViewAngles(m_player.yaw() + std::clamp(turn, -150.0f * stepSeconds, 150.0f * stepSeconds), 0.0f);
+    m_playerInput.wishDirection = delta;
+    m_playerInput.sprint = false;
+    m_playerInput.jump = false;
+    m_playerInput.crouch = false;
+    m_walkSeconds += stepSeconds;
+    return true;
+}
 
 void GameApp::buildHeldWeapons() {
     m_heldWeapons.clear();
@@ -1358,11 +1433,9 @@ void GameApp::saveSettings() const {
 }
 
 void GameApp::spawnBots(int count) {
-    static const glm::vec3 kBotSpawns[] = {
-        glm::vec3(16.0f, 0.0f, -14.0f), glm::vec3(-16.5f, 0.0f, -10.0f),
-        glm::vec3(17.0f, 0.0f, 12.5f),  glm::vec3(-6.0f, 0.0f, -16.0f),
-        glm::vec3(4.0f, 0.0f, 24.0f),   glm::vec3(-18.0f, 0.0f, 4.0f)};
-    const int available = static_cast<int>(sizeof(kBotSpawns) / sizeof(kBotSpawns[0]));
+    const glm::vec3 allySpawns[] = {{-1.5f, 0, 26.5f}, {1.5f, 0, 26.5f}};
+    const glm::vec3 defenderSpawns[] = {{0, 0, -26}, {-1.5f, 0, -26.5f}, {1.5f, 0, -26.5f}, {3, 0, -26.5f}};
+    constexpr int available = 6;
     const int total = std::clamp(count, 0, available);
     // At least one bot has to be an enemy, otherwise a round ends the moment it
     // starts; any bots beyond that split into allies and enemies.
@@ -1370,14 +1443,17 @@ void GameApp::spawnBots(int count) {
     m_allyCount = allies;
 
     m_bots.clear();
+    m_botSpawnFeet.clear();
     m_botRigs.clear();
     m_botWalkPhase.clear();
     m_botFall.clear();
     m_botLastFeet.clear();
     for (int i = 0; i < total; ++i) {
         Bot bot;
-        const glm::vec3 spot = m_nav.nearestWalkable(kBotSpawns[i]);
-        bot.spawn(spot, i % 2 == 0 ? 180.0f : 0.0f);
+        const glm::vec3 spot = i < allies ? allySpawns[i] : defenderSpawns[i - allies];
+        const float yaw = i < allies ? m_spawnPoint.yawDegrees : -2.0f;
+        bot.spawn(spot, yaw);
+        m_botSpawnFeet.push_back(spot);
         // The first kAllyCount bots are on the player's side, the rest are the
         // enemy team. Same code, same perception, different team number.
         bot.setTeam(i < allies ? kPlayerTeam : kEnemyTeam);
@@ -1552,9 +1628,9 @@ void GameApp::beginRoundSpawns() {
     placeBombVisual(false);
 
     for (size_t i = 0; i < m_bots.size(); ++i) {
-        const glm::vec3 spot = m_nav.valid() ? m_nav.nearestWalkable(m_bots[i].feetPosition())
-                                             : m_bots[i].feetPosition();
-        m_bots[i].spawn(spot, m_bots[i].yawDegrees());
+        const glm::vec3 spot = m_botSpawnFeet[i];
+        const float yaw = static_cast<int>(i) < m_allyCount ? m_spawnPoint.yawDegrees : -2.0f;
+        m_bots[i].spawn(spot, yaw);
         m_bots[i].setTeam(static_cast<int>(i) < m_allyCount ? kPlayerTeam : kEnemyTeam);
         if (i < m_botFall.size()) {
             m_botFall[i] = 0.0f;
@@ -2161,6 +2237,108 @@ int GameApp::run(const AppOptions& options) {
     if (!initialize(options)) {
         shutdown();
         return 1;
+    }
+
+    if (options.walkRoute == "bot-check") {
+        int failed = 0;
+        const glm::vec3 starts[] = {m_spawnPoint.feetPosition, {0, 0, -26}};
+        const glm::vec3 goals[] = {m_bombSites.siteA, m_bombSites.siteB, {3.8f, 2.4f, -8.5f}};
+        const char* names[] = {"A", "B", "Catwalk"};
+        for (int team = 0; team < 2; ++team) {
+            for (int site = 0; site < 3; ++site) {
+                Bot bot;
+                bot.spawn(starts[team], 0.0f);
+                bot.setTeam(team);
+                bot.investigate(goals[site]);
+                const std::vector<ActorView> actors;
+                int tick = 0;
+                while (tick < 3600 && glm::length(bot.feetPosition() - goals[site]) > 1.5f) {
+                    bot.update(1.0f / 120.0f, m_nav, m_world, actors, -1, nullptr);
+                    ++tick;
+                }
+                const bool pass = glm::length(bot.feetPosition() - goals[site]) <= 1.5f;
+                failed += !pass;
+                SF_INFO("BOT_ROUTE %s to %s %s %.2fs at %.2f %.2f %.2f", team == 0 ? "Attack" : "Defend",
+                        names[site], pass ? "PASS" : "FAIL", tick / 120.0,
+                        double(bot.feetPosition().x), double(bot.feetPosition().y), double(bot.feetPosition().z));
+            }
+        }
+        shutdown();
+        return failed ? 1 : 0;
+    }
+
+    if (!options.walkRoute.empty()) {
+        // Routes as a player walks them, in world metres, from the design doc.
+        struct Route {
+            const char* name;
+            std::vector<glm::vec3> points;
+        };
+        const std::vector<Route> routes = {
+            {"tour", {{0,0,26}, {11,0,24}, {14,0,20}, {14.3f,0,16}, {14.5f,0,12}, {16,0,8}, {17,0,5},
+                      {12,0,2}, {7,0,0}, {0,0,0}, {-10.1f,0,0}, {-10.1f,0,-3}, {-10.1f,0,-14}, {-13,0,-14}, {-18,0,-14}}},
+            {"Catwalk", {{0,0,26}, {11,0,24}, {14,0,20}, {10,0,15}, {2,0,13}, {0,0,9},
+                         {0,0,0}, {3.8f,0,0}, {3.8f,2.4f,-8.5f}}},
+            {"A-short", {{0, 0, 26}, {11, 0, 24}, {14, 0, 20}, {14.3f, 0, 16}, {14.5f, 0, 12},
+                         {16, 0, 8}, {17, 0, 5}}},
+            {"A-mid", {{0, 0, 26}, {11, 0, 24}, {14, 0, 20}, {10, 0, 15}, {2, 0, 13}, {0, 0, 9},
+                       {0, 0, 0}, {7, 0, 0}, {12, 0, 2}, {17, 0, 5}}},
+            {"B-long", {{0, 0, 26}, {-13, 0, 24}, {-18, 0, 20}, {-20, 0, 16}, {-20, 0, 6},
+                        {-20, 0, -3}, {-18, 0, -9}, {-18, 0, -14}}},
+            {"B-tunnel", {{0, 0, 26}, {11, 0, 24}, {14, 0, 20}, {10, 0, 15}, {2, 0, 13}, {0, 0, 9},
+                          {0, 0, 0}, {-10.1f, 0, 0}, {-10.1f, 0, -3}, {-10.1f, 0, -14},
+                          {-13, 0, -14}, {-18, 0, -14}}},
+            {"CT-A", {{0, 0, -26}, {11, 0, -24.5f}, {17.6f, 0, -9}, {17.6f, 0, -2}, {17.6f, 0, 2},
+                      {17, 0, 5}}},
+            {"CT-B", {{0, 0, -26}, {10.7f, 0, -24.5f}, {10.7f, 0, -21.4f}, {-17.6f, 0, -21.3f}, {-17.6f, 0, -18}, {-18, 0, -14}}},
+        };
+        for (const Route& route : routes) {
+            if (options.walkRoute == route.name) {
+                m_walkWaypoints = route.points;
+                m_walkRouteName = route.name;
+                // The defender routes start from the other end of the map.
+                if (std::string(route.name).rfind("CT-", 0) == 0) {
+                    m_player.teleport(glm::vec3(0.0f, 0.0f, -26.0f), -2.0f, 0.0f);
+                }
+                SF_INFO("WALK_ROUTE_START route=%s waypoints=%zu", m_walkRouteName.c_str(),
+                        m_walkWaypoints.size());
+                break;
+            }
+        }
+        if (m_walkWaypoints.empty()) {
+            SF_WARN("Unknown walk route '%s'", options.walkRoute.c_str());
+            shutdown();
+            return 1;
+        }
+        // Headless: the real simulation with no drawing, so a 45 m walk takes
+        // milliseconds and the number is the movement code's own.
+        m_cursorCaptured = true;
+        setScreen(Screen::Playing);
+        const double step = m_fixedClock.step();
+        const bool capture = options.captureFrames > 0;
+        if (capture) {
+            const QualityPreset* preset = qualityPresetByName(options.qualityPreset);
+            if (preset) m_renderer.applyPreset(*preset, nullptr);
+            applyCameraInterpolation(1.0);
+            drawFrame();
+            if (!captureScreenshot("walk")) { shutdown(); return 1; }
+            if (options.captureFrames == 1) { shutdown(); return 0; }
+        }
+        double elapsed = 0.0;
+        double nextCapture = 1.0 / 15.0;
+        while (m_running && elapsed < 50.0) {
+            processInput(step);
+            simulate(step);
+            elapsed += step;
+            if (capture && elapsed + 1e-5 >= nextCapture && m_captureIndex < options.captureFrames) {
+                applyCameraInterpolation(1.0);
+                drawFrame();
+                if (!captureScreenshot("walk")) { shutdown(); return 1; }
+                nextCapture += 1.0 / 15.0;
+            }
+            if (m_walkFinished) break;
+        }
+        shutdown();
+        return m_walkIndex >= m_walkWaypoints.size() ? 0 : 1;
     }
 
     if (!options.screenshotScreen.empty()) {

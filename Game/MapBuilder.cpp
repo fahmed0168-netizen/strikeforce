@@ -516,6 +516,9 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         {-32.0f, -30.0f, -31.4f, 30.0f, "wall-west"},
         {31.4f, -30.0f, 32.0f, 30.0f, "wall-east"},
 
+        // Returns corridor: both defenders exit east, then turn west for B.
+        {-32.0f, -23.4f, 9.5f, -22.8f, "returns-wall"},
+
         // the wall across the attacker half: a west gap to B Long, an east gap
         // to A Short and mid. Neither gap looks into the middle of the map.
         {-32.0f, 17.7f, -22.0f, 18.3f, "spawn-wall-w"},
@@ -532,17 +535,19 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         {2.0f, 11.4f, 6.0f, 12.0f, "mid-door-e"},
 
         // A site: open to the south, a door in the west wall from A Connector
-        {11.0f, -1.0f, 23.0f, -0.4f, "a-wall-n"},
+        {11.0f, -1.0f, 16.0f, -0.4f, "a-wall-n1"},
+        {19.4f, -1.0f, 23.0f, -0.4f, "a-wall-n2"},
         {22.4f, -1.0f, 23.0f, 12.0f, "a-wall-e"},
-        {11.0f, -1.0f, 11.6f, 4.0f, "a-wall-w1"},
-        {11.0f, 9.0f, 11.6f, 12.0f, "a-wall-w2"},
+        {11.0f, -1.0f, 11.6f, -0.6f, "a-wall-w1"},
+        {11.0f, 2.4f, 11.6f, 12.0f, "a-wall-w2"},
 
         // A Short: from the east gap in the spawn wall to the south of A
         {12.0f, 12.0f, 12.6f, 18.0f, "a-short-w"},
         {16.0f, 12.0f, 16.6f, 18.0f, "a-short-e"},
 
         // B site: open to the south, a door in the east wall from B Tunnel
-        {-24.0f, -20.0f, -12.0f, -19.4f, "b-wall-n"},
+        {-24.0f, -20.0f, -19.4f, -19.4f, "b-wall-n1"},
+        {-16.2f, -20.0f, -12.0f, -19.4f, "b-wall-n2"},
         {-24.0f, -20.0f, -23.4f, -8.0f, "b-wall-w"},
         {-12.6f, -20.0f, -12.0f, -16.0f, "b-wall-e1"},
         {-12.6f, -12.0f, -12.0f, -8.0f, "b-wall-e2"},
@@ -554,17 +559,31 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         {-16.6f, 4.0f, -16.0f, 18.0f, "b-long-e"},
 
         // B Tunnel: west out of mid, then north into the east side of B
-        {-10.6f, -2.0f, -5.6f, -1.4f, "b-tunnel-n"},
+        {-8.6f, -2.0f, -5.6f, -1.4f, "b-tunnel-n"},
         {-10.6f, 2.0f, -5.6f, 2.6f, "b-tunnel-s"},
-        {-12.6f, -16.0f, -12.0f, -2.0f, "b-tunnel-w"},
+        {-12.6f, -12.0f, -12.0f, -2.0f, "b-tunnel-w"},
         {-8.6f, -16.0f, -8.0f, -2.0f, "b-tunnel-e"},
     };
     for (const WallRun& run : wallRuns) {
         const float sizeX = std::max(run.x1 - run.x0, wallThickness);
         const float sizeZ = std::max(run.z1 - run.z0, wallThickness);
-        addBox(scene, world, meshes, materials.wall,
-               glm::vec3((run.x0 + run.x1) * 0.5f, wallHeight * 0.5f, (run.z0 + run.z1) * 0.5f),
-               glm::vec3(sizeX, wallHeight, sizeZ), 0.0f, true, run.name);
+        const glm::vec3 pos((run.x0 + run.x1) * 0.5f, wallHeight * 0.5f, (run.z0 + run.z1) * 0.5f);
+        const glm::vec3 size(sizeX, wallHeight, sizeZ);
+        const EntityId id = scene.createEntity(run.name);
+        Entity& entity = scene.entity(id);
+        entity.transform.position = pos;
+        entity.worldBoundsCenter = pos;
+        entity.worldBoundsRadius = glm::length(size) * 0.5f;
+        MeshData wallMesh = makeBoxMesh(size);
+        for (Vertex& vertex : wallMesh.vertices) {
+            const glm::vec3 worldPos = vertex.position + pos;
+            if (std::abs(vertex.normal.x) > 0.5f) vertex.uv = {worldPos.z, worldPos.y};
+            else if (std::abs(vertex.normal.z) > 0.5f) vertex.uv = {worldPos.x, worldPos.y};
+            else vertex.uv = {worldPos.x, worldPos.z};
+            vertex.uv *= 0.23f;
+        }
+        scene.setMesh(id, resources.addMesh(wallMesh), materials.wall, true);
+        addCollider(world, pos, size, 0.0f);
     }
 
     // Bomb sites.
@@ -598,7 +617,7 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         {{4.0f, 0.70f, 9.4f}, {2.6f, 1.4f, 0.7f}, false},
         // mid cross: two pillars that break the long sightline
         {{-2.6f, 1.60f, -3.2f}, {0.9f, 3.2f, 0.9f}, false},
-        {{2.6f, 1.60f, -3.2f}, {0.9f, 3.2f, 0.9f}, false},
+        {{1.7f, 1.60f, -3.2f}, {0.9f, 3.2f, 0.9f}, false},
         // A Short: crates on the approach, nothing inside the corridor
         {{13.0f, 0.55f, 14.6f}, {1.5f, 1.1f, 1.1f}, true},
         {{15.4f, 0.55f, 13.4f}, {1.3f, 1.1f, 1.1f}, true},
@@ -607,16 +626,16 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         {{20.0f, 0.70f, 7.6f}, {2.4f, 1.4f, 0.7f}, false},
         {{17.4f, 0.55f, 9.0f}, {1.4f, 1.1f, 1.1f}, true},
         // B Long: sandbags either side of the doors, pillars down the lane
-        {{-19.0f, 0.45f, 6.0f}, {3.0f, 0.9f, 0.8f}, false},
-        {{-21.0f, 0.45f, 1.0f}, {2.4f, 0.9f, 0.8f}, false},
+        {{-22.6f, 0.45f, 6.0f}, {1.6f, 0.9f, 0.8f}, false},
+        {{-22.6f, 0.45f, 1.0f}, {1.6f, 0.9f, 0.8f}, false},
         {{-19.4f, 1.60f, -2.0f}, {0.9f, 3.2f, 0.9f}, false},
         // B site: more cover than A, better for a retake
         {{-20.4f, 0.55f, -16.6f}, {1.6f, 1.1f, 1.2f}, true},
         {{-16.2f, 0.55f, -12.2f}, {1.6f, 1.1f, 1.2f}, true},
-        {{-18.6f, 0.70f, -10.0f}, {2.6f, 1.4f, 0.7f}, false},
-        {{-21.6f, 0.45f, -12.6f}, {2.2f, 0.9f, 0.8f}, false},
+        {{-21.6f, 0.70f, -10.0f}, {2.2f, 1.4f, 0.7f}, false},
+        {{-13.6f, 0.45f, -12.6f}, {1.8f, 0.9f, 0.8f}, false},
         // B Tunnel: one crate at the corner
-        {{-10.4f, 0.55f, -0.2f}, {1.3f, 1.1f, 1.1f}, true},
+        {{-11.6f, 0.55f, 1.2f}, {1.0f, 1.1f, 1.1f}, true},
     };
     for (const Cover& cover : covers) {
         addBox(scene, world, meshes, cover.crate ? materials.crate : materials.wall,
@@ -634,9 +653,9 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
            "catwalk-deck");
     for (int step = 0; step < 6; ++step) {
         const float height = catwalkTop * static_cast<float>(step + 1) / 6.0f;
-        const float z = -6.0f - 0.5f * static_cast<float>(step);
+        const float z = -1.875f - 0.75f * static_cast<float>(step);
         addBox(scene, world, meshes, materials.metal,
-               glm::vec3(4.0f, height * 0.5f, z), glm::vec3(4.0f, height, 1.0f), 0.0f, true,
+               glm::vec3(3.8f, height * 0.5f, z), glm::vec3(2.3f, height, 0.75f), 0.0f, false,
                "catwalk-step");
     }
     // Rails along the two open sides, at knee and chest height.
@@ -658,14 +677,14 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     }
 
     // Lamps light the two sites and the mid.
-    addLampPost(scene, world, meshes, materials, glm::vec3(-18.0f, 0.0f, -10.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(-22.8f, 0.0f, -10.0f));
     addLampPost(scene, world, meshes, materials, glm::vec3(18.0f, 0.0f, -10.0f));
     addLampPost(scene, world, meshes, materials, glm::vec3(-10.5f, 0.0f, 11.0f));
     addLampPost(scene, world, meshes, materials, glm::vec3(9.5f, 0.0f, -4.0f));
 
     SpawnPoint spawn;
     spawn.feetPosition = glm::vec3(0.0f, 0.0f, 26.0f);
-    spawn.yawDegrees = -90.0f;  // facing north, towards the map
+    spawn.yawDegrees = -24.0f;  // face the exit toward A Short
     spawn.pitchDegrees = 0.0f;
 
     SF_INFO("Map: %zu collision boxes, sites at (%.1f, %.1f) and (%.1f, %.1f)", world.boxCount(),

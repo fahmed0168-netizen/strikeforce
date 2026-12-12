@@ -12,7 +12,7 @@ namespace {
 constexpr float kGravity = -20.0f;
 constexpr float kStepHeight = 0.45f;
 constexpr float kWalkableNormalY = 0.7f;
-constexpr float kArriveDistance = 0.7f;
+constexpr float kArriveDistance = 0.28f;
 
 float wrapDegrees(float degrees) {
     degrees = std::fmod(degrees, 360.0f);

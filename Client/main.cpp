@@ -67,6 +67,10 @@ int main(int argc, char** argv) {
             options.screenshotScreen = value;
         } else if (argument == "--check-keys") {
             options.checkKeys = true;
+        } else if (argument == "--walk-route") {
+            const char* value = nextValue("--walk-route");
+            if (!value) return 1;
+            options.walkRoute = value;
         } else if (argument == "--simulate-match") {
             const char* value = nextValue("--simulate-match");
             if (!value) return 1;

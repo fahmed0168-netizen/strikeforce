@@ -49,6 +49,9 @@ struct AppOptions {
     double simulateMatchSeconds = 0.0;
     /// Runs the key binding checklist and exits.
     bool checkKeys = false;
+    /// Walks a route at player speed and logs the time it takes: "A", "B",
+    /// "mid" from the attacker spawn, or "ctA"/"ctB" from the defender spawn.
+    std::string walkRoute;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -135,6 +138,7 @@ private:
     Arsenal m_arsenal;
     CombatSystem m_combat;
     NavMesh m_nav;
+    std::vector<glm::vec3> m_botSpawnFeet;
     std::vector<Bot> m_bots;
     std::vector<CharacterRig> m_botRigs;
     std::vector<float> m_botWalkPhase;
@@ -185,6 +189,17 @@ private:
         WeaponGeometry geometry;
     };
     std::vector<HeldWeapon> m_heldWeapons;
+
+    // Scripted walk along a route, used to measure the map rather than guess it.
+    std::vector<glm::vec3> m_walkWaypoints;
+    std::size_t m_walkIndex = 0;
+    float m_walkSeconds = 0.0f;
+    bool m_walkFinished = false;
+    float m_tourHoldRemaining = 0.0f;
+    float m_tourLookYaw = 0.0f;
+    const char* m_tourArea = "Attacker Spawn";
+    bool updateWalkRoute(float stepSeconds);
+    std::string m_walkRouteName;
     uint32_t m_gloveMaterial = 0;
     const HeldWeapon* heldWeaponFor(const std::string& id) const;
     void buildHeldWeapons();
