@@ -1311,7 +1311,9 @@ void GameApp::drawFrame() {
         m_stats.endFrame();
         return;
     }
-    m_lines.render(m_camera);
+    // Tracers are a debugging aid, not part of the clean HUD: they follow the
+    // same setting as the rest of the overlay.
+    if (m_showDebugOverlay) m_lines.render(m_camera);
 
     // Held weapon, built from parts in view space after the depth buffer is
     // cleared so it never clips into the world. The proportions come from the
@@ -1776,8 +1778,10 @@ void GameApp::resolveBotShots(float stepSeconds) {
         m_audio.play(SoundId::RifleShot, std::clamp(0.55f - distance * 0.006f, 0.05f, 0.55f),
                      0.92f + 0.1f * static_cast<float>(m_randomState % 5) / 5.0f);
 
-        m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
-                        glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
+        if (m_showDebugOverlay) {
+            m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
+                            glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
+        }
     }
 }
 
