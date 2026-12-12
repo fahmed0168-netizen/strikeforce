@@ -15,6 +15,8 @@ struct ArenaMaterials {
     uint32_t metal = 0;
     uint32_t crate = 0;
     uint32_t lamp = 0;
+    uint32_t sandbag = 0;
+    uint32_t hazard = 0;
 };
 
 struct ArenaMeshes {
@@ -101,41 +103,58 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
 {
     Material floor;
     floor.albedoTexture = resources.addTexture(
-        textures::concrete(512, 1337u, glm::vec3(0.25f, 0.245f, 0.23f), 3.0f, 0.85f),
-        useAnisotropy);
-    floor.roughness = 0.92f;
-    floor.specular = 0.08f;
-    floor.uvScale = 14.0f;
+        textures::asphalt(512, 1337u, glm::vec3(0.20f, 0.195f, 0.185f)), useAnisotropy);
+    floor.roughness = 0.95f;
+    floor.specular = 0.05f;
+    floor.uvScale = 10.0f;
     materials->floor = scene.addMaterial(floor);
 }
 {
     Material wall;
     wall.albedoTexture = resources.addTexture(
-        textures::concrete(512, 90210u, glm::vec3(0.29f, 0.28f, 0.26f), 2.0f, 0.45f),
-        useAnisotropy);
-    wall.roughness = 0.85f;
-    wall.specular = 0.12f;
-    wall.uvScale = 2.0f;
+        textures::brick(512, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)), useAnisotropy);
+    wall.roughness = 0.90f;
+    wall.specular = 0.08f;
+    wall.uvScale = 5.0f;
     materials->wall = scene.addMaterial(wall);
 }
 {
     Material metal;
     metal.albedoTexture = resources.addTexture(
-        textures::paintedMetal(512, 4242u, glm::vec3(0.28f, 0.31f, 0.36f)), useAnisotropy);
-    metal.roughness = 0.62f;
-    metal.specular = 0.22f;
-    metal.uvScale = 1.0f;
+        textures::corrugatedMetal(512, 4242u, glm::vec3(0.34f, 0.36f, 0.38f)), useAnisotropy);
+    metal.roughness = 0.58f;
+    metal.specular = 0.26f;
+    metal.uvScale = 1.2f;
     materials->metal = scene.addMaterial(metal);
 }
 {
     Material crate;
     crate.albedoTexture =
-        resources.addTexture(textures::crate(512, 777u, glm::vec3(0.44f, 0.30f, 0.16f)),
+        resources.addTexture(textures::planks(512, 777u, glm::vec3(0.46f, 0.31f, 0.17f)),
                              useAnisotropy);
-    crate.roughness = 0.75f;
-    crate.specular = 0.15f;
+    crate.roughness = 0.78f;
+    crate.specular = 0.12f;
     crate.uvScale = 1.0f;
     materials->crate = scene.addMaterial(crate);
+}
+{
+    Material sandbag;
+    sandbag.albedoTexture = resources.addTexture(
+        textures::sandbag(512, 5150u, glm::vec3(0.50f, 0.44f, 0.31f)), useAnisotropy);
+    sandbag.roughness = 0.94f;
+    sandbag.specular = 0.06f;
+    sandbag.uvScale = 1.4f;
+    materials->sandbag = scene.addMaterial(sandbag);
+}
+{
+    Material hazard;
+    hazard.albedoTexture = resources.addTexture(
+        textures::hazardStripes(256, glm::vec3(0.72f, 0.55f, 0.06f), glm::vec3(0.08f, 0.08f, 0.08f)),
+        useAnisotropy);
+    hazard.roughness = 0.70f;
+    hazard.specular = 0.18f;
+    hazard.uvScale = 1.0f;
+    materials->hazard = scene.addMaterial(hazard);
 }
 {
     Material lamp;

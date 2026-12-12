@@ -247,4 +247,203 @@ void Texture::bind(int unit) const {
     glBindTexture(GL_TEXTURE_2D, m_texture);
 }
 
+
+namespace {
+
+float hashCell(int x, int y, uint32_t seed) {
+    uint32_t h = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u + seed;
+    h = (h ^ (h >> 13)) * 1274126177u;
+    return static_cast<float>((h ^ (h >> 16)) & 0xFFFFFFu) / static_cast<float>(0x1000000u);
+}
+
+} // namespace
+
+namespace textures {
+
+TextureData brick(int size, uint32_t seed, const glm::vec3& baseColor) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    const float rows = 8.0f;
+    const float columns = 4.0f;
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            const float row = v * rows;
+            const int rowIndex = static_cast<int>(row);
+            // Every other course is offset by half a brick.
+            const float offset = (rowIndex % 2 == 0) ? 0.0f : 0.5f;
+            const float column = (u + offset / columns) * columns;
+            const int columnIndex = static_cast<int>(column);
+
+            const float mortarX = std::fabs(std::fmod(column, 1.0f) - 0.5f) * 2.0f;
+            const float mortarY = std::fabs(std::fmod(row, 1.0f) - 0.5f) * 2.0f;
+            const float mortar = std::max(mortarX, mortarY);
+            const float isMortar = std::clamp((mortar - 0.90f) / 0.10f, 0.0f, 1.0f);
+
+            const float grain = fbm(u * 90.0f, v * 90.0f, seed + 7u, 3);
+            const float shade = 0.75f + grain * 0.35f;
+            // Each brick a slightly different colour, as real bricks are.
+            const float brickVariation =
+                0.86f + 0.28f * hashCell(columnIndex, rowIndex, seed);
+            glm::vec3 colour = baseColor * shade * brickVariation;
+            const glm::vec3 mortarColour(0.55f, 0.54f, 0.50f);
+            colour = colour * (1.0f - isMortar) + mortarColour * (0.9f + grain * 0.2f) * isMortar;
+
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+TextureData planks(int size, uint32_t seed, const glm::vec3& baseColor) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    const float plankRows = 6.0f;
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            const float row = v * plankRows;
+            const int rowIndex = static_cast<int>(row);
+            const float within = std::fmod(row, 1.0f);
+            // Long grain along the plank, ring streaks across it.
+            const float grain = fbm(u * 6.0f + static_cast<float>(rowIndex) * 3.1f, within * 26.0f,
+                                    seed + static_cast<uint32_t>(rowIndex) * 17u, 4);
+            const float rings = std::sin((within * 9.0f + grain * 3.0f) * 3.14159f) * 0.5f + 0.5f;
+            float shade = 0.72f + grain * 0.34f + rings * 0.10f;
+            // Dark seam between planks.
+            const float seam = std::clamp((std::fabs(within - 0.5f) * 2.0f - 0.94f) / 0.06f, 0.0f, 1.0f);
+            shade *= (1.0f - seam * 0.6f);
+            const float plankTone = 0.88f + 0.24f * hashCell(0, rowIndex, seed);
+            const glm::vec3 colour = baseColor * shade * plankTone;
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+TextureData corrugatedMetal(int size, uint32_t seed, const glm::vec3& baseColor) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    const float ribs = 10.0f;
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            // A rib is a lit and shaded pair of bands, which is what sells the
+            // corrugation without any geometry.
+            const float rib = std::sin(u * ribs * 2.0f * 3.14159f);
+            const float ribShade = 0.78f + rib * 0.22f;
+            const float grime = fbm(u * 12.0f, v * 5.0f, seed, 4);
+            const float rust = std::clamp(fbm(u * 26.0f, v * 26.0f, seed + 5u, 3) - 0.62f, 0.0f, 1.0f) * 2.4f;
+            glm::vec3 colour = baseColor * ribShade * (0.80f + grime * 0.34f);
+            const glm::vec3 rustColour(0.42f, 0.22f, 0.12f);
+            colour = colour * (1.0f - rust) + rustColour * rust;
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+TextureData asphalt(int size, uint32_t seed, const glm::vec3& baseColor) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            // Aggregate: many tiny cells, each a slightly different stone.
+            const float cell = hashCell(x / 3, y / 3, seed);
+            const float speckle = hashCell(x, y, seed + 13u);
+            const float patch = fbm(u * 5.0f, v * 5.0f, seed + 3u, 4);
+            float shade = 0.68f + cell * 0.34f + patch * 0.22f;
+            if (speckle > 0.965f) shade += 0.35f;   // a bright stone
+            if (speckle < 0.02f) shade -= 0.18f;    // a dark stone
+            const glm::vec3 colour = baseColor * shade;
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+TextureData sandbag(int size, uint32_t seed, const glm::vec3& baseColor) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            // Woven weave plus a bulge per bag, which reads as fabric.
+            const float weave = (std::sin(u * 220.0f * 3.14159f) * std::sin(v * 220.0f * 3.14159f)) * 0.5f + 0.5f;
+            const float bulge = std::sin(v * 4.0f * 3.14159f) * 0.12f;
+            const float dirt = fbm(u * 18.0f, v * 18.0f, seed, 3);
+            const float shade = 0.72f + weave * 0.10f + bulge + dirt * 0.26f;
+            const glm::vec3 colour = baseColor * shade;
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+TextureData hazardStripes(int size, const glm::vec3& first, const glm::vec3& second) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            const float stripe = std::fmod((u + v) * 6.0f, 1.0f);
+            const float wear = fbm(u * 40.0f, v * 40.0f, 991u, 3);
+            const glm::vec3 colour = (stripe < 0.5f ? first : second) * (0.80f + wear * 0.30f);
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+} // namespace textures
+
 } // namespace sf

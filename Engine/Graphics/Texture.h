@@ -26,6 +26,19 @@ TextureData concrete(int size, uint32_t seed, const glm::vec3& baseColor, float 
 TextureData paintedMetal(int size, uint32_t seed, const glm::vec3& baseColor);
 TextureData crate(int size, uint32_t seed, const glm::vec3& baseColor);
 TextureData emissive(int size, const glm::vec3& color);
+
+/// Brick courses, with mortar lines and per-brick colour variation.
+TextureData brick(int size, uint32_t seed, const glm::vec3& baseColor);
+/// Wooden planks running horizontally, with grain and nail heads.
+TextureData planks(int size, uint32_t seed, const glm::vec3& baseColor);
+/// Corrugated sheet metal: vertical ribs with rust streaks.
+TextureData corrugatedMetal(int size, uint32_t seed, const glm::vec3& baseColor);
+/// Asphalt: dark, coarse aggregate, patched.
+TextureData asphalt(int size, uint32_t seed, const glm::vec3& baseColor);
+/// Woven sandbag fabric.
+TextureData sandbag(int size, uint32_t seed, const glm::vec3& baseColor);
+/// Painted hazard stripes, diagonal.
+TextureData hazardStripes(int size, const glm::vec3& first, const glm::vec3& second);
 } // namespace textures
 
 /// Loads an image from disk (PNG/JPG/TGA) through stb_image.
