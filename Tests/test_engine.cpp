@@ -820,6 +820,28 @@ void testRoundAndEconomyAgree() {
     CHECK(economy.lossStreak(sf::RoundManager::kDefendingTeam) == 3);
 }
 
+void testWeaponPricesForTheBuyMenu() {
+    // The buy menu is only as honest as the prices in the data file, so they are
+    // checked here rather than in the UI code.
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    const int expected[7] = {500, 2700, 1250, 1050, 4750, 5000, 0};
+    const char* ids[7] = {"pistol", "rifle", "smg", "shotgun", "sniper", "machinegun", "knife"};
+    for (int i = 0; i < 7; ++i) {
+        const sf::WeaponDefinition* weapon = database.find(ids[i]);
+        CHECK(weapon != nullptr);
+        if (!weapon) continue;
+        CHECK(weapon->price == expected[i]);
+    }
+    // A knife costs nothing and is not bought, so it is the only zero price.
+    int freeWeapons = 0;
+    for (const sf::WeaponDefinition& weapon : database.all()) {
+        if (weapon.price <= 0) ++freeWeapons;
+    }
+    CHECK(freeWeapons == 1);
+}
+
 void testWeaponData() {
     sf::WeaponDatabase database;
     std::string error;
@@ -1149,6 +1171,7 @@ int main() {
     testControllerStates();
     testSpawnedInsideWallIsResolved();
 
+    testWeaponPricesForTheBuyMenu();
     testWeaponData();
     testArsenalFireAndReload();
     testAllSevenWeaponsEquipAndFire();

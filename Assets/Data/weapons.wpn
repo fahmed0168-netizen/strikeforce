@@ -21,6 +21,7 @@
 weapon pistol
 name P-9 SIDEARM
 category pistol
+price           500
 damage 26
 headshot 2.4
 fire_interval 0.16
@@ -41,6 +42,7 @@ cost 500
 weapon rifle
 name VK-74 RIFLE
 category assault_rifle
+price           2700
 damage 33
 headshot 3.0
 fire_interval 0.1
@@ -61,6 +63,7 @@ cost 2700
 weapon smg
 name NX-9 SMG
 category smg
+price           1250
 damage 24
 headshot 2.2
 fire_interval 0.075
@@ -81,6 +84,7 @@ cost 1250
 weapon shotgun
 name BR-12 BREACHER
 category shotgun
+price           1050
 damage 17
 headshot 1.8
 fire_interval 0.75
@@ -101,6 +105,7 @@ cost 1900
 weapon sniper
 name LR-50 LANCE
 category sniper_rifle
+price           4750
 damage 92
 headshot 2.6
 fire_interval 1.35
@@ -121,6 +126,7 @@ cost 4700
 weapon machinegun
 name MG-7 BULWARK
 category machine_gun
+price           5000
 damage 31
 headshot 2.4
 fire_interval 0.095
@@ -141,6 +147,7 @@ cost 5200
 weapon knife
 name K-2 FIELD KNIFE
 category melee
+price           0
 damage 42
 headshot 1.5
 fire_interval 0.55

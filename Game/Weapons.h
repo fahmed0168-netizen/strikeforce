@@ -20,6 +20,8 @@ struct WeaponDefinition {
     float headshotMultiplier = 2.5f;
     float fireInterval = 0.12f;
     FireMode fireMode = FireMode::Single;
+    /// Price in the buy menu. Zero means the weapon cannot be bought.
+    int price = 0;
     int magazine = 30;
     int reserve = 90;
     float reloadTime = 2.0f;

@@ -97,6 +97,7 @@ bool WeaponDatabase::loadFromFile(const std::string& path, std::string* error) {
         } else if (key == "damage") stream >> current.damage;
         else if (key == "headshot") stream >> current.headshotMultiplier;
         else if (key == "fire_interval") stream >> current.fireInterval;
+        else if (key == "price") stream >> current.price;
         else if (key == "magazine") stream >> current.magazine;
         else if (key == "reserve") stream >> current.reserve;
         else if (key == "reload") stream >> current.reloadTime;
