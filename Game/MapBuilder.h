@@ -27,4 +27,16 @@ struct ArenaHandles {
 SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld& world,
                           bool useAnisotropy, ArenaHandles* handles = nullptr);
 
+/// Where the two bomb sites are, in world space.
+struct BombSites {
+    glm::vec3 siteA{0.0f};
+    glm::vec3 siteB{0.0f};
+};
+
+/// The match map: two bomb sites at opposite ends of the north half, a mid
+/// wall with three openings, attacker and defender spawns at opposite ends.
+/// Built from the same boxes the collision world uses.
+SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& world,
+                        bool useAnisotropy, ArenaHandles* handles, BombSites* sites);
+
 } // namespace sf

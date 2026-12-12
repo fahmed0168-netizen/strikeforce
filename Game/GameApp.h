@@ -134,6 +134,7 @@ private:
     Economy m_economy;
     int m_playerMoney = 800;
     glm::vec3 m_bombSitePosition{0.0f};
+    BombSites m_bombSites;
     glm::vec3 m_bombPosition{0.0f};
     EntityId m_bombEntity = kInvalidEntity;
     EntityId m_siteEntity = kInvalidEntity;

@@ -153,9 +153,14 @@ bool GameApp::initialize(const AppOptions& options) {
         return false;
     }
 
-    const SpawnPoint spawn = buildTestArena(m_scene, m_renderer.resources(), m_world,
-                                            m_renderer.preset().anisotropy, &m_arenaHandles);
+    BombSites bombSites;
+    const SpawnPoint spawn =
+        kCombatEnabled ? buildBombMap(m_scene, m_renderer.resources(), m_world,
+                                      m_renderer.preset().anisotropy, &m_arenaHandles, &bombSites)
+                       : buildTestArena(m_scene, m_renderer.resources(), m_world,
+                                        m_renderer.preset().anisotropy, &m_arenaHandles);
     m_spawnPoint = spawn;
+    m_bombSites = bombSites;
 
     if (kCombatEnabled) {
         if (!m_weaponDatabase.loadDefault(&error)) {
@@ -180,17 +185,6 @@ bool GameApp::initialize(const AppOptions& options) {
         } else {
             spawnBots(options.botCount >= 0 ? options.botCount : kBotCount);
         }
-
-        // Bomb site: the open yard in the middle of the level.
-        m_bombSitePosition = m_nav.valid() ? m_nav.nearestWalkable(glm::vec3(-10.0f, 0.0f, -6.0f))
-                                          : glm::vec3(-10.0f, 0.0f, -6.0f);
-        m_siteEntity = m_scene.createEntity("bomb-site");
-        Entity& site = m_scene.entity(m_siteEntity);
-        site.transform.position = m_bombSitePosition + glm::vec3(0.0f, 0.03f, 0.0f);
-        site.transform.scale = glm::vec3(3.4f, 0.06f, 3.4f);
-        site.worldBoundsCenter = site.transform.position;
-        site.worldBoundsRadius = 2.5f;
-        m_scene.setMesh(m_siteEntity, m_arenaHandles.boxMesh, m_arenaHandles.weaponMaterial, false);
 
         m_bombEntity = m_scene.createEntity("bomb");
         Entity& bomb = m_scene.entity(m_bombEntity);
@@ -1119,7 +1113,8 @@ void GameApp::syncBotEntities() {
 }
 
 bool GameApp::playerAtBombSite() const {
-    return glm::length(m_player.feetPosition() - m_bombSitePosition) <= 2.2f;
+    return glm::length(m_player.feetPosition() - m_bombSites.siteA) <= 2.6f ||
+           glm::length(m_player.feetPosition() - m_bombSites.siteB) <= 2.6f;
 }
 
 bool GameApp::playerAtBomb() const {
@@ -1174,6 +1169,13 @@ void GameApp::updateRound(float stepSeconds) {
         } else {
             ++aliveDefenders;
         }
+    }
+
+    // Whichever site the player is standing on is the one being planted.
+    if (playerAtBombSite()) {
+        const float toA = glm::length(m_player.feetPosition() - m_bombSites.siteA);
+        const float toB = glm::length(m_player.feetPosition() - m_bombSites.siteB);
+        m_bombSitePosition = toA <= toB ? m_bombSites.siteA : m_bombSites.siteB;
     }
 
     RoundInput input;
@@ -1512,20 +1514,20 @@ void GameApp::applyScriptedInput(double simulatedTime) {
     }
     if (m_round.phase() == RoundPhase::Live && m_round.bomb() == BombState::Carried) {
         // Walk to the site and plant: the same inputs a player would give.
-        const glm::vec3 toSite = m_bombSitePosition - m_player.feetPosition();
+        const glm::vec3 toSite = m_bombSites.siteA - m_player.feetPosition();
         const float distance = glm::length(toSite);
         input.injectKey(Key::W, distance > 1.6f);
         if (distance > 1.6f) {
             const float yaw = std::atan2(toSite.z, toSite.x) * 180.0f / 3.14159265f;
             m_player.setViewAngles(yaw, 0.0f);
         }
-        input.injectKey(Key::E, distance <= 1.8f);
+        input.injectKey(Key::E, distance <= 2.2f);
     }
 
     // Verification of the bomb: stand on the site once the round goes live and
     // hold the use key, so the capture records a real plant.
     if (simulatedTime >= 14.9 && simulatedTime < 14.95) {
-        m_player.teleport(m_bombSitePosition + glm::vec3(0.7f, 0.0f, 0.7f), 225.0f, -12.0f);
+        m_player.teleport(m_bombSites.siteA + glm::vec3(0.7f, 0.0f, 0.7f), 225.0f, -12.0f);
         m_previousEyePosition = m_player.eyePosition();
         m_previousYawDegrees = 225.0f;
         m_previousPitchDegrees = -12.0f;

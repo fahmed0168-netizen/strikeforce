@@ -92,66 +92,71 @@ void addLampPost(Scene& scene, CollisionWorld& world, ArenaMeshes meshes,
 
 } // namespace
 
+void makeArenaAssets(Scene& scene, GpuResources& resources, bool useAnisotropy,
+                     ArenaMeshes* meshes, ArenaMaterials* materials) {
+meshes->box = resources.addMesh(makeBoxMesh(glm::vec3(1.0f)));
+meshes->plane = resources.addMesh(makePlaneMesh(1.0f, 1.0f));
+meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
+
+{
+    Material floor;
+    floor.albedoTexture = resources.addTexture(
+        textures::concrete(512, 1337u, glm::vec3(0.25f, 0.245f, 0.23f), 3.0f, 0.85f),
+        useAnisotropy);
+    floor.roughness = 0.92f;
+    floor.specular = 0.08f;
+    floor.uvScale = 14.0f;
+    materials->floor = scene.addMaterial(floor);
+}
+{
+    Material wall;
+    wall.albedoTexture = resources.addTexture(
+        textures::concrete(512, 90210u, glm::vec3(0.29f, 0.28f, 0.26f), 2.0f, 0.45f),
+        useAnisotropy);
+    wall.roughness = 0.85f;
+    wall.specular = 0.12f;
+    wall.uvScale = 2.0f;
+    materials->wall = scene.addMaterial(wall);
+}
+{
+    Material metal;
+    metal.albedoTexture = resources.addTexture(
+        textures::paintedMetal(512, 4242u, glm::vec3(0.28f, 0.31f, 0.36f)), useAnisotropy);
+    metal.roughness = 0.62f;
+    metal.specular = 0.22f;
+    metal.uvScale = 1.0f;
+    materials->metal = scene.addMaterial(metal);
+}
+{
+    Material crate;
+    crate.albedoTexture =
+        resources.addTexture(textures::crate(512, 777u, glm::vec3(0.44f, 0.30f, 0.16f)),
+                             useAnisotropy);
+    crate.roughness = 0.75f;
+    crate.specular = 0.15f;
+    crate.uvScale = 1.0f;
+    materials->crate = scene.addMaterial(crate);
+}
+{
+    Material lamp;
+    lamp.albedoTexture = resources.addTexture(
+        textures::emissive(128, glm::vec3(1.0f, 0.92f, 0.72f)), useAnisotropy);
+    lamp.tint = glm::vec3(1.0f);
+    lamp.emissive = glm::vec3(2.2f, 1.9f, 1.3f);
+    lamp.roughness = 0.3f;
+    lamp.specular = 0.6f;
+    materials->lamp = scene.addMaterial(lamp);
+}
+}
+
 SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld& world,
                           bool useAnisotropy, ArenaHandles* handles) {
     scene.clear();
     world.clear();
 
     ArenaMeshes meshes;
-    meshes.box = resources.addMesh(makeBoxMesh(glm::vec3(1.0f)));
-    meshes.plane = resources.addMesh(makePlaneMesh(1.0f, 1.0f));
-    meshes.cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
-
     ArenaMaterials materials;
-    {
-        Material floor;
-        floor.albedoTexture = resources.addTexture(
-            textures::concrete(512, 1337u, glm::vec3(0.25f, 0.245f, 0.23f), 3.0f, 0.85f),
-            useAnisotropy);
-        floor.roughness = 0.92f;
-        floor.specular = 0.08f;
-        floor.uvScale = 14.0f;
-        materials.floor = scene.addMaterial(floor);
-    }
-    {
-        Material wall;
-        wall.albedoTexture = resources.addTexture(
-            textures::concrete(512, 90210u, glm::vec3(0.29f, 0.28f, 0.26f), 2.0f, 0.45f),
-            useAnisotropy);
-        wall.roughness = 0.85f;
-        wall.specular = 0.12f;
-        wall.uvScale = 2.0f;
-        materials.wall = scene.addMaterial(wall);
-    }
-    {
-        Material metal;
-        metal.albedoTexture = resources.addTexture(
-            textures::paintedMetal(512, 4242u, glm::vec3(0.28f, 0.31f, 0.36f)), useAnisotropy);
-        metal.roughness = 0.62f;
-        metal.specular = 0.22f;
-        metal.uvScale = 1.0f;
-        materials.metal = scene.addMaterial(metal);
-    }
-    {
-        Material crate;
-        crate.albedoTexture =
-            resources.addTexture(textures::crate(512, 777u, glm::vec3(0.44f, 0.30f, 0.16f)),
-                                 useAnisotropy);
-        crate.roughness = 0.75f;
-        crate.specular = 0.15f;
-        crate.uvScale = 1.0f;
-        materials.crate = scene.addMaterial(crate);
-    }
-    {
-        Material lamp;
-        lamp.albedoTexture = resources.addTexture(
-            textures::emissive(128, glm::vec3(1.0f, 0.92f, 0.72f)), useAnisotropy);
-        lamp.tint = glm::vec3(1.0f);
-        lamp.emissive = glm::vec3(2.2f, 1.9f, 1.3f);
-        lamp.roughness = 0.3f;
-        lamp.specular = 0.6f;
-        materials.lamp = scene.addMaterial(lamp);
-    }
+    makeArenaAssets(scene, resources, useAnisotropy, &meshes, &materials);
 
     // Ground slab.
     {
@@ -310,6 +315,157 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
             "%zu collision boxes",
             scene.entityCount(), scene.pointLights().size(), resources.meshCount(),
             resources.textureCount(), world.boxCount());
+    return spawn;
+}
+
+
+SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& world,
+                        bool useAnisotropy, ArenaHandles* handles, BombSites* sites) {
+    scene.clear();
+    world.clear();
+
+    ArenaMeshes meshes;
+    ArenaMaterials materials;
+    makeArenaAssets(scene, resources, useAnisotropy, &meshes, &materials);
+    if (handles) {
+        handles->boxMesh = meshes.box;
+        handles->weaponMaterial = materials.metal;
+        handles->targetMaterial = materials.crate;
+    }
+
+    // Ground.
+    {
+        const EntityId id = scene.createEntity("ground");
+        Entity& entity = scene.entity(id);
+        entity.transform.position = glm::vec3(0.0f, -0.5f, 0.0f);
+        entity.transform.scale = glm::vec3(64.0f, 1.0f, 64.0f);
+        scene.setMesh(id, meshes.box, materials.floor, false);
+        entity.worldBoundsCenter = glm::vec3(0.0f, -0.5f, 0.0f);
+        entity.worldBoundsRadius = 46.0f;
+        Aabb ground;
+        ground.min = glm::vec3(-32.0f, -1.0f, -32.0f);
+        ground.max = glm::vec3(32.0f, 0.0f, 32.0f);
+        world.addBox(ground);
+    }
+
+    const float halfX = 28.0f;
+    const float halfZ = 22.0f;
+    const float wallHeight = 5.0f;
+    const float wallThickness = 0.7f;
+
+    // Perimeter.
+    addBox(scene, world, meshes, materials.wall, glm::vec3(0.0f, wallHeight * 0.5f, -halfZ),
+           glm::vec3(halfX * 2.0f, wallHeight, wallThickness), 0.0f, true, "wall-north");
+    addBox(scene, world, meshes, materials.wall, glm::vec3(0.0f, wallHeight * 0.5f, halfZ),
+           glm::vec3(halfX * 2.0f, wallHeight, wallThickness), 0.0f, true, "wall-south");
+    addBox(scene, world, meshes, materials.wall, glm::vec3(-halfX, wallHeight * 0.5f, 0.0f),
+           glm::vec3(wallThickness, wallHeight, halfZ * 2.0f), 0.0f, true, "wall-west");
+    addBox(scene, world, meshes, materials.wall, glm::vec3(halfX, wallHeight * 0.5f, 0.0f),
+           glm::vec3(wallThickness, wallHeight, halfZ * 2.0f), 0.0f, true, "wall-east");
+
+    // Mid wall across the map with three openings: a wide mid door and a lane
+    // door on each side. Every gap is at least 6 m wide so bots path through
+    // without squeezing.
+    auto midWall = [&](float x0, float x1, const char* name) {
+        const float width = x1 - x0;
+        addBox(scene, world, meshes, materials.wall,
+               glm::vec3((x0 + x1) * 0.5f, wallHeight * 0.5f, 0.0f),
+               glm::vec3(width, wallHeight, wallThickness), 0.0f, true, name);
+    };
+    midWall(-28.0f, -22.0f, "mid-wall-w");
+    midWall(-16.0f, -8.0f, "mid-wall-wm");
+    midWall(8.0f, 16.0f, "mid-wall-em");
+    midWall(22.0f, 28.0f, "mid-wall-e");
+
+    // Site rooms at the north end. Each is a box of walls open towards the mid.
+    auto siteRoom = [&](float centreX, const char* prefix) {
+        addBox(scene, world, meshes, materials.wall,
+               glm::vec3(centreX, wallHeight * 0.5f, -18.5f),
+               glm::vec3(9.0f, wallHeight, wallThickness), 0.0f, true, prefix);
+        addBox(scene, world, meshes, materials.wall,
+               glm::vec3(centreX - 4.5f, wallHeight * 0.5f, -13.0f),
+               glm::vec3(wallThickness, wallHeight, 11.0f), 0.0f, true, prefix);
+        addBox(scene, world, meshes, materials.wall,
+               glm::vec3(centreX + 4.5f, wallHeight * 0.5f, -13.0f),
+               glm::vec3(wallThickness, wallHeight, 11.0f), 0.0f, true, prefix);
+        // Low cover inside the site.
+        addBox(scene, world, meshes, materials.crate,
+               glm::vec3(centreX - 1.8f, 0.55f, -15.0f), glm::vec3(1.6f, 1.1f, 1.2f), 0.0f, true,
+               prefix);
+        addBox(scene, world, meshes, materials.crate,
+               glm::vec3(centreX + 2.0f, 0.75f, -16.5f), glm::vec3(1.2f, 1.5f, 1.2f), 0.0f, true,
+               prefix);
+    };
+    siteRoom(-18.0f, "site-b-wall");
+    siteRoom(18.0f, "site-a-wall");
+
+    // Site markers: flat plates on the floor, one per site.
+    BombSites local;
+    local.siteA = glm::vec3(18.0f, 0.0f, -15.5f);
+    local.siteB = glm::vec3(-18.0f, 0.0f, -15.5f);
+    if (sites) *sites = local;
+    auto sitePlate = [&](const glm::vec3& position, const char* name) {
+        const EntityId id = scene.createEntity(name);
+        Entity& entity = scene.entity(id);
+        entity.transform.position = position + glm::vec3(0.0f, 0.03f, 0.0f);
+        entity.transform.scale = glm::vec3(3.6f, 0.06f, 3.6f);
+        entity.worldBoundsCenter = entity.transform.position;
+        entity.worldBoundsRadius = 2.6f;
+        scene.setMesh(id, meshes.box, materials.metal, false);
+    };
+    sitePlate(local.siteA, "site-a-plate");
+    sitePlate(local.siteB, "site-b-plate");
+
+    // Cover through the mid and both lanes, so the approach is not a shooting
+    // gallery: alternating crates and barriers with gaps to path through.
+    struct Cover {
+        glm::vec3 position;
+        glm::vec3 scale;
+        bool crate;
+    };
+    const Cover covers[] = {
+        {{0.0f, 0.7f, 8.0f}, {3.2f, 1.4f, 0.8f}, false},
+        {{0.0f, 0.7f, -8.0f}, {3.2f, 1.4f, 0.8f}, false},
+        {{-12.0f, 0.7f, 6.0f}, {0.8f, 1.4f, 4.0f}, false},
+        {{12.0f, 0.7f, 6.0f}, {0.8f, 1.4f, 4.0f}, false},
+        {{-12.0f, 0.7f, -6.0f}, {0.8f, 1.4f, 4.0f}, false},
+        {{12.0f, 0.7f, -6.0f}, {0.8f, 1.4f, 4.0f}, false},
+        {{-22.0f, 0.7f, 12.0f}, {1.4f, 1.4f, 1.4f}, true},
+        {{22.0f, 0.7f, 12.0f}, {1.4f, 1.4f, 1.4f}, true},
+        {{-22.0f, 0.7f, -12.0f}, {1.4f, 1.4f, 1.4f}, true},
+        {{22.0f, 0.7f, -12.0f}, {1.4f, 1.4f, 1.4f}, true},
+        {{-6.0f, 0.55f, 15.0f}, {2.0f, 1.1f, 1.0f}, true},
+        {{6.0f, 0.55f, 15.0f}, {2.0f, 1.1f, 1.0f}, true},
+        {{-6.0f, 0.55f, -15.0f}, {2.0f, 1.1f, 1.0f}, true},
+        {{6.0f, 0.55f, -15.0f}, {2.0f, 1.1f, 1.0f}, true},
+    };
+    for (const Cover& cover : covers) {
+        addBox(scene, world, meshes, cover.crate ? materials.crate : materials.wall,
+               cover.position, cover.scale, 0.0f, true, "cover");
+    }
+
+    // Barrels in the corners for silhouette variety.
+    addCylinder(scene, world, meshes, materials.metal, glm::vec3(-25.0f, 0.65f, 18.0f),
+                glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
+    addCylinder(scene, world, meshes, materials.metal, glm::vec3(25.0f, 0.65f, 18.0f),
+                glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
+    addCylinder(scene, world, meshes, materials.metal, glm::vec3(-25.0f, 0.65f, -3.0f),
+                glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
+
+    // Lamps light the two sites and the mid.
+    addLampPost(scene, world, meshes, materials, glm::vec3(-18.0f, 0.0f, -10.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(18.0f, 0.0f, -10.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, 12.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, -4.0f));
+
+    SpawnPoint spawn;
+    spawn.feetPosition = glm::vec3(0.0f, 0.0f, 18.0f);
+    spawn.yawDegrees = -90.0f;  // facing north, towards the sites
+    spawn.pitchDegrees = 0.0f;
+
+    SF_INFO("Map: %zu collision boxes, sites at (%.1f, %.1f) and (%.1f, %.1f)", world.boxCount(),
+            static_cast<double>(local.siteA.x), static_cast<double>(local.siteA.z),
+            static_cast<double>(local.siteB.x), static_cast<double>(local.siteB.z));
     return spawn;
 }
 
