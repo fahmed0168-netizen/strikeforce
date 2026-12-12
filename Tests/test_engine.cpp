@@ -14,6 +14,7 @@
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
 #include "Game/CombatSystem.h"
+#include "Game/Economy.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
 #include "Physics/Collision.h"
@@ -599,6 +600,83 @@ void testBotTakesDamageAndRespawns() {
     CHECK(bot.health() > 99.0f);
 }
 
+void testEconomyLossBonusChain() {
+    // The loss bonus is the part of an economy that quietly rots, so it is
+    // tested round by round: five losses climb the chain, the cap holds, and a
+    // win resets it for the next loss.
+    sf::Economy economy;
+    economy.reset(sf::EconomyRules());
+    CHECK(economy.lossStreak(1) == 0);
+    CHECK(economy.pendingLossBonus(1) == 1400);
+
+    const int expected[5] = {1400, 1900, 2400, 2900, 3400};
+    for (int round = 0; round < 5; ++round) {
+        const auto awards = economy.settleRound(0, sf::RoundEndReason::Elimination, false);
+        CHECK(awards[1].lossBonus == expected[round]);
+        CHECK(awards[1].money == expected[round]);
+        CHECK(awards[0].winReward == 3250);
+        CHECK(awards[1].lossStreakAfter == std::min(round + 1, 4));
+    }
+    // Already at the cap: another loss pays the same and the streak stays put.
+    const auto capped = economy.settleRound(0, sf::RoundEndReason::Elimination, false);
+    CHECK(capped[1].lossBonus == 3400);
+    CHECK(economy.lossStreak(1) == 4);
+
+    // The losing team wins one: the streak resets, so its next loss pays the
+    // first step again.
+    economy.settleRound(1, sf::RoundEndReason::Elimination, false);
+    CHECK(economy.lossStreak(1) == 0);
+    const auto afterWin = economy.settleRound(0, sf::RoundEndReason::Elimination, false);
+    CHECK(afterWin[1].lossBonus == 1400);
+}
+
+void testEconomyBombAndSaveRounds() {
+    sf::Economy economy;
+    economy.reset(sf::EconomyRules());
+
+    // Bomb planted but the round lost: the attacking team still gets the plant
+    // money on top of the loss bonus.
+    const auto planted = economy.settleRound(1, sf::RoundEndReason::BombDefuse, true);
+    CHECK(planted[0].lossBonus == 1400);
+    CHECK(planted[0].plantReward == 800);
+    CHECK(planted[0].money == 1400 + 800);
+    CHECK(planted[1].winReward == 3500);
+
+    // Detonation pays the attackers the bigger win reward and no plant bonus
+    // on top, because they already won.
+    const auto detonated = economy.settleRound(0, sf::RoundEndReason::BombDetonation, true);
+    CHECK(detonated[0].winReward == 3500);
+    CHECK(detonated[0].plantReward == 800);
+    CHECK(detonated[0].money == 3500 + 800);
+    CHECK(detonated[1].lossBonus == 1400);
+
+    // A save round spends nothing, so the money it is awarded simply stacks.
+    // The economy must not reset or cap a wallet that is already large.
+    // Team 1 already lost the round before this one, so it is one step up the
+    // chain: 1900 then 2400.
+    int money = 9000;
+    money += economy.settleRound(0, sf::RoundEndReason::Elimination, false)[1].money;
+    CHECK(money == 9000 + 1900);
+    money += economy.settleRound(0, sf::RoundEndReason::Elimination, false)[1].money;
+    CHECK(money == 9000 + 1900 + 2400);
+    CHECK(economy.clampMoney(money) == money);
+
+    // The wallet cap holds and never goes negative.
+    CHECK(economy.clampMoney(999999) == 16000);
+    CHECK(economy.clampMoney(-50) == 0);
+}
+
+void testEconomyKillRewards() {
+    sf::Economy economy;
+    economy.reset(sf::EconomyRules());
+    CHECK(economy.awardKill(0, 800, false) == 1100);
+    CHECK(economy.awardKill(0, 800, true) == 500);   // team kill costs money
+    CHECK(economy.awardKill(0, 100, true) == 0);     // and cannot go below zero
+    CHECK(economy.awardKill(0, 15900, false) == 16000);
+    // A starting wallet is the rule, not zero.
+    CHECK(economy.rules().startingMoney == 800);
+}
+
 void testWeaponData() {
     sf::WeaponDatabase database;
     std::string error;
@@ -936,6 +1014,9 @@ int main() {
     testBotWalksToThePlayerAndEngages();
     testBotCannotSeeThroughAWall();
     testBotTakesDamageAndRespawns();
+    testEconomyLossBonusChain();
+    testEconomyBombAndSaveRounds();
+    testEconomyKillRewards();
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();

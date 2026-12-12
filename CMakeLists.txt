@@ -69,6 +69,7 @@ set(SF_ENGINE_SOURCES
     Game/Weapons.cpp
     Game/CombatSystem.cpp
     Game/Bot.cpp
+    Game/Economy.cpp
     Engine/Renderer/LineRenderer.cpp
     Engine/Debug/FrameStats.cpp
 )
