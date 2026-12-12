@@ -97,18 +97,17 @@ constexpr float kMaxFieldOfView = 110.0f;
 #if defined(SF_ENABLE_COMBAT)
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
 constexpr int kBotCount = 5;
-constexpr int kAllyCount = 2;
 constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 constexpr int kEnemyTeam = 1;
 #else
 constexpr bool kCombatEnabled = true;
 constexpr int kBotCount = 5;
-constexpr int kAllyCount = 2;
 constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 constexpr int kEnemyTeam = 1;
 #endif
+constexpr int kMaxMatchBots = 9;
 
 std::string formatFloat(float value, int decimals = 1) {
     char buffer[64];
@@ -125,8 +124,8 @@ bool GameApp::initialize(const AppOptions& options) {
     config.width = options.width;
     config.height = options.height;
     config.title = kCombatEnabled ? "STRIKEFORCE v1.2.0" : "STRIKEFORCE - Milestone 2";
-    config.vsync = options.vsync;
-    config.msaaSamples = options.msaa;
+    config.vsync = options.vsync && !options.benchmarkFiveVsFive;
+    config.msaaSamples = options.benchmarkFiveVsFive ? 0 : options.msaa;
     config.fullscreen = options.fullscreen;
 
     std::string error;
@@ -134,6 +133,7 @@ bool GameApp::initialize(const AppOptions& options) {
         SF_ERROR("Window creation failed: %s", error.c_str());
         return false;
     }
+    if (options.benchmarkFiveVsFive) m_window.setVsync(false);
     SF_INFO("Window created: %dx%d (headless=%s)", m_window.width(), m_window.height(),
             m_window.isHeadless() ? "yes" : "no");
 
@@ -146,7 +146,7 @@ bool GameApp::initialize(const AppOptions& options) {
         return false;
     }
 
-    const QualityPreset* preset = qualityPresetByName(options.qualityPreset);
+    const QualityPreset* preset = qualityPresetByName(options.benchmarkFiveVsFive ? "LOW" : options.qualityPreset);
     if (!preset) {
         SF_WARN("Unknown quality preset '%s'; available: %s", options.qualityPreset.c_str(),
                 qualityPresetNames().c_str());
@@ -209,8 +209,8 @@ bool GameApp::initialize(const AppOptions& options) {
         if (!m_nav.build(m_world, 0.75f, m_player.capsule())) {
             SF_WARN("Bots disabled: the navigation mesh could not be baked");
         } else {
-            m_characterLineup = options.characterLineup && m_useImportedCharacter;
-            spawnBots(options.botCount >= 0 ? options.botCount
+            m_characterLineup = !options.benchmarkFiveVsFive && options.characterLineup && m_useImportedCharacter;
+            spawnBots(options.benchmarkFiveVsFive ? kMaxMatchBots : options.botCount >= 0 ? options.botCount
                                             : m_characterLineup ? kLineupCount : kBotCount);
         }
 
@@ -276,7 +276,7 @@ bool GameApp::initialize(const AppOptions& options) {
         }
     }
 
-    loadSettings();
+    if (!options.benchmarkFiveVsFive) loadSettings();
 
     m_player.configure(PlayerConfig());
     m_player.setWorld(&m_world);
@@ -312,7 +312,7 @@ bool GameApp::initialize(const AppOptions& options) {
 }
 
 void GameApp::shutdown() {
-    saveSettings();
+    if (!m_options.benchmarkFiveVsFive) saveSettings();
     m_audio.shutdown();
     if (kCombatEnabled) m_lines.shutdown();
     m_overlay.shutdown();
@@ -926,7 +926,7 @@ void GameApp::drawMenu() {
             "E  plant or defuse   B  buy menu (in the buy phase)",
             "F1 / F2 / F3  quality preset   F4  debug HUD",
             "F11  fullscreen      F12  screenshot      ESC  pause",
-            "`  console           console: bots <0-6>, sensitivity, volume, fov",
+            "`  console           console: bots <0-9>, sensitivity, volume, fov",
         };
         float y = top + rowHeight * 1.6f;
         for (const char* line : lines) {
@@ -1471,15 +1471,14 @@ void GameApp::saveSettings() const {
 }
 
 void GameApp::spawnBots(int count) {
-    const glm::vec3 allySpawns[] = {{-1.5f, 0, 26.5f}, {1.5f, 0, 26.5f}};
-    const glm::vec3 defenderSpawns[] = {{0, 0, -26}, {-1.5f, 0, -26.5f}, {1.5f, 0, -26.5f}, {3, 0, -26.5f}};
-    constexpr int available = 6;
-    const int total = std::clamp(count, 0, m_characterLineup ? kLineupCount : available);
+    const glm::vec3 allySpawns[] = {{-1.5f, 0, 26.5f}, {1.5f, 0, 26.5f}, {-3, 0, 26.5f}, {3, 0, 26.5f}};
+    const glm::vec3 defenderSpawns[] = {{0, 0, -26}, {-1.5f, 0, -26.5f}, {1.5f, 0, -26.5f}, {3, 0, -26.5f}, {-3, 0, -26.5f}};
+    const int total = std::clamp(count, 0, m_characterLineup ? kLineupCount : kMaxMatchBots);
     // At least one bot has to be an enemy, otherwise a round ends the moment it
     // starts; any bots beyond that split into allies and enemies. The line-up
     // pass splits them evenly so both teams stand in equal rows.
     const int allies = m_characterLineup ? (total + 1) / 2
-                                         : std::min(kAllyCount, std::max(0, total - 1));
+                                         : total / 2;
     m_allyCount = allies;
 
     for (const CharacterRig& rig : m_botRigs) {
@@ -1489,6 +1488,9 @@ void GameApp::spawnBots(int count) {
             if (id != kInvalidEntity) m_scene.entity(id).renderer.visible = false;
         }
     }
+    for (auto& instance : m_botCharacters) m_importedCharacter.hide(m_scene, instance);
+    m_botCharacters.clear();
+    m_botCharacters.reserve(static_cast<std::size_t>(total));
     m_bots.clear();
     m_botSpawnFeet.clear();
     m_botRigs.clear();
@@ -1525,8 +1527,7 @@ void GameApp::spawnBots(int count) {
         }
         bot.spawn(spot, yaw);
         m_botSpawnFeet.push_back(spot);
-        // The first kAllyCount bots are on the player's side, the rest are the
-        // enemy team. Same code, same perception, different team number.
+        // Allies share the player side; both teams use the same AI.
         bot.setTeam(i < allies ? kPlayerTeam : kEnemyTeam);
         bot.setRepathPhase(0.07f * static_cast<float>(i));
         m_bots.push_back(bot);
@@ -1542,17 +1543,15 @@ void GameApp::spawnBots(int count) {
                                 rig.shinLeft, rig.shinRight}) {
                 if (id != kInvalidEntity) m_scene.entity(id).renderer.visible = false;
             }
-            while (m_botCharacters.size() <= static_cast<std::size_t>(i)) {
-                CharacterInstance instance;
-                m_importedCharacter.spawn(m_scene, instance, i >= allies);
-                m_botCharacters.push_back(std::move(instance));
-            }
+            m_botCharacters.emplace_back();
+            m_importedCharacter.spawn(m_scene, m_botCharacters.back(), i >= allies);
         }
         m_botRigs.push_back(rig);
         m_botWalkPhase.push_back(0.0f);
         m_botFall.push_back(0.0f);
         m_botLastFeet.push_back(spot);
     }
+    syncBotEntities();
     SF_INFO("Bots: %d spawned, navigation mesh %dx%d cells (%d walkable)", total, m_nav.width(),
             m_nav.depth(), m_nav.walkableCellCount());
 }
@@ -1696,6 +1695,8 @@ void GameApp::syncBotEntities(float stepSeconds) {
             instance->shots = static_cast<unsigned>(bot.shotsFired());
             instance->time = 0.0f;
             motion = CharacterMotion::Shoot;
+        } else if (instance->motion == CharacterMotion::Shoot && instance->time < 0.13f) {
+            motion = CharacterMotion::Shoot;
         } else if (bot.state() == BotState::Reload) {
             motion = CharacterMotion::Reload;
         } else if (speed > 2.8f) {
@@ -1706,7 +1707,7 @@ void GameApp::syncBotEntities(float stepSeconds) {
         if (motion != instance->motion) {
             instance->motion = motion;
             instance->time = 0.0f;
-        } else if (motion != CharacterMotion::Death) {
+        } else {
             instance->time += stepSeconds;
         }
         m_importedCharacter.pose(m_scene, *instance, bot.feetPosition(), bot.yawDegrees(),
@@ -1754,6 +1755,11 @@ void GameApp::beginRoundSpawns() {
             m_botLastFeet[i] = spot;
         }
         m_bots[i].setRepathPhase(0.07f * static_cast<float>(i));
+        if (i < m_botCharacters.size()) {
+            m_botCharacters[i].time = 0.0f;
+            m_botCharacters[i].shots = 0;
+            m_botCharacters[i].motion = CharacterMotion::Idle;
+        }
     }
     syncBotEntities();
     SF_INFO("Round %d begins: %s", m_round.roundNumber(), roundPhaseName(m_round.phase()));
@@ -2193,8 +2199,8 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
     }
     if (command == "bots") {
         const int count = std::atoi(arguments.c_str());
-        if (count < 0 || count > 6) {
-            setOutput("bots <0-6>");
+        if (count < 0 || count > kMaxMatchBots) {
+            setOutput("bots <0-9>");
             return true;
         }
         if (!m_nav.valid()) {
@@ -2363,6 +2369,71 @@ int GameApp::run(const AppOptions& options) {
     if (!initialize(options)) {
         shutdown();
         return 1;
+    }
+
+    if (options.benchmarkFiveVsFive) {
+        if (m_bots.size() != kMaxMatchBots || m_allyCount != 4 || !m_useImportedCharacter) {
+            SF_ERROR("5v5 benchmark requires four allies, five defenders and the imported soldier");
+            shutdown();
+            return 1;
+        }
+        for (const Bot& bot : m_bots) {
+            if (m_world.deepestPenetration(bot.feetPosition(), bot.capsule()) > 0.01f) {
+                SF_ERROR("5v5 benchmark: a spawn overlaps the map");
+                shutdown();
+                return 1;
+            }
+        }
+        startMatch();
+        m_cursorCaptured = true;
+        const double step = m_fixedClock.step();
+        constexpr std::size_t frames = 60, warmup = 12;
+        constexpr double captureFrom = 20.0;
+        for (double t = 0; t < captureFrom; t += step) {
+            if (kCombatEnabled) m_lines.beginFrame();
+            processInput(step);
+            simulate(step);
+        }
+        // The scripted player is placed on the same A Short approach used in
+        // the route check, then live AI and actual collision run unmodified.
+        const glm::vec3 fight{14.5f, 0.0f, 12.0f};
+        m_player.teleport(fight, -68.0f, -3.0f);
+        m_previousEyePosition = m_player.eyePosition();
+        m_previousYawDegrees = -68.0f;
+        m_previousPitchDegrees = -3.0f;
+        std::vector<double> fullTimes;
+        std::vector<int> triangleCounts;
+        std::size_t liveSamples = 0;
+        int peakDraws = 0, peakShadows = 0;
+        for (std::size_t frame = 0; frame < frames + warmup; ++frame) {
+            const auto begin = std::chrono::steady_clock::now();
+            m_lines.beginFrame();
+            for (int tick = 0; tick < 2; ++tick) {
+                processInput(step);
+                simulate(step);
+            }
+            applyCameraInterpolation(1.0);
+            drawFrame();
+            glFinish(); // Includes the completed render, not just command submission.
+            m_window.swapBuffers();
+            const auto end = std::chrono::steady_clock::now();
+            if (frame < warmup) continue;
+            fullTimes.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+            triangleCounts.push_back(m_stats.triangles());
+            if (frame == frames + warmup - 1 && !m_options.screenshotDirectory.empty()) captureScreenshot("benchmark-5v5-low");
+            peakDraws = std::max(peakDraws, m_stats.drawCalls());
+            peakShadows = std::max(peakShadows, m_stats.shadowDrawCalls());
+            liveSamples += (m_round.phase() == RoundPhase::Live);
+        }
+        std::sort(fullTimes.begin(), fullTimes.end());
+        std::sort(triangleCounts.begin(), triangleCounts.end());
+        const double median = fullTimes[frames / 2];
+        const double p95 = fullTimes[(frames * 95 + 99) / 100 - 1];
+        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu attackers=5 defenders=5 ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d",
+                m_renderer.preset().name.c_str(), m_window.width(), m_window.height(), frames, liveSamples,
+                median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows);
+        shutdown();
+        return liveSamples > 0 ? 0 : 1;
     }
 
     if (options.walkRoute == "bot-check") {

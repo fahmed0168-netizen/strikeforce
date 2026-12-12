@@ -21,6 +21,7 @@ void printUsage() {
                 "  --capture-frames N  run the scripted verification pass and exit\n"
                 "  --capture-dir PATH  where the verification screenshots are written\n"
                 "  --capture-seconds S length of the scripted verification pass\n"
+                "  --benchmark-5v5     run and measure a nine-bot match on LOW\n"
                 "  --character-lineup  hold every animation pose in two rows for the\n"
                 "                      character screenshots\n");
 }
@@ -93,6 +94,8 @@ int main(int argc, char** argv) {
             options.fullscreen = true;
         } else if (argument == "--no-vsync") {
             options.vsync = false;
+        } else if (argument == "--benchmark-5v5") {
+            options.benchmarkFiveVsFive = true;
         } else if (argument == "--character-lineup") {
             options.characterLineup = true;
         } else if (argument == "--capture-frames") {

@@ -56,6 +56,7 @@ struct AppOptions {
     /// Stages every animation pose in two rows and freezes the bots, so the
     /// character screenshots show one state per figure.
     bool characterLineup = false;
+    bool benchmarkFiveVsFive = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.

@@ -66,8 +66,9 @@ receives. There is no client-side prediction, so on a LAN the view follows your 
 movement with one round trip of delay.
 
 Three enemy bots patrol the level, hunt by sight and by the sound of your gun, take
-cover behind the level geometry and shoot back. The console command `bots <0-6>`
+cover behind the level geometry and shoot back. The console command `bots <0-9>`
 changes how many are in the level; `--bots N` does the same on the command line.
+`--bots 9` starts with four allies and five defenders for a 5v5 including the player.
 | `Esc` | Release the mouse, or quit when the mouse is already released |
 
 Weapons are data driven: `Assets/Data/weapons.wpn` holds one block per weapon (damage,
