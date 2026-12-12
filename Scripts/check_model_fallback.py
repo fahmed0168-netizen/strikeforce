@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the packaged asset path with valid, missing and truncated rifle files."""
+"""Verify packaged startup with valid, truncated and missing imported models."""
 import pathlib
 import shutil
 import subprocess
@@ -38,3 +38,22 @@ with tempfile.TemporaryDirectory() as temp:
         else:
             assert pixels == fallback, log
         print(f'{label}: starts and renders')
+
+    soldier = assets / 'Models' / 'soldier.glb'
+    for label in ('soldier-intact', 'soldier-truncated', 'soldier-missing'):
+        if label == 'soldier-truncated':
+            soldier.write_bytes(soldier.read_bytes()[:80])
+        elif label == 'soldier-missing':
+            soldier.unlink()
+        cmd = [str(exe), '--simulate-match', '20', '--bots', '9', '--width', '640',
+               '--height', '360', '--preset', 'LOW']
+        run = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=20)
+        log = run.stdout + run.stderr
+        assert run.returncode == 0 and 'MATCH_CHECK_OK' in log, log
+        assert '5 attackers (you and 4 allies) against 5 defenders' in log, log
+        if label == 'soldier-intact':
+            assert 'Character: imported soldier in use for every bot' in log, log
+        else:
+            assert 'Character: imported soldier unavailable' in log, log
+            assert 'keeping the built-in rig' in log, log
+        print(f'{label}: starts and simulates a 5v5 match')
