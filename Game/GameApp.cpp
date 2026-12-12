@@ -1113,7 +1113,7 @@ void GameApp::updateRound(float stepSeconds) {
         // whether that team won or lost.
         m_playerMoney = m_economy.clampMoney(m_playerMoney + awards[kPlayerTeam].money);
         SF_INFO("Round %d: %s, +$%d, wallet $%d", m_round.roundNumber(),
-                roundEndReasonName(m_round.lastReason()), awards[team].money, m_playerMoney);
+                roundEndReasonName(m_round.lastReason()), awards[kPlayerTeam].money, m_playerMoney);
     }
     if (m_round.phase() == RoundPhase::Ended || m_round.phase() == RoundPhase::MatchOver) {
         static RoundPhase lastPhase = RoundPhase::Buy;
