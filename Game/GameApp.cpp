@@ -3355,6 +3355,8 @@ int GameApp::runAudioProbe() {
         {"left, 10 m", glm::vec3(-10.0f, 0.0f, 0.0f)},
         {"right, 30 m", glm::vec3(30.0f, 0.0f, 0.0f)},
         {"right, 60 m", glm::vec3(60.0f, 0.0f, 0.0f)},
+        {"10 deg off centre, 5 m", glm::vec3(0.87f, 0.0f, 4.92f)},
+        {"behind, 5 m", glm::vec3(0.0f, 0.0f, -5.0f)},
     };
     float frontLeft = 0.0f;
     float frontRight = 0.0f;
@@ -3364,15 +3366,15 @@ int GameApp::runAudioProbe() {
     float farAttenuation = 1.0f;
     for (const Probe& probe : probes) {
         const Audio::SpatialGains gains =
-            Audio::spatialGains(listener + probe.offset, listener, right);
+            Audio::spatialGains(listener + probe.offset, listener, right, forward);
         SF_INFO("AUDIOPROBE %-18s distance %5.1f m  attenuation %.3f  left %.3f  right %.3f",
                 probe.name, gains.distance, gains.attenuation, gains.left, gains.right);
-        if (probe.offset.z > 0.0f) {
+        if (probe.offset == glm::vec3(0.0f, 0.0f, 3.0f)) {
             frontLeft = gains.left;
             frontRight = gains.right;
             nearAttenuation = gains.attenuation;
         }
-        if (probe.offset.x > 0.0f && probe.offset.x < 5.0f) {
+        if (probe.offset == glm::vec3(3.0f, 0.0f, 0.0f)) {
             rightLeft = gains.left;
             rightRight = gains.right;
         }
@@ -3383,7 +3385,23 @@ int GameApp::runAudioProbe() {
     check("a sound on the right is louder in the right ear", rightRight > rightLeft * 2.0f);
     check("a sound 60 m away is silent", farAttenuation <= 0.0f);
     check("a sound 3 m away is louder than the same sound at the limit", nearAttenuation > 0.2f);
-    (void)forward;
+
+    // The two cases that actually go wrong in a round.
+    const Audio::SpatialGains justOff =
+        Audio::spatialGains(listener + glm::vec3(0.87f, 0.0f, 4.92f), listener, right, forward);
+    const float offCentrePan = std::fabs(justOff.right - justOff.left) / justOff.right;
+    SF_INFO("AUDIOPROBE 10 deg off centre: left %.3f right %.3f, %.0f%% difference",
+            justOff.left, justOff.right, offCentrePan * 100.0f);
+    check("a sound 10 degrees off centre is barely panned", offCentrePan < 0.20f);
+
+    const Audio::SpatialGains inFront =
+        Audio::spatialGains(listener + glm::vec3(0.0f, 0.0f, 5.0f), listener, right, forward);
+    const Audio::SpatialGains behindListener =
+        Audio::spatialGains(listener + glm::vec3(0.0f, 0.0f, -5.0f), listener, right, forward);
+    SF_INFO("AUDIOPROBE same 5 m: in front %.3f, behind %.3f", inFront.attenuation,
+            behindListener.attenuation);
+    check("a sound behind the player is quieter than the same sound in front",
+          behindListener.attenuation < inFront.attenuation * 0.85f);
 
     // Mix the same shot from the left and from the right, through the same gains
     // the mixer uses, into two files.
@@ -3393,7 +3411,7 @@ int GameApp::runAudioProbe() {
         std::string directory =
             m_options.screenshotDirectory.empty() ? "." : m_options.screenshotDirectory;
         const auto mixAt = [&](const glm::vec3& source, const std::string& path) {
-            const Audio::SpatialGains gains = Audio::spatialGains(source, listener, right);
+            const Audio::SpatialGains gains = Audio::spatialGains(source, listener, right, forward);
             const std::size_t frames = shot.samples.size() / shot.channels;
             std::vector<float> interleaved(frames * 2, 0.0f);
             for (std::size_t i = 0; i < frames; ++i) {

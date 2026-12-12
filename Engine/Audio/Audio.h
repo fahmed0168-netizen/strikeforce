@@ -72,7 +72,9 @@ public:
         float attenuation = 1.0f;
     };
     static SpatialGains spatialGains(const glm::vec3& source, const glm::vec3& listener,
-                                     const glm::vec3& listenerRight, float maxDistance = 45.0f,
+                                     const glm::vec3& listenerRight,
+                                     const glm::vec3& listenerForward = glm::vec3(0.0f, 0.0f, 1.0f),
+                                     float maxDistance = 45.0f,
                                      float referenceDistance = 4.0f);
 
     /// Read-only access for the audio probe, which mixes a sound offline to prove

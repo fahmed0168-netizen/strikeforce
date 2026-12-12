@@ -43,6 +43,7 @@ struct Voice {
 
 glm::vec3 g_listenerPosition(0.0f);
 glm::vec3 g_listenerRight(1.0f, 0.0f, 0.0f);
+glm::vec3 g_listenerForward(0.0f, 0.0f, 1.0f);
 
 Voice g_voices[kMaxVoices];
 float g_masterVolume = 0.8f;
@@ -218,10 +219,13 @@ void Audio::setListener(const glm::vec3& position, const glm::vec3& forward, con
     glm::vec3 right = glm::cross(forward, up);
     if (glm::length(right) < 1e-4f) right = glm::vec3(1.0f, 0.0f, 0.0f);
     g_listenerRight = glm::normalize(right);
+    g_listenerForward = glm::length(forward) > 1e-4f ? glm::normalize(forward)
+                                                     : glm::vec3(0.0f, 0.0f, 1.0f);
 }
 
 Audio::SpatialGains Audio::spatialGains(const glm::vec3& source, const glm::vec3& listener,
-                                        const glm::vec3& listenerRight, float maxDistance,
+                                        const glm::vec3& listenerRight,
+                                        const glm::vec3& listenerForward, float maxDistance,
                                         float referenceDistance) {
     SpatialGains gains;
     const glm::vec3 toSource = source - listener;
@@ -236,7 +240,15 @@ Audio::SpatialGains Audio::spatialGains(const glm::vec3& source, const glm::vec3
     // sound never cuts out in one step.
     const float falloff = referenceDistance / (referenceDistance + gains.distance);
     const float fade = 1.0f - gains.distance / maxDistance;
-    gains.attenuation = falloff * fade;
+    // His ears are on the front of his head: a bot walking behind him at the
+    // same distance is quieter than the same bot in front of him.
+    float behind = 0.0f;
+    if (gains.distance > 1e-4f && glm::length(listenerForward) > 1e-4f) {
+        const glm::vec3 direction = toSource / gains.distance;
+        behind = 0.5f * (1.0f - glm::dot(direction, glm::normalize(listenerForward)));
+    }
+    const float rear = 1.0f - 0.30f * behind;
+    gains.attenuation = falloff * fade * rear;
 
     // Constant-power pan: straight ahead is equal in both ears, hard left is all
     // left, and the total loudness stays the same as it swings across.
@@ -244,6 +256,10 @@ Audio::SpatialGains Audio::spatialGains(const glm::vec3& source, const glm::vec3
     if (gains.distance > 1e-4f) {
         const glm::vec3 direction = toSource / gains.distance;
         pan = std::clamp(glm::dot(direction, listenerRight), -1.0f, 1.0f);
+        // Shaped, not linear: a bot firing almost at your face must sound almost
+        // in front. Linear panning puts a 10 degree sound a third of the way to
+        // one ear, which reads as "beside me" when it is not.
+        pan = (pan < 0.0f ? -1.0f : 1.0f) * std::pow(std::fabs(pan), 1.6f);
     }
     const float angle = (pan * 0.5f + 0.5f) * 1.5707963f;
     gains.left = std::cos(angle) * gains.attenuation;
@@ -261,7 +277,7 @@ void Audio::playAt(SoundId id, const glm::vec3& position, float volume, float pi
     SpatialGains gains;
     {
         const std::lock_guard<std::mutex> lock(g_voiceMutex);
-        gains = spatialGains(position, g_listenerPosition, g_listenerRight);
+        gains = spatialGains(position, g_listenerPosition, g_listenerRight, g_listenerForward);
     }
     if (gains.left <= 0.0f && gains.right <= 0.0f) return;
 
