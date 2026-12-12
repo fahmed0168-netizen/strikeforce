@@ -60,6 +60,8 @@ set(SF_ENGINE_SOURCES
     Engine/Platform/Input.cpp
     Engine/Physics/Collision.cpp
     Engine/AI/NavMesh.cpp
+    Engine/Model/Json.cpp
+    Engine/Model/GltfModel.cpp
     ${SF_WINDOW_SOURCE}
     Engine/Graphics/Shader.cpp
     Engine/Graphics/Mesh.cpp

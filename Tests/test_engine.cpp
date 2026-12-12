@@ -23,6 +23,8 @@
 #include "Net/Socket.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
+#include "Model/GltfModel.h"
+#include "Model/Json.h"
 #include "Physics/Collision.h"
 #include "Renderer/Renderer.h"
 #include "Scene/Scene.h"
@@ -1300,6 +1302,203 @@ void testPitchClampAndSensitivity() {
 
 } // namespace
 
+
+// ---------------------------------------------------------------------------
+// Model importer
+// ---------------------------------------------------------------------------
+
+namespace {
+
+std::string base64Encode(const std::vector<unsigned char>& data) {
+    static const char* alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    int accumulator = 0;
+    int bits = 0;
+    for (const unsigned char byte : data) {
+        accumulator = (accumulator << 8) | byte;
+        bits += 8;
+        while (bits >= 6) {
+            bits -= 6;
+            out.push_back(alphabet[(accumulator >> bits) & 0x3F]);
+        }
+    }
+    if (bits > 0) out.push_back(alphabet[(accumulator << (6 - bits)) & 0x3F]);
+    while (out.size() % 4 != 0) out.push_back('=');
+    return out;
+}
+
+void appendFloat(std::vector<unsigned char>* buffer, float value) {
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&value);
+    buffer->insert(buffer->end(), bytes, bytes + 4);
+}
+
+void appendU16(std::vector<unsigned char>* buffer, unsigned short value) {
+    const unsigned char* bytes = reinterpret_cast<const unsigned char*>(&value);
+    buffer->insert(buffer->end(), bytes, bytes + 2);
+}
+
+/// A two joint skeleton, a triangle and two animation clips, built in memory so
+/// the test does not need a file on disk.
+std::string buildTestGltf() {
+    std::vector<unsigned char> buffer;
+    // positions: 3 vertices, offset 0, 36 bytes
+    appendFloat(&buffer, 0.0f); appendFloat(&buffer, 0.0f); appendFloat(&buffer, 0.0f);
+    appendFloat(&buffer, 1.0f); appendFloat(&buffer, 0.0f); appendFloat(&buffer, 0.0f);
+    appendFloat(&buffer, 0.0f); appendFloat(&buffer, 1.0f); appendFloat(&buffer, 0.0f);
+    // indices: 3 unsigned shorts, offset 36, 6 bytes
+    appendU16(&buffer, 0); appendU16(&buffer, 1); appendU16(&buffer, 2);
+    // two padding bytes so the next accessor starts on a four byte boundary
+    buffer.push_back(0); buffer.push_back(0);
+    // times: 2 floats, offset 44, 8 bytes
+    appendFloat(&buffer, 0.0f); appendFloat(&buffer, 1.0f);
+    // translations: 2 vec3, offset 52, 24 bytes
+    appendFloat(&buffer, 0.0f); appendFloat(&buffer, 0.0f); appendFloat(&buffer, 0.0f);
+    appendFloat(&buffer, 0.0f); appendFloat(&buffer, 2.0f); appendFloat(&buffer, 0.0f);
+    // inverse bind: 2 identity mat4, offset 76, 128 bytes
+    for (int m = 0; m < 2; ++m) {
+        for (int row = 0; row < 4; ++row) {
+            for (int column = 0; column < 4; ++column) {
+                appendFloat(&buffer, row == column ? 1.0f : 0.0f);
+            }
+        }
+    }
+    CHECK(buffer.size() == 204);
+
+    const std::string encoded = base64Encode(buffer);
+    std::string json;
+    json += "{\"asset\":{\"version\":\"2.0\"},";
+    json += "\"buffers\":[{\"byteLength\":204,\"uri\":\"data:application/octet-stream;base64,";
+    json += encoded;
+    json += "\"}],";
+    json += "\"bufferViews\":[{\"buffer\":0,\"byteOffset\":0,\"byteLength\":204}],";
+    json += "\"accessors\":[";
+    json += "{\"bufferView\":0,\"byteOffset\":0,\"componentType\":5126,\"count\":3,\"type\":\"VEC3\"},";
+    json += "{\"bufferView\":0,\"byteOffset\":36,\"componentType\":5123,\"count\":3,\"type\":\"SCALAR\"},";
+    json += "{\"bufferView\":0,\"byteOffset\":44,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"},";
+    json += "{\"bufferView\":0,\"byteOffset\":52,\"componentType\":5126,\"count\":2,\"type\":\"VEC3\"},";
+    json += "{\"bufferView\":0,\"byteOffset\":76,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"}],";
+    json += "\"meshes\":[{\"primitives\":[{\"attributes\":{\"POSITION\":0},\"indices\":1}]}],";
+    json += "\"nodes\":[{\"name\":\"root\",\"mesh\":0,\"skin\":0,\"children\":[1]},";
+    json += "{\"name\":\"hip\",\"children\":[2]},{\"name\":\"knee\"}],";
+    json += "\"skins\":[{\"joints\":[1,2],\"inverseBindMatrices\":4}],";
+    json += "\"scenes\":[{\"nodes\":[0]}],\"scene\":0,";
+    json += "\"animations\":[";
+    json += "{\"name\":\"idle\",\"samplers\":[{\"input\":2,\"output\":3}],";
+    json += "\"channels\":[{\"sampler\":0,\"target\":{\"node\":1,\"path\":\"translation\"}}]},";
+    json += "{\"name\":\"walk\",\"samplers\":[{\"input\":2,\"output\":3,\"interpolation\":\"STEP\"}],";
+    json += "\"channels\":[{\"sampler\":0,\"target\":{\"node\":1,\"path\":\"translation\"}}]}]}";
+    return json;
+}
+
+} // namespace
+
+void testJsonParser() {
+    sf::model::JsonValue value;
+    std::string error;
+    CHECK(sf::model::parseJson("{\"a\":[1,2.5,true,null,\"x\\u00e9\"],\"b\":{\"c\":-3e2}}", &value,
+                               &error));
+    const sf::model::JsonValue* a = value.find("a");
+    CHECK(a != nullptr && a->isArray() && a->size() == 5);
+    CHECK(a && a->at(0) && a->at(0)->numOr(0.0) == 1.0);
+    CHECK(a && a->at(2) && a->at(2)->isBool() && a->at(2)->boolean);
+    CHECK(a && a->at(4) && a->at(4)->isString() && a->at(4)->text.size() == 3);
+    const sf::model::JsonValue* b = value.find("b");
+    CHECK(b != nullptr && b->find("c") && b->find("c")->numOr(0.0) == -300.0);
+
+    // Malformed input is a message, never a crash.
+    sf::model::JsonValue broken;
+    CHECK(!sf::model::parseJson("{\"a\":", &broken, &error));
+    CHECK(!error.empty());
+    CHECK(!sf::model::parseJson("[1,2", &broken, &error));
+    CHECK(!sf::model::parseJson("", &broken, &error));
+    CHECK(!sf::model::parseJson("{} trailing", &broken, &error));
+    std::string deep;
+    for (int i = 0; i < 400; ++i) deep += "[";
+    CHECK(!sf::model::parseJson(deep, &broken, &error));
+}
+
+void testGltfImporter() {
+    const std::string json = buildTestGltf();
+    sf::model::GltfModel model;
+    std::string error;
+    const bool loaded = model.loadFromMemory(json, std::string(), &error);
+    CHECK(loaded);
+    if (!loaded) {
+        std::printf("importer error: %s\n", error.c_str());
+        return;
+    }
+
+    CHECK(model.primitives().size() == 1);
+    CHECK(model.triangleCount() == 1);
+    const sf::model::GltfPrimitive& primitive = model.primitives()[0];
+    CHECK(primitive.vertices.size() == 3);
+    CHECK(primitive.indices.size() == 3);
+    CHECK_NEAR(primitive.vertices[1].position.x, 1.0, 1e-6);
+    CHECK_NEAR(primitive.vertices[2].position.y, 1.0, 1e-6);
+
+    // Skeleton
+    CHECK(model.nodes().size() == 3);
+    CHECK(model.rootNode() == 0);
+    CHECK(model.skins().size() == 1);
+    CHECK(model.skins()[0].joints.size() == 2);
+    CHECK(model.skins()[0].inverseBind.size() == 2);
+
+    // Several clips in one file, and the clip name comes through.
+    CHECK(model.animationClipCount() == 2);
+    CHECK(model.animations()[0].name == "idle");
+    CHECK(model.animations()[1].name == "walk");
+    CHECK_NEAR(model.animationDuration(0), 1.0, 1e-6);
+
+    // Linear sampling halfway between two keys, and clamping past the end.
+    std::vector<glm::mat4> local;
+    CHECK(model.sampleAnimation(0, 0.5f, &local));
+    CHECK(local.size() == 3);
+    CHECK_NEAR(local[1][3][1], 1.0, 1e-5);
+    CHECK(model.sampleAnimation(0, 9.0f, &local));
+    CHECK_NEAR(local[1][3][1], 2.0, 1e-5);
+    // The second clip is STEP, so halfway through it still holds the first key.
+    CHECK(model.sampleAnimation(1, 0.5f, &local));
+    CHECK_NEAR(local[1][3][1], 0.0, 1e-5);
+
+    // Posing and skinning matrices.
+    std::vector<glm::mat4> world;
+    CHECK(model.nodeTransforms(local, &world));
+    CHECK(world.size() == 3);
+    std::vector<glm::mat4> joints;
+    CHECK(model.skinMatrices(0, world, &joints));
+    CHECK(joints.size() == 2);
+    CHECK_NEAR(joints[0][3][1], 0.0, 1e-5);
+
+    // A corrupt document, a truncated GLB and a missing file all fail with a
+    // message instead of crashing.
+    sf::model::GltfModel bad;
+    CHECK(!bad.loadFromMemory("{\"asset\":{\"version\":\"2.0\"", std::string(), &error));
+    CHECK(!error.empty());
+    CHECK(!bad.loadFromMemory("{\"asset\":{\"version\":\"3.0\"}}", std::string(), &error));
+    std::string truncatedGlb = "glTF";
+    truncatedGlb.push_back(static_cast<char>(2));
+    truncatedGlb.append(3, static_cast<char>(0));
+    truncatedGlb.append("garbage", 7);
+    CHECK(!bad.loadFromMemory(truncatedGlb, std::string(), &error));
+    CHECK(!bad.loadFromMemory("", std::string(), &error));
+    CHECK(!bad.loadFromFile("/nonexistent/model.gltf", &error));
+    CHECK(!error.empty());
+    // A bufferView that runs past its buffer must be refused, not read.
+    std::string tooLong = json;
+    const std::string needle = "\"byteLength\":204";
+    const std::size_t first = tooLong.find(needle);
+    const std::size_t second = first == std::string::npos
+                                   ? std::string::npos
+                                   : tooLong.find(needle, first + needle.size());
+    CHECK(second != std::string::npos);
+    // The second one is the bufferView, so this makes the view claim more bytes
+    // than the buffer holds.
+    tooLong.replace(second, needle.size(), "\"byteLength\":4096");
+    sf::model::GltfModel oversized;
+    CHECK(!oversized.loadFromMemory(tooLong, std::string(), &error));
+}
+
 int main() {
     sf::Log::setEchoToConsole(false);
     testTransform();
@@ -1343,6 +1542,9 @@ int main() {
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();
+
+    testJsonParser();
+    testGltfImporter();
 
     testCylinderWinding();
     testMouseDeltaFromCursorPositions();
