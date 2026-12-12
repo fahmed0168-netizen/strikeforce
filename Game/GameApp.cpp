@@ -833,39 +833,76 @@ void GameApp::drawFrame() {
     }
     m_lines.render(m_camera);
 
-    // Held weapon: three boxes (body, barrel, magazine) placed in view space
-    // after the depth buffer is cleared, so it never clips into the world.
-    const bool heavy = m_arsenal.current().category == "machine_gun" ||
-                       m_arsenal.current().category == "sniper_rifle";
-    const float kick = m_weaponKick * 0.035f;
-    const glm::vec3 base(0.26f, -0.23f + kick * 0.4f, -0.62f + kick);
+    // Held weapon, built from parts in view space after the depth buffer is
+    // cleared so it never clips into the world. The proportions come from the
+    // weapon class, so a sniper does not look like a pistol with a long barrel.
+    {
+        const std::string& weaponId = m_arsenal.current().id;
+        struct WeaponShape {
+            float bodyLength;
+            float bodyHeight;
+            float bodyWidth;
+            float barrelLength;
+            float barrelRadius;
+            float magazineDrop;
+            float stockLength;
+            bool sight;
+        };
+        WeaponShape shape{0.30f, 0.075f, 0.055f, 0.20f, 0.024f, 0.09f, 0.10f, true};
+        if (weaponId == "pistol") shape = {0.17f, 0.070f, 0.048f, 0.09f, 0.022f, 0.07f, 0.0f, true};
+        else if (weaponId == "smg") shape = {0.26f, 0.075f, 0.052f, 0.14f, 0.023f, 0.11f, 0.06f, true};
+        else if (weaponId == "shotgun") shape = {0.34f, 0.080f, 0.060f, 0.30f, 0.030f, 0.07f, 0.12f, false};
+        else if (weaponId == "sniper") shape = {0.40f, 0.080f, 0.056f, 0.40f, 0.022f, 0.08f, 0.16f, true};
+        else if (weaponId == "machinegun") shape = {0.38f, 0.095f, 0.070f, 0.30f, 0.028f, 0.14f, 0.12f, true};
+        else if (weaponId == "knife") shape = {0.16f, 0.030f, 0.020f, 0.16f, 0.006f, 0.0f, 0.0f, false};
 
-    glm::mat4 body(1.0f);
-    body = glm::translate(body, base);
-    body = glm::scale(body, heavy ? glm::vec3(0.075f, 0.095f, 0.40f)
-                                  : glm::vec3(0.06f, 0.08f, 0.32f));
-    m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
-                               m_arenaHandles.weaponMaterial, body, true);
+        const float kick = m_weaponKick * 0.035f;
+        const float reload = m_arsenal.reloading() ? std::sin(m_arsenal.reloadProgress() * 3.14159f) : 0.0f;
+        // Sway with movement and a dip while reloading.
+        const glm::vec3 velocity = m_player.velocity();
+        const float bob = std::sin(m_footstepTimer * 18.0f) * 0.004f *
+                          std::min(1.0f, std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z) / 6.0f);
+        const glm::vec3 base(0.24f + bob, -0.22f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
+                             -0.60f + kick + reload * 0.06f);
+        const float tilt = reload * 28.0f;
 
-    glm::mat4 barrel(1.0f);
-    barrel = glm::translate(barrel, base + glm::vec3(0.0f, 0.015f, heavy ? -0.30f : -0.24f));
-    barrel = glm::scale(barrel, glm::vec3(0.028f, 0.028f, heavy ? 0.30f : 0.22f));
-    m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
-                               m_arenaHandles.weaponMaterial, barrel, false);
+        auto part = [&](const glm::vec3& offset, const glm::vec3& scale, bool castsShadow) {
+            glm::mat4 model(1.0f);
+            model = glm::translate(model, base + offset);
+            model = glm::rotate(model, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
+            model = glm::scale(model, scale);
+            m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                                       m_arenaHandles.weaponMaterial, model, castsShadow);
+        };
 
-    glm::mat4 magazine(1.0f);
-    magazine = glm::translate(magazine, base + glm::vec3(0.0f, -0.075f, 0.02f));
-    magazine = glm::scale(magazine, glm::vec3(0.045f, 0.10f, 0.06f));
-    magazine = glm::rotate(magazine, glm::radians(12.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-    m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
-                               m_arenaHandles.weaponMaterial, magazine, false);
+        // Receiver, barrel, handguard, magazine, stock, grip, sights.
+        part(glm::vec3(0.0f, 0.0f, 0.0f),
+             glm::vec3(shape.bodyWidth * 2.0f, shape.bodyHeight, shape.bodyLength), true);
+        part(glm::vec3(0.0f, 0.006f, -(shape.bodyLength * 0.5f + shape.barrelLength * 0.5f)),
+             glm::vec3(shape.barrelRadius * 2.0f, shape.barrelRadius * 2.0f, shape.barrelLength), false);
+        part(glm::vec3(0.0f, -0.004f, -(shape.bodyLength * 0.35f)),
+             glm::vec3(shape.bodyWidth * 2.2f, shape.bodyHeight * 0.8f, shape.bodyLength * 0.45f), false);
+        part(glm::vec3(0.0f, -shape.magazineDrop * 0.5f, shape.bodyLength * 0.05f),
+             glm::vec3(shape.bodyWidth * 1.5f, shape.magazineDrop, shape.bodyLength * 0.22f), false);
+        if (shape.stockLength > 0.0f) {
+            part(glm::vec3(0.0f, -0.004f, shape.bodyLength * 0.5f + shape.stockLength * 0.5f),
+                 glm::vec3(shape.bodyWidth * 1.6f, shape.bodyHeight * 0.9f, shape.stockLength), false);
+        }
+        part(glm::vec3(0.0f, -shape.bodyHeight * 0.9f, shape.bodyLength * 0.28f),
+             glm::vec3(shape.bodyWidth * 1.3f, shape.bodyHeight * 1.1f, shape.bodyLength * 0.18f), false);
+        if (shape.sight) {
+            part(glm::vec3(0.0f, shape.bodyHeight * 0.75f, -shape.bodyLength * 0.18f),
+                 glm::vec3(shape.bodyWidth * 0.5f, shape.bodyHeight * 0.5f, shape.bodyLength * 0.10f), false);
+        }
 
-    if (m_muzzleFlash > 0.0f) {
-        glm::mat4 flash(1.0f);
-        flash = glm::translate(flash, base + glm::vec3(0.0f, 0.015f, heavy ? -0.48f : -0.38f));
-        flash = glm::scale(flash, glm::vec3(0.05f, 0.05f, 0.055f));
-        m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
-                                   m_arenaHandles.targetMaterial, flash, false);
+        if (m_muzzleFlash > 0.0f) {
+            glm::mat4 flash(1.0f);
+            flash = glm::translate(flash, base + glm::vec3(0.0f, 0.006f,
+                                                           -(shape.bodyLength * 0.5f + shape.barrelLength)));
+            flash = glm::scale(flash, glm::vec3(0.05f, 0.05f, 0.055f));
+            m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                                       m_arenaHandles.targetMaterial, flash, false);
+        }
     }
 
     buildOverlay();
