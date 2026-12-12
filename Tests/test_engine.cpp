@@ -15,6 +15,7 @@
 #include "Game/Bot.h"
 #include "Game/CombatSystem.h"
 #include "Game/Economy.h"
+#include "Game/Round.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
 #include "Physics/Collision.h"
@@ -677,6 +678,131 @@ void testEconomyKillRewards() {
     CHECK(economy.rules().startingMoney == 800);
 }
 
+void testRoundLoopEndsEveryWay() {
+    sf::RoundConfig config;
+    config.buySeconds = 10.0f;
+    config.roundSeconds = 60.0f;
+    config.bombFuseSeconds = 40.0f;
+    config.plantSeconds = 3.0f;
+    config.defuseSeconds = 4.0f;
+    config.endPauseSeconds = 3.0f;
+    config.roundsToWin = 3;
+
+    // 1. Elimination of the defenders.
+    sf::RoundManager roundLoop;
+    roundLoop.reset(config);
+    CHECK(roundLoop.phase() == sf::RoundPhase::Buy);
+    sf::RoundInput input;
+    input.aliveAttackers = 3;
+    input.aliveDefenders = 3;
+    for (int i = 0; i < 120; ++i) roundLoop.update(0.1f, input);   // 12 s: buy over
+    CHECK(roundLoop.phase() == sf::RoundPhase::Live);
+    input.aliveDefenders = 0;
+    roundLoop.update(0.1f, input);
+    CHECK(roundLoop.phase() == sf::RoundPhase::Ended);
+    CHECK(roundLoop.score(0) == 1);
+    CHECK(roundLoop.lastReason() == sf::RoundEndReason::Elimination);
+
+    // 2. Time runs out with no bomb planted: defenders win.
+    sf::RoundManager timeoutRound;
+    timeoutRound.reset(config);
+    sf::RoundInput live;
+    live.aliveAttackers = 2;
+    live.aliveDefenders = 2;
+    for (int i = 0; i < 120; ++i) timeoutRound.update(0.1f, live);
+    for (int i = 0; i < 700; ++i) timeoutRound.update(0.1f, live);  // past 60 s live
+    CHECK(timeoutRound.lastReason() == sf::RoundEndReason::TimeExpired);
+    CHECK(timeoutRound.score(1) == 1);
+
+    // 3. Plant, then the fuse runs out: attackers win by detonation.
+    sf::RoundManager plantRound;
+    plantRound.reset(config);
+    for (int i = 0; i < 120; ++i) plantRound.update(0.1f, live);
+    sf::RoundInput planting = live;
+    planting.plantHeld = true;
+    for (int i = 0; i < 40; ++i) plantRound.update(0.1f, planting);  // 4 s > 3 s plant
+    CHECK(plantRound.bomb() == sf::BombState::Planted);
+    CHECK(plantRound.plantProgress() >= 1.0f);
+    for (int i = 0; i < 405; ++i) plantRound.update(0.1f, live);     // 40.5 s fuse
+    CHECK(plantRound.bomb() == sf::BombState::Detonated);
+    CHECK(plantRound.lastReason() == sf::RoundEndReason::BombDetonation);
+    CHECK(plantRound.score(0) == 1);
+
+    // 4. Plant, then defuse: defenders win.
+    sf::RoundManager defuseRound;
+    defuseRound.reset(config);
+    for (int i = 0; i < 120; ++i) defuseRound.update(0.1f, live);
+    for (int i = 0; i < 40; ++i) defuseRound.update(0.1f, planting);
+    CHECK(defuseRound.bomb() == sf::BombState::Planted);
+    sf::RoundInput defusing = live;
+    defusing.defuseHeld = true;
+    for (int i = 0; i < 50; ++i) defuseRound.update(0.1f, defusing);  // 5 s > 4 s defuse
+    CHECK(defuseRound.bomb() == sf::BombState::Defused);
+    CHECK(defuseRound.lastReason() == sf::RoundEndReason::BombDefuse);
+    CHECK(defuseRound.score(1) == 1);
+}
+
+void testRoundMatchEndsAndRestarts() {
+    sf::RoundConfig config;
+    config.buySeconds = 1.0f;
+    config.roundSeconds = 30.0f;
+    config.endPauseSeconds = 2.0f;
+    config.roundsToWin = 2;
+
+    sf::RoundManager roundLoop;
+    roundLoop.reset(config);
+    sf::RoundInput input;
+    input.aliveAttackers = 2;
+    input.aliveDefenders = 2;
+
+    // Attackers take two rounds in a row: the match is over at two.
+    for (int round = 0; round < 2; ++round) {
+        for (int i = 0; i < 15; ++i) roundLoop.update(0.1f, input);   // buy
+        CHECK(roundLoop.phase() == sf::RoundPhase::Live);
+        sf::RoundInput wipe = input;
+        wipe.aliveDefenders = 0;
+        roundLoop.update(0.1f, wipe);
+        CHECK(roundLoop.phase() == sf::RoundPhase::Ended || roundLoop.phase() == sf::RoundPhase::MatchOver);
+        for (int i = 0; i < 40; ++i) roundLoop.update(0.1f, input);   // past the pause
+    }
+    CHECK(roundLoop.score(0) == 2);
+    CHECK(roundLoop.matchOver());
+    CHECK(roundLoop.matchWinner() == 0);
+    CHECK(roundLoop.roundNumber() == 2);
+}
+
+void testRoundAndEconomyAgree() {
+    // The round loop and the economy are separate modules; this checks that the
+    // money they hand out follows the rounds that were actually played.
+    sf::RoundConfig config;
+    config.buySeconds = 1.0f;
+    config.roundSeconds = 30.0f;
+    config.endPauseSeconds = 1.0f;
+    config.roundsToWin = 5;
+
+    sf::RoundManager roundLoop;
+    sf::Economy economy;
+    roundLoop.reset(config);
+    economy.reset(sf::EconomyRules());
+
+    sf::RoundInput input;
+    input.aliveAttackers = 2;
+    input.aliveDefenders = 2;
+
+    int defendersMoney = 800;
+    for (int played = 0; played < 3; ++played) {
+        for (int i = 0; i < 15; ++i) roundLoop.update(0.1f, input);
+        sf::RoundInput wipe = input;
+        wipe.aliveDefenders = 0;                 // attackers win by elimination
+        roundLoop.update(0.1f, wipe);
+        const auto awards = economy.settleRound(roundLoop.lastWinner(), roundLoop.lastReason(), false);
+        defendersMoney += awards[sf::RoundManager::kDefendingTeam].money;
+    }
+    // Three straight losses: 1400 + 1900 + 2400 on top of the starting wallet.
+    CHECK(defendersMoney == 800 + 1400 + 1900 + 2400);
+    CHECK(economy.lossStreak(sf::RoundManager::kDefendingTeam) == 3);
+}
+
 void testWeaponData() {
     sf::WeaponDatabase database;
     std::string error;
@@ -1017,6 +1143,9 @@ int main() {
     testEconomyLossBonusChain();
     testEconomyBombAndSaveRounds();
     testEconomyKillRewards();
+    testRoundLoopEndsEveryWay();
+    testRoundMatchEndsAndRestarts();
+    testRoundAndEconomyAgree();
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();
