@@ -10,6 +10,7 @@
 #include "Game/Economy.h"
 #include "Audio/Audio.h"
 #include "Game/BuyMenu.h"
+#include "Game/CharacterModel.h"
 #include "Game/Round.h"
 #include "Game/CombatSystem.h"
 #include "Game/MapBuilder.h"
@@ -107,8 +108,10 @@ private:
     CombatSystem m_combat;
     NavMesh m_nav;
     std::vector<Bot> m_bots;
-    std::vector<EntityId> m_botBodies;
-    std::vector<EntityId> m_botHeads;
+    std::vector<CharacterRig> m_botRigs;
+    std::vector<float> m_botWalkPhase;
+    std::vector<float> m_botFall;
+    std::vector<glm::vec3> m_botLastFeet;
     float m_playerHealth = 100.0f;
     bool m_playerAlive = true;
     float m_playerRespawnTimer = 0.0f;

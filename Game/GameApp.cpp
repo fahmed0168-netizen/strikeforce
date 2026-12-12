@@ -930,8 +930,10 @@ void GameApp::spawnBots(int count) {
     m_allyCount = allies;
 
     m_bots.clear();
-    m_botBodies.clear();
-    m_botHeads.clear();
+    m_botRigs.clear();
+    m_botWalkPhase.clear();
+    m_botFall.clear();
+    m_botLastFeet.clear();
     for (int i = 0; i < total; ++i) {
         Bot bot;
         const glm::vec3 spot = m_nav.nearestWalkable(kBotSpawns[i]);
@@ -942,33 +944,17 @@ void GameApp::spawnBots(int count) {
         bot.setRepathPhase(0.07f * static_cast<float>(i));
         m_bots.push_back(bot);
 
-        char name[64];
-        std::snprintf(name, sizeof(name), "bot-body-%d", i);
-        const EntityId body = m_scene.createEntity(name);
-        Entity& bodyEntity = m_scene.entity(body);
-        bodyEntity.transform.position = spot + glm::vec3(0.0f, 0.78f, 0.0f);
-        bodyEntity.transform.scale = glm::vec3(0.70f, 1.56f, 0.70f);
-        bodyEntity.worldBoundsCenter = bodyEntity.transform.position;
-        bodyEntity.worldBoundsRadius = 1.2f;
-        m_scene.setMesh(body, m_arenaHandles.boxMesh,
-                        bot.team() == kPlayerTeam ? m_arenaHandles.weaponMaterial
-                                                  : m_arenaHandles.targetMaterial,
-                        true);
-
-        std::snprintf(name, sizeof(name), "bot-head-%d", i);
-        const EntityId head = m_scene.createEntity(name);
-        Entity& headEntity = m_scene.entity(head);
-        headEntity.transform.position = spot + glm::vec3(0.0f, 1.70f, 0.0f);
-        headEntity.transform.scale = glm::vec3(0.34f);
-        headEntity.worldBoundsCenter = headEntity.transform.position;
-        headEntity.worldBoundsRadius = 0.5f;
-        m_scene.setMesh(head, m_arenaHandles.boxMesh,
-                        bot.team() == kPlayerTeam ? m_arenaHandles.weaponMaterial
-                                                  : m_arenaHandles.targetMaterial,
-                        true);
-
-        m_botBodies.push_back(body);
-        m_botHeads.push_back(head);
+        char prefix[32];
+        std::snprintf(prefix, sizeof(prefix), "bot-%d", i);
+        CharacterRig rig;
+        CharacterModel::build(m_scene, m_arenaHandles.boxMesh,
+                              bot.team() == kPlayerTeam ? m_arenaHandles.weaponMaterial
+                                                        : m_arenaHandles.targetMaterial,
+                              prefix, &rig);
+        m_botRigs.push_back(rig);
+        m_botWalkPhase.push_back(0.0f);
+        m_botFall.push_back(0.0f);
+        m_botLastFeet.push_back(spot);
     }
     SF_INFO("Bots: %d spawned, navigation mesh %dx%d cells (%d walkable)", total, m_nav.width(),
             m_nav.depth(), m_nav.walkableCellCount());
@@ -1079,17 +1065,19 @@ void GameApp::damagePlayer(float amount, const glm::vec3& fromPosition) {
 }
 
 void GameApp::syncBotEntities() {
-    for (size_t i = 0; i < m_bots.size() && i < m_botBodies.size(); ++i) {
+    for (size_t i = 0; i < m_bots.size() && i < m_botRigs.size(); ++i) {
         const Bot& bot = m_bots[i];
-        const bool visible = bot.alive();
-        const glm::vec3 feet = visible ? bot.feetPosition() : glm::vec3(0.0f, -200.0f, 0.0f);
-        Entity& body = m_scene.entity(m_botBodies[i]);
-        body.transform.position = feet + glm::vec3(0.0f, 0.78f, 0.0f);
-        body.transform.rotationDegrees.y = bot.yawDegrees();
-        body.worldBoundsCenter = body.transform.position;
-        Entity& head = m_scene.entity(m_botHeads[i]);
-        head.transform.position = feet + glm::vec3(0.0f, 1.70f, 0.0f);
-        head.worldBoundsCenter = head.transform.position;
+        if (!bot.alive()) {
+            // Fall over where they died, then stay down until the round resets.
+            m_botFall[i] = std::min(1.0f, m_botFall[i] + 0.06f);
+        } else {
+            m_botFall[i] = 0.0f;
+            const glm::vec3 delta = bot.feetPosition() - m_botLastFeet[i];
+            m_botWalkPhase[i] += std::sqrt(delta.x * delta.x + delta.z * delta.z) * 4.2f;
+            m_botLastFeet[i] = bot.feetPosition();
+        }
+        CharacterModel::pose(m_scene, m_botRigs[i], bot.feetPosition(), bot.yawDegrees(),
+                             m_botWalkPhase[i], m_botFall[i]);
     }
 }
 
@@ -1127,6 +1115,10 @@ void GameApp::beginRoundSpawns() {
                                              : m_bots[i].feetPosition();
         m_bots[i].spawn(spot, m_bots[i].yawDegrees());
         m_bots[i].setTeam(static_cast<int>(i) < m_allyCount ? kPlayerTeam : kEnemyTeam);
+        if (i < m_botFall.size()) {
+            m_botFall[i] = 0.0f;
+            m_botLastFeet[i] = spot;
+        }
         m_bots[i].setRepathPhase(0.07f * static_cast<float>(i));
     }
     syncBotEntities();
@@ -1712,11 +1704,13 @@ int GameApp::run(const AppOptions& options) {
         char summary[320];
         std::snprintf(summary, sizeof(summary),
                       "RENDER_CHECK_OK frames=%d simulated=%.2fs avg_fps=%.1f draws=%d tris=%d "
-                      "max_penetration=%.5fm collision_boxes=%zu final_feet=%.2f,%.2f,%.2f",
+                      "max_penetration=%.5fm collision_boxes=%zu final_feet=%.2f,%.2f,%.2f "
+                      "cpu_ms=%.2f shadow_draws=%d",
                       m_framesRendered, m_captureTime, m_stats.framesPerSecond(), m_stats.drawCalls(),
                       m_stats.triangles(), m_maxPenetration, m_world.boxCount(),
                       m_player.feetPosition().x, m_player.feetPosition().y,
-                      m_player.feetPosition().z);
+                      m_player.feetPosition().z, m_stats.cpuMilliseconds(),
+                      m_stats.shadowDrawCalls());
         SF_INFO("%s", summary);
         std::printf("%s\n", summary);
     }
