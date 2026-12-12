@@ -2,6 +2,7 @@
 """Draws the top-down layout of the Yard map from the same numbers the level is
 built from, so the picture and the level cannot drift apart."""
 import os
+import re
 from PIL import Image, ImageDraw, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -10,44 +11,39 @@ MARGIN = 70
 WORLD = (-32.0, -30.0, 32.0, 30.0)  # x0, z0, x1, z1
 
 # (x0, z0, x1, z1) rectangles in world metres. z grows towards the attacker.
-WALLS = [
-    # perimeter
-    (-32, -30, 32, -29.3), (-32, 29.3, 32, 30), (-32, -30, -31.3, 30), (31.3, -30, 32, 30),
-    # mid corridor walls, with the doors left open
-    (-5.6, -8, -5.0, 4), (-5.6, 6.5, -5.0, 10),
-    (5.0, -8, 5.6, 4), (5.0, 6.5, 5.6, 10),
-    # mid north wall with the catwalk ramp gap
-    (-5.6, -8.6, -2.2, -8.0), (2.2, -8.6, 5.6, -8.0),
-    # A site box: open to the south
-    (11.0, 0.0, 23.0, 0.7), (11.0, 0.0, 11.7, 12.0), (22.3, 0.0, 23.0, 12.0),
-    # A short corridor
-    (10.0, 12.0, 10.7, 18.0), (17.3, 12.0, 18.0, 18.0),
-    # A connector from mid to A
-    (5.6, -1.0, 11.0, -0.3), (5.6, 1.6, 11.0, 2.3),
-    # B site box
-    (-24.0, -20.0, -12.0, -19.3), (-24.0, -20.0, -23.3, -6.0), (-12.7, -20.0, -12.0, -6.0),
-    # B long corridor
-    (-24.0, 4.0, -23.3, 20.0), (-16.7, 4.0, -16.0, 20.0),
-    # B tunnel from mid to B
-    (-16.0, -4.7, -5.6, -4.0), (-16.0, -2.4, -5.6, -1.7),
-    (-16.0, -10.0, -15.3, -2.0), (-12.7, -10.0, -12.0, -2.0),
-    # spawn walls, so neither spawn looks into the middle of the map
-    (-8.0, 20.0, -7.3, 25.0), (7.3, 20.0, 8.0, 25.0),
-    (-8.0, 12.0, -7.3, 18.0), (7.3, 12.0, 8.0, 18.0),
-    (-6.0, -26.0, -5.3, -20.0), (5.3, -26.0, 6.0, -20.0),
-]
+def walls_from_source():
+    """Reads the wall runs out of the level builder, so the drawing is the level."""
+    source = open(os.path.join(ROOT, "Game", "MapBuilder.cpp"), encoding="utf-8").read()
+    block = source[source.index("const WallRun wallRuns[] = {"):]
+    block = block[:block.index("};")]
+    runs = []
+    for match in re.finditer(
+            r"\{\s*(-?[0-9.]+)f,\s*(-?[0-9.]+)f,\s*(-?[0-9.]+)f,\s*(-?[0-9.]+)f,\s*\"",
+            block):
+        x0, z0, x1, z1 = (float(value) for value in match.groups())
+        runs.append((x0, z0, x1, z1))
+    return runs
 
-SITES = {"A": (17.0, 6.0), "B": (-18.0, -14.0)}
+
+WALLS = walls_from_source()
+
+SITES = {"A": (17.0, 5.0), "B": (-18.0, -14.0)}
 SPAWNS = {"T": (0.0, 26.0), "CT": (0.0, -26.0)}
-CATWALK = (-6.0, -12.0, 6.0, -4.0)
+CATWALK = (-6.0, -12.0, 6.0, -6.0)
 
 ROUTES = [
-    ("T to A, short", [(0, 26), (14, 22), (14, 16), (17, 12), (17, 6)], (214, 96, 60)),
-    ("T to B, long", [(0, 26), (-14, 22), (-20, 18), (-20, 8), (-18, -6), (-18, -14)], (60, 110, 200)),
-    ("T to mid to A", [(0, 26), (0, 10), (0, -2), (8, 0), (17, 6)], (150, 80, 180)),
-    ("T to mid to B", [(0, 26), (0, 10), (0, -2), (-10, -3), (-14, -7), (-18, -14)], (60, 160, 120)),
-    ("CT to A", [(0, -26), (8, -18), (17, -6), (17, 6)], (200, 170, 60)),
-    ("CT to B", [(0, -26), (-9, -18), (-18, -14)], (200, 170, 60)),
+    ("T to A, short", [(0, 26), (11, 24), (14, 20), (14.3, 16), (14.5, 12), (16, 8), (17, 5)],
+     (214, 96, 60)),
+    ("T to B, long", [(0, 26), (-13, 24), (-18, 20), (-20, 16), (-20, 6), (-20, -3), (-18, -9),
+                      (-18, -14)], (60, 110, 200)),
+    ("T to mid to A", [(0, 26), (11, 24), (14, 20), (10, 15), (2, 13), (0, 9), (0, 0), (7, 0),
+                       (12, 2), (17, 5)], (150, 80, 180)),
+    ("T to mid to B", [(0, 26), (11, 24), (14, 20), (10, 15), (2, 13), (0, 9), (0, 0), (-8, 0),
+                       (-10.6, -1), (-10.6, -6), (-10.6, -14), (-13, -14), (-18, -14)],
+     (60, 160, 120)),
+    ("CT to A", [(0, -26), (8, -22), (14, -14), (14, -6), (12, 0), (12, 2), (17, 5)],
+     (200, 170, 60)),
+    ("CT to B", [(0, -26), (-10, -22), (-18, -18), (-18, -14)], (200, 170, 60)),
 ]
 
 LABELS = [

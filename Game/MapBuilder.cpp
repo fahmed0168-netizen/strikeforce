@@ -496,257 +496,166 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         world.addBox(ground);
     }
 
-    const float halfX = 28.0f;
-    const float halfZ = 22.0f;
     const float wallHeight = 5.0f;
-    const float wallThickness = 0.7f;
+    const float wallThickness = 0.6f;
 
-    // Perimeter.
-    addBox(scene, world, meshes, materials.wall, glm::vec3(0.0f, wallHeight * 0.5f, -halfZ),
-           glm::vec3(halfX * 2.0f, wallHeight, wallThickness), 0.0f, true, "wall-north");
-    addBox(scene, world, meshes, materials.wall, glm::vec3(0.0f, wallHeight * 0.5f, halfZ),
-           glm::vec3(halfX * 2.0f, wallHeight, wallThickness), 0.0f, true, "wall-south");
-    addBox(scene, world, meshes, materials.wall, glm::vec3(-halfX, wallHeight * 0.5f, 0.0f),
-           glm::vec3(wallThickness, wallHeight, halfZ * 2.0f), 0.0f, true, "wall-west");
-    addBox(scene, world, meshes, materials.wall, glm::vec3(halfX, wallHeight * 0.5f, 0.0f),
-           glm::vec3(wallThickness, wallHeight, halfZ * 2.0f), 0.0f, true, "wall-east");
-
-    // Mid wall across the map with three openings: a wide mid door and a lane
-    // door on each side. Every gap is at least 6 m wide so bots path through
-    // without squeezing.
-    auto midWall = [&](float x0, float x1, const char* name) {
-        const float width = x1 - x0;
-        addBox(scene, world, meshes, materials.wall,
-               glm::vec3((x0 + x1) * 0.5f, wallHeight * 0.5f, 0.0f),
-               glm::vec3(width, wallHeight, wallThickness), 0.0f, true, name);
+    // ---------------------------------------------------------------------
+    // Yard: the layout from Docs/MAP_DESIGN.md. Walls are axis aligned runs in
+    // world metres; a run becomes one box and one collider. The gaps between
+    // runs are the doors, so a door is the absence of a wall rather than a
+    // special case.
+    // ---------------------------------------------------------------------
+    struct WallRun {
+        float x0, z0, x1, z1;
+        const char* name;
     };
-    midWall(-28.0f, -22.0f, "mid-wall-w");
-    midWall(-16.0f, -8.0f, "mid-wall-wm");
-    midWall(8.0f, 16.0f, "mid-wall-em");
-    midWall(22.0f, 28.0f, "mid-wall-e");
+    const WallRun wallRuns[] = {
+        // perimeter
+        {-32.0f, -30.0f, 32.0f, -29.4f, "wall-north"},
+        {-32.0f, 29.4f, 32.0f, 30.0f, "wall-south"},
+        {-32.0f, -30.0f, -31.4f, 30.0f, "wall-west"},
+        {31.4f, -30.0f, 32.0f, 30.0f, "wall-east"},
 
-    // Site rooms at the north end. Each is a box of walls open towards the mid.
-    auto siteRoom = [&](float centreX, const char* prefix) {
-        addBox(scene, world, meshes, materials.wall,
-               glm::vec3(centreX, wallHeight * 0.5f, -18.5f),
-               glm::vec3(9.0f, wallHeight, wallThickness), 0.0f, true, prefix);
-        addBox(scene, world, meshes, materials.wall,
-               glm::vec3(centreX - 4.5f, wallHeight * 0.5f, -13.0f),
-               glm::vec3(wallThickness, wallHeight, 11.0f), 0.0f, true, prefix);
-        addBox(scene, world, meshes, materials.wall,
-               glm::vec3(centreX + 4.5f, wallHeight * 0.5f, -13.0f),
-               glm::vec3(wallThickness, wallHeight, 11.0f), 0.0f, true, prefix);
-        // Low cover inside the site.
-        addBox(scene, world, meshes, materials.crate,
-               glm::vec3(centreX - 1.8f, 0.55f, -15.0f), glm::vec3(1.6f, 1.1f, 1.2f), 0.0f, true,
-               prefix);
-        addBox(scene, world, meshes, materials.crate,
-               glm::vec3(centreX + 2.0f, 0.75f, -16.5f), glm::vec3(1.2f, 1.5f, 1.2f), 0.0f, true,
-               prefix);
+        // the wall across the attacker half: a west gap to B Long, an east gap
+        // to A Short and mid. Neither gap looks into the middle of the map.
+        {-32.0f, 17.7f, -22.0f, 18.3f, "spawn-wall-w"},
+        {-12.0f, 17.7f, 6.0f, 18.3f, "spawn-wall-c"},
+        {16.0f, 17.7f, 32.0f, 18.3f, "spawn-wall-e"},
+
+        // mid corridor: doors to B Tunnel and A Connector at z -2..2, a door to
+        // the attacker side at z 12
+        {-5.6f, -6.0f, -5.0f, -2.0f, "mid-wall-w1"},
+        {-5.6f, 2.0f, -5.0f, 12.0f, "mid-wall-w2"},
+        {5.0f, -6.0f, 5.6f, -2.0f, "mid-wall-e1"},
+        {5.0f, 2.0f, 5.6f, 12.0f, "mid-wall-e2"},
+        {-6.0f, 11.4f, -2.0f, 12.0f, "mid-door-w"},
+        {2.0f, 11.4f, 6.0f, 12.0f, "mid-door-e"},
+
+        // A site: open to the south, a door in the west wall from A Connector
+        {11.0f, -1.0f, 23.0f, -0.4f, "a-wall-n"},
+        {22.4f, -1.0f, 23.0f, 12.0f, "a-wall-e"},
+        {11.0f, -1.0f, 11.6f, 4.0f, "a-wall-w1"},
+        {11.0f, 9.0f, 11.6f, 12.0f, "a-wall-w2"},
+
+        // A Short: from the east gap in the spawn wall to the south of A
+        {12.0f, 12.0f, 12.6f, 18.0f, "a-short-w"},
+        {16.0f, 12.0f, 16.6f, 18.0f, "a-short-e"},
+
+        // B site: open to the south, a door in the east wall from B Tunnel
+        {-24.0f, -20.0f, -12.0f, -19.4f, "b-wall-n"},
+        {-24.0f, -20.0f, -23.4f, -8.0f, "b-wall-w"},
+        {-12.6f, -20.0f, -12.0f, -16.0f, "b-wall-e1"},
+        {-12.6f, -12.0f, -12.0f, -8.0f, "b-wall-e2"},
+        {-24.0f, -8.0f, -19.6f, -7.4f, "b-door-w"},
+        {-16.4f, -8.0f, -12.0f, -7.4f, "b-door-e"},
+
+        // B Long: from the west gap in the spawn wall to the south of B
+        {-24.0f, 4.0f, -23.4f, 18.0f, "b-long-w"},
+        {-16.6f, 4.0f, -16.0f, 18.0f, "b-long-e"},
+
+        // B Tunnel: west out of mid, then north into the east side of B
+        {-10.6f, -2.0f, -5.6f, -1.4f, "b-tunnel-n"},
+        {-10.6f, 2.0f, -5.6f, 2.6f, "b-tunnel-s"},
+        {-12.6f, -16.0f, -12.0f, -2.0f, "b-tunnel-w"},
+        {-8.6f, -16.0f, -8.0f, -2.0f, "b-tunnel-e"},
     };
-    siteRoom(-18.0f, "site-b-wall");
-    siteRoom(18.0f, "site-a-wall");
+    for (const WallRun& run : wallRuns) {
+        const float sizeX = std::max(run.x1 - run.x0, wallThickness);
+        const float sizeZ = std::max(run.z1 - run.z0, wallThickness);
+        addBox(scene, world, meshes, materials.wall,
+               glm::vec3((run.x0 + run.x1) * 0.5f, wallHeight * 0.5f, (run.z0 + run.z1) * 0.5f),
+               glm::vec3(sizeX, wallHeight, sizeZ), 0.0f, true, run.name);
+    }
 
-    // Site markers: flat plates on the floor, one per site.
+    // Bomb sites.
     BombSites local;
-    local.siteA = glm::vec3(18.0f, 0.0f, -15.5f);
-    local.siteB = glm::vec3(-18.0f, 0.0f, -15.5f);
+    local.siteA = glm::vec3(17.0f, 0.0f, 5.0f);
+    local.siteB = glm::vec3(-18.0f, 0.0f, -14.0f);
     if (sites) *sites = local;
     auto sitePlate = [&](const glm::vec3& position, const char* name) {
         const EntityId id = scene.createEntity(name);
         Entity& entity = scene.entity(id);
         entity.transform.position = position + glm::vec3(0.0f, 0.03f, 0.0f);
-        entity.transform.scale = glm::vec3(3.6f, 0.06f, 3.6f);
+        entity.transform.scale = glm::vec3(3.4f, 0.06f, 3.4f);
         entity.worldBoundsCenter = entity.transform.position;
-        entity.worldBoundsRadius = 2.6f;
+        entity.worldBoundsRadius = 2.4f;
         scene.setMesh(id, meshes.box, materials.metal, false);
     };
     sitePlate(local.siteA, "site-a-plate");
     sitePlate(local.siteB, "site-b-plate");
 
-    // Cover through the mid and both lanes, so the approach is not a shooting
-    // gallery: alternating crates and barriers with gaps to path through.
+    // Cover, placed by what it protects: 0.9 m sandbags hide a crouch, 1.1 m
+    // crates hide a crouch and expose a head, 1.4 m barriers leave the chest
+    // exposed, pillars block sight entirely.
     struct Cover {
         glm::vec3 position;
         glm::vec3 scale;
         bool crate;
     };
     const Cover covers[] = {
-        {{0.0f, 0.7f, 8.0f}, {3.2f, 1.4f, 0.8f}, false},
-        {{0.0f, 0.7f, -8.0f}, {3.2f, 1.4f, 0.8f}, false},
-        {{-12.0f, 0.7f, 6.0f}, {0.8f, 1.4f, 4.0f}, false},
-        {{12.0f, 0.7f, 6.0f}, {0.8f, 1.4f, 4.0f}, false},
-        {{-12.0f, 0.7f, -6.0f}, {0.8f, 1.4f, 4.0f}, false},
-        {{12.0f, 0.7f, -6.0f}, {0.8f, 1.4f, 4.0f}, false},
-        {{-22.0f, 0.7f, 12.0f}, {1.4f, 1.4f, 1.4f}, true},
-        {{22.0f, 0.7f, 12.0f}, {1.4f, 1.4f, 1.4f}, true},
-        {{-22.0f, 0.7f, -12.0f}, {1.4f, 1.4f, 1.4f}, true},
-        {{22.0f, 0.7f, -12.0f}, {1.4f, 1.4f, 1.4f}, true},
-        {{-6.0f, 0.55f, 15.0f}, {2.0f, 1.1f, 1.0f}, true},
-        {{6.0f, 0.55f, 15.0f}, {2.0f, 1.1f, 1.0f}, true},
-        {{-6.0f, 0.55f, -15.0f}, {2.0f, 1.1f, 1.0f}, true},
-        {{6.0f, 0.55f, -15.0f}, {2.0f, 1.1f, 1.0f}, true},
+        // mid doors approach: a barrier on the near side of the chokepoint
+        {{-4.0f, 0.70f, 9.4f}, {2.6f, 1.4f, 0.7f}, false},
+        {{4.0f, 0.70f, 9.4f}, {2.6f, 1.4f, 0.7f}, false},
+        // mid cross: two pillars that break the long sightline
+        {{-2.6f, 1.60f, -3.2f}, {0.9f, 3.2f, 0.9f}, false},
+        {{2.6f, 1.60f, -3.2f}, {0.9f, 3.2f, 0.9f}, false},
+        // A Short: crates on the approach, nothing inside the corridor
+        {{13.0f, 0.55f, 14.6f}, {1.5f, 1.1f, 1.1f}, true},
+        {{15.4f, 0.55f, 13.4f}, {1.3f, 1.1f, 1.1f}, true},
+        // A site: cover for a post-plant hold
+        {{14.4f, 0.55f, 2.2f}, {1.6f, 1.1f, 1.2f}, true},
+        {{20.0f, 0.70f, 7.6f}, {2.4f, 1.4f, 0.7f}, false},
+        {{17.4f, 0.55f, 9.0f}, {1.4f, 1.1f, 1.1f}, true},
+        // B Long: sandbags either side of the doors, pillars down the lane
+        {{-19.0f, 0.45f, 6.0f}, {3.0f, 0.9f, 0.8f}, false},
+        {{-21.0f, 0.45f, 1.0f}, {2.4f, 0.9f, 0.8f}, false},
+        {{-19.4f, 1.60f, -2.0f}, {0.9f, 3.2f, 0.9f}, false},
+        // B site: more cover than A, better for a retake
+        {{-20.4f, 0.55f, -16.6f}, {1.6f, 1.1f, 1.2f}, true},
+        {{-16.2f, 0.55f, -12.2f}, {1.6f, 1.1f, 1.2f}, true},
+        {{-18.6f, 0.70f, -10.0f}, {2.6f, 1.4f, 0.7f}, false},
+        {{-21.6f, 0.45f, -12.6f}, {2.2f, 0.9f, 0.8f}, false},
+        // B Tunnel: one crate at the corner
+        {{-10.4f, 0.55f, -0.2f}, {1.3f, 1.1f, 1.1f}, true},
     };
     for (const Cover& cover : covers) {
         addBox(scene, world, meshes, cover.crate ? materials.crate : materials.wall,
                cover.position, cover.scale, 0.0f, true, "cover");
     }
 
-    // Barrels in the corners for silhouette variety.
-    addCylinder(scene, world, meshes, materials.metal, glm::vec3(-25.0f, 0.65f, 18.0f),
-                glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
-    addCylinder(scene, world, meshes, materials.metal, glm::vec3(25.0f, 0.65f, 18.0f),
-                glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
-    addCylinder(scene, world, meshes, materials.metal, glm::vec3(-25.0f, 0.65f, -3.0f),
-                glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
-
-
     // ---------------------------------------------------------------------
-    // The building itself. Everything below is decoration: ceilings, beams,
-    // skirting, cornices, door frames, pipe runs and sandbags. None of it adds
-    // a collider, so the walls, cover and navigation are exactly as they were.
+    // The catwalk: the only high ground. A platform over the mid crossing,
+    // reached by six steps from the south, open on three sides so holding it
+    // costs the player their attention.
     // ---------------------------------------------------------------------
-    {
-        // Site rooms get a ceiling, so a site is a room rather than a patch of
-        // ground behind three walls.
-        for (int site = 0; site < 2; ++site) {
-            const float centreX = (site == 0) ? -18.0f : 18.0f;
-            addDecor(scene, meshes, materials.wall, glm::vec3(centreX, wallHeight + 0.18f, -13.6f),
-                     glm::vec3(9.7f, 0.36f, 11.2f), 0.0f, true, "site-ceiling");
-            // Ceiling beams across the room.
-            for (int beam = 0; beam < 5; ++beam) {
-                const float z = -18.4f + 2.3f * static_cast<float>(beam);
-                addDecor(scene, meshes, materials.metal, glm::vec3(centreX, wallHeight - 0.16f, z),
-                         glm::vec3(9.4f, 0.32f, 0.26f), 0.0f, false, "site-beam");
-            }
-            // Skirting and cornice on the three walls of the room.
-            addWallBands(scene, meshes, materials,
-                         glm::vec3(centreX, 0.0f, -18.5f), glm::vec3(9.0f, 0.0f, 0.7f), 0.0f);
-            for (int side = -1; side <= 1; side += 2) {
-                addWallBands(scene, meshes, materials,
-                             glm::vec3(centreX + 4.5f * static_cast<float>(side), 0.0f, -13.0f),
-                             glm::vec3(0.7f, 0.0f, 11.0f), 0.0f);
-            }
-            // Sandbag emplacement guarding the open side of the site.
-            for (int bag = 0; bag < 4; ++bag) {
-                const float x = centreX - 2.4f + 1.6f * static_cast<float>(bag);
-                addDecor(scene, meshes, materials.sandbag,
-                         glm::vec3(x, 0.30f, -8.4f), glm::vec3(1.55f, 0.60f, 0.85f), 0.0f, false,
-                         "sandbags");
-                if (bag < 3) {
-                    addDecor(scene, meshes, materials.sandbag,
-                             glm::vec3(x + 0.8f, 0.85f, -8.4f), glm::vec3(1.55f, 0.55f, 0.80f),
-                             0.0f, false, "sandbags");
-                }
-            }
-        }
-
-        // A soffit band around the inside of the perimeter, so the yard reads as
-        // the inside of a hall with a high roof rather than as open ground.
-        const float soffitY = wallHeight - 0.35f;
-        addDecor(scene, meshes, materials.wall, glm::vec3(0.0f, soffitY, -halfZ + 1.6f),
-                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, false, "soffit-north");
-        addDecor(scene, meshes, materials.wall, glm::vec3(0.0f, soffitY, halfZ - 1.6f),
-                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, false, "soffit-south");
-        addDecor(scene, meshes, materials.wall, glm::vec3(-halfX + 1.6f, soffitY, 0.0f),
-                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, false, "soffit-west");
-        addDecor(scene, meshes, materials.wall, glm::vec3(halfX - 1.6f, soffitY, 0.0f),
-                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, false, "soffit-east");
-
-        // Roof beams spanning the hall, high enough to walk under.
-        for (int beam = 0; beam < 6; ++beam) {
-            const float z = -17.0f + 7.0f * static_cast<float>(beam);
-            addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, wallHeight - 0.22f, z),
-                     glm::vec3(halfX * 2.0f, 0.34f, 0.30f), 0.0f, false, "roof-beam");
-        }
-
-        // Pipe runs along both sides and across the roof, with brackets.
-        for (int side = -1; side <= 1; side += 2) {
-            const float x = side * (halfX - 3.4f);
-            addDecor(scene, meshes, materials.metal, glm::vec3(x, wallHeight - 0.75f, 0.0f),
-                     glm::vec3(0.46f, 0.46f, halfZ * 1.85f), 0.0f, false, "duct-run");
-            addDecor(scene, meshes, materials.hazard,
-                     glm::vec3(x + side * 0.40f, wallHeight - 1.20f, 0.0f),
-                     glm::vec3(0.24f, 0.24f, halfZ * 1.85f), 0.0f, false, "duct-run");
-        }
-        for (int run = 0; run < 3; ++run) {
-            const float z = -14.0f + 14.0f * static_cast<float>(run);
-            addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, wallHeight - 0.62f, z),
-                     glm::vec3(halfX * 1.9f, 0.34f, 0.34f), 0.0f, false, "duct-cross");
-        }
-
-        // Skirting and cornice along the perimeter and the mid wall.
-        addWallBands(scene, meshes, materials, glm::vec3(0.0f, 0.0f, -halfZ),
-                     glm::vec3(halfX * 2.0f, 0.0f, wallThickness), 0.0f);
-        addWallBands(scene, meshes, materials, glm::vec3(0.0f, 0.0f, halfZ),
-                     glm::vec3(halfX * 2.0f, 0.0f, wallThickness), 0.0f);
-        addWallBands(scene, meshes, materials, glm::vec3(-halfX, 0.0f, 0.0f),
-                     glm::vec3(wallThickness, 0.0f, halfZ * 2.0f), 0.0f);
-        addWallBands(scene, meshes, materials, glm::vec3(halfX, 0.0f, 0.0f),
-                     glm::vec3(wallThickness, 0.0f, halfZ * 2.0f), 0.0f);
-
-        // Door frames around the three mid wall openings.
-        addDoorFrame(scene, meshes, materials, -22.0f, -16.0f, 0.0f, wallHeight);
-        addDoorFrame(scene, meshes, materials, -8.0f, 8.0f, 0.0f, wallHeight);
-        addDoorFrame(scene, meshes, materials, 16.0f, 22.0f, 0.0f, wallHeight);
-
-        // Crates get banded edges, and the barrier walls a cap, so no surface is
-        // a bare slab.
-        for (const Cover& cover : covers) {
-            if (!cover.crate) {
-                addDecor(scene, meshes, materials.metal,
-                         cover.position + glm::vec3(0.0f, cover.scale.y * 0.5f + 0.03f, 0.0f),
-                         glm::vec3(cover.scale.x + 0.08f, 0.10f, cover.scale.z + 0.08f), 0.0f,
-                         true, "barrier-cap");
-            } else {
-                for (int band = -1; band <= 1; band += 2) {
-                    addDecor(scene, meshes, materials.metal,
-                             cover.position + glm::vec3(0.0f, band * cover.scale.y * 0.28f, 0.0f),
-                             glm::vec3(cover.scale.x + 0.04f, 0.09f, cover.scale.z + 0.04f),
-                             0.0f, false, "crate-band");
-                }
-            }
-        }
+    const float catwalkTop = 2.4f;
+    addBox(scene, world, meshes, materials.metal,
+           glm::vec3(0.0f, catwalkTop - 0.15f, -9.0f), glm::vec3(12.0f, 0.30f, 6.0f), 0.0f, true,
+           "catwalk-deck");
+    for (int step = 0; step < 6; ++step) {
+        const float height = catwalkTop * static_cast<float>(step + 1) / 6.0f;
+        const float z = -6.0f - 0.5f * static_cast<float>(step);
+        addBox(scene, world, meshes, materials.metal,
+               glm::vec3(4.0f, height * 0.5f, z), glm::vec3(4.0f, height, 1.0f), 0.0f, true,
+               "catwalk-step");
     }
-
-
-        // Covered arcades along both perimeter lanes: pillars carrying a roof,
-        // so the side routes are corridors rather than open ground. Decoration,
-        // so the lane keeps the width it always had.
-        for (int side = -1; side <= 1; side += 2) {
-            const float x = side * (halfX - 3.2f);
-            for (int pillar = 0; pillar < 6; ++pillar) {
-                const float z = -17.5f + 7.0f * static_cast<float>(pillar);
-                addDecor(scene, meshes, materials.metal, glm::vec3(x, 1.85f, z),
-                         glm::vec3(0.44f, 3.70f, 0.44f), 0.0f, false, "arcade-pillar");
-                addDecor(scene, meshes, materials.metal, glm::vec3(x, 3.72f, z),
-                         glm::vec3(0.70f, 0.26f, 0.70f), 0.0f, false, "arcade-capital");
-            }
-            addDecor(scene, meshes, materials.wall,
-                     glm::vec3(x, 3.98f, 0.0f), glm::vec3(3.0f, 0.28f, halfZ * 1.9f), 0.0f, false,
-                     "arcade-roof");
-            // A low parapet on the open side of the arcade.
-            addDecor(scene, meshes, materials.wall,
-                     glm::vec3(x - side * 1.35f, 0.52f, 0.0f),
-                     glm::vec3(0.30f, 1.04f, halfZ * 1.9f), 0.0f, false, "arcade-parapet");
-        }
-
-        // A catwalk over the mid doorway, on four legs, which gives the middle
-        // of the map something above eye level to read.
-        addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, 3.55f, 0.0f),
-                 glm::vec3(14.0f, 0.30f, 2.6f), 0.0f, false, "catwalk");
-        for (int leg = 0; leg < 4; ++leg) {
-            const float x = (leg < 2) ? -6.2f : 6.2f;
-            const float z = (leg % 2 == 0) ? -1.0f : 1.0f;
-            addDecor(scene, meshes, materials.metal, glm::vec3(x, 1.7f, z),
-                     glm::vec3(0.26f, 3.4f, 0.26f), 0.0f, false, "catwalk-leg");
-        }
-        for (int rail = -1; rail <= 1; rail += 2) {
-            addDecor(scene, meshes, materials.hazard, glm::vec3(0.0f, 4.30f, rail * 1.28f),
-                     glm::vec3(14.0f, 0.10f, 0.10f), 0.0f, false, "catwalk-rail");
-            addDecor(scene, meshes, materials.hazard, glm::vec3(0.0f, 3.95f, rail * 1.28f),
-                     glm::vec3(14.0f, 0.08f, 0.08f), 0.0f, false, "catwalk-rail");
-        }
+    // Rails along the two open sides, at knee and chest height.
+    for (int side = -1; side <= 1; side += 2) {
+        addBox(scene, world, meshes, materials.hazard,
+               glm::vec3(side * 5.9f, catwalkTop + 0.55f, -9.0f),
+               glm::vec3(0.12f, 0.12f, 6.0f), 0.0f, false, "catwalk-rail");
+        addBox(scene, world, meshes, materials.hazard,
+               glm::vec3(side * 5.9f, catwalkTop + 1.05f, -9.0f),
+               glm::vec3(0.12f, 0.12f, 6.0f), 0.0f, false, "catwalk-rail");
+    }
+    // Support legs, so the deck does not float.
+    for (int leg = 0; leg < 4; ++leg) {
+        const float x = (leg < 2) ? -5.4f : 5.4f;
+        const float z = (leg % 2 == 0) ? -6.4f : -11.6f;
+        addBox(scene, world, meshes, materials.metal,
+               glm::vec3(x, catwalkTop * 0.5f, z), glm::vec3(0.30f, catwalkTop, 0.30f), 0.0f, false,
+               "catwalk-leg");
+    }
 
     // Lamps light the two sites and the mid.
     addLampPost(scene, world, meshes, materials, glm::vec3(-18.0f, 0.0f, -10.0f));
@@ -755,8 +664,8 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     addLampPost(scene, world, meshes, materials, glm::vec3(9.5f, 0.0f, -4.0f));
 
     SpawnPoint spawn;
-    spawn.feetPosition = glm::vec3(0.0f, 0.0f, 18.0f);
-    spawn.yawDegrees = -90.0f;  // facing north, towards the sites
+    spawn.feetPosition = glm::vec3(0.0f, 0.0f, 26.0f);
+    spawn.yawDegrees = -90.0f;  // facing north, towards the map
     spawn.pitchDegrees = 0.0f;
 
     SF_INFO("Map: %zu collision boxes, sites at (%.1f, %.1f) and (%.1f, %.1f)", world.boxCount(),
