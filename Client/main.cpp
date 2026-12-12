@@ -46,6 +46,21 @@ int main(int argc, char** argv) {
             const char* value = nextValue("--height");
             if (!value) return 2;
             options.height = std::atoi(value);
+        } else if (argument == "--server") {
+            const char* value = nextValue("--server");
+            if (!value) return 1;
+            options.serverPort = static_cast<unsigned short>(std::atoi(value));
+        } else if (argument == "--connect") {
+            const char* value = nextValue("--connect");
+            if (!value) return 1;
+            const std::string target = value;
+            const std::size_t colon = target.find(':');
+            if (colon == std::string::npos) {
+                options.connectHost = target;
+            } else {
+                options.connectHost = target.substr(0, colon);
+                options.connectPort = static_cast<unsigned short>(std::atoi(target.substr(colon + 1).c_str()));
+            }
         } else if (argument == "--screenshot-screen") {
             const char* value = nextValue("--screenshot-screen");
             if (!value) return 1;

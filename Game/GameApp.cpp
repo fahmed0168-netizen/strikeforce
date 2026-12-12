@@ -205,6 +205,26 @@ bool GameApp::initialize(const AppOptions& options) {
                 static_cast<int>(m_bots.size()) - m_allyCount);
     }
 
+    if (options.serverPort != 0 || !options.connectHost.empty()) {
+        std::string netError;
+        const unsigned short localPort = options.serverPort != 0 ? options.serverPort : 0;
+        if (!m_net.open(localPort, &netError)) {
+            SF_ERROR("Network: %s", netError.c_str());
+            return false;
+        }
+        m_isServer = options.serverPort != 0;
+        m_isClient = !m_isServer;
+        if (m_isClient) {
+            m_connectHost = options.connectHost;
+            m_connectPort = options.connectPort;
+            HelloMessage hello;
+            m_net.sendTo(m_connectHost, m_connectPort, &hello, sizeof(hello));
+            SF_INFO("Network: connecting to %s:%u", m_connectHost.c_str(), m_connectPort);
+        } else {
+            SF_INFO("Network: hosting on port %u", static_cast<unsigned>(options.serverPort));
+        }
+    }
+
     m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
 
     {
@@ -625,6 +645,27 @@ void GameApp::simulate(double stepSeconds) {
     if (input.keyDown(Key::S)) wish -= forward;
     if (input.keyDown(Key::D)) wish += right;
     if (input.keyDown(Key::A)) wish -= right;
+
+    if (m_isServer && m_remoteInputValid) {
+        // The client owns the view angles and the movement axes; the server
+        // turns them into the same input the keyboard would have produced.
+        m_player.setViewAngles(m_remoteInput.yaw, m_remoteInput.pitch);
+        const float remoteYaw = radiansf(m_remoteInput.yaw);
+        const glm::vec3 remoteForward(std::cos(remoteYaw), 0.0f, std::sin(remoteYaw));
+        const glm::vec3 remoteRight(-std::sin(remoteYaw), 0.0f, std::cos(remoteYaw));
+        glm::vec3 remoteWish = remoteForward * m_remoteInput.moveZ + remoteRight * m_remoteInput.moveX;
+        const float length = glm::length(remoteWish);
+        if (length > 1.0f) remoteWish /= length;
+        m_playerInput.wishDirection = remoteWish;
+        m_playerInput.jump = m_remoteInput.jump != 0;
+        m_playerInput.crouch = m_remoteInput.crouch != 0;
+        m_playerInput.sprint = m_remoteInput.sprint != 0;
+        m_player.update(m_playerInput, step);
+        m_previousEyePosition = m_player.eyePosition();
+        m_previousYawDegrees = m_player.yaw();
+        m_previousPitchDegrees = m_player.pitch();
+        return;
+    }
 
     m_playerInput.wishDirection = wish;
     m_playerInput.sprint = input.keyDown(Key::LeftShift);
@@ -1566,6 +1607,117 @@ void GameApp::updateRound(float stepSeconds) {
     }
 }
 
+void GameApp::sendSnapshot() {
+    if (!m_isServer || !m_clientKnown) return;
+    SnapshotMessage snapshot;
+    snapshot.tick = static_cast<std::uint32_t>(m_snapshotsSent + 1);
+    snapshot.roundPhase = static_cast<std::uint8_t>(m_round.phase());
+    snapshot.bombState = static_cast<std::uint8_t>(m_round.bomb());
+    snapshot.scoreA = static_cast<std::uint8_t>(m_round.score(kPlayerTeam));
+    snapshot.scoreB = static_cast<std::uint8_t>(m_round.score(kEnemyTeam));
+    snapshot.roundTimeRemaining = m_round.timeRemaining();
+    snapshot.bombTimeRemaining = m_round.bombTimeRemaining();
+
+    auto writeActor = [](NetActor* actor, const glm::vec3& feet, float yaw, float pitch,
+                         float health, int team, bool alive, bool isPlayer) {
+        actor->x = feet.x;
+        actor->y = feet.y;
+        actor->z = feet.z;
+        actor->yaw = yaw;
+        actor->pitch = pitch;
+        actor->health = health;
+        actor->team = static_cast<std::uint8_t>(team);
+        actor->alive = alive ? 1 : 0;
+        actor->isPlayer = isPlayer ? 1 : 0;
+    };
+
+    snapshot.actorCount = 1;
+    writeActor(&snapshot.actors[0], m_player.feetPosition(), m_player.yaw(), m_player.pitch(),
+               m_playerHealth, kPlayerTeam, m_playerAlive, true);
+    for (size_t i = 0; i < m_bots.size() && snapshot.actorCount < kMaxNetActors; ++i) {
+        writeActor(&snapshot.actors[snapshot.actorCount], m_bots[i].feetPosition(),
+                   m_bots[i].yawDegrees(), m_bots[i].pitchDegrees(), m_bots[i].health(),
+                   m_bots[i].team(), m_bots[i].alive(), false);
+        ++snapshot.actorCount;
+    }
+
+    if (m_net.sendTo(m_clientHost, m_clientPort, &snapshot, sizeof(snapshot))) ++m_snapshotsSent;
+}
+
+void GameApp::applySnapshot(const SnapshotMessage& snapshot) {
+    ++m_snapshotsReceived;
+    if (snapshot.actorCount == 0) return;
+
+    const NetActor& player = snapshot.actors[0];
+    // The server owns the player's position; the client follows it. Teleport
+    // rather than integrate, so the two machines cannot drift apart.
+    m_player.teleport(glm::vec3(player.x, player.y, player.z), player.yaw, player.pitch);
+    m_playerHealth = player.health;
+    m_playerAlive = player.alive != 0;
+
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        const size_t actorIndex = i + 1;
+        if (actorIndex >= snapshot.actorCount) break;
+        const NetActor& actor = snapshot.actors[actorIndex];
+        m_bots[i].spawn(glm::vec3(actor.x, actor.y, actor.z), actor.yaw);
+        if (actor.alive == 0) m_bots[i].applyDamage(1000.0f);
+        m_botLastFeet[i] = glm::vec3(actor.x, actor.y, actor.z);
+    }
+    syncBotEntities();
+}
+
+void GameApp::updateNetworking(double frameDelta) {
+    if (!m_net.isOpen()) return;
+    char buffer[1024];
+    std::string fromHost;
+    unsigned short fromPort = 0;
+    int received = 0;
+    while ((received = m_net.receiveFrom(buffer, sizeof(buffer), &fromHost, &fromPort)) > 0) {
+        const auto* header = reinterpret_cast<const NetMessageHeader*>(buffer);
+        if (header->type == static_cast<std::uint8_t>(NetMessageType::Hello) &&
+            messageLooksValid<HelloMessage>(buffer, received)) {
+            m_clientHost = fromHost;
+            m_clientPort = fromPort;
+            m_clientKnown = true;
+            WelcomeMessage welcome;
+            m_net.sendTo(m_clientHost, m_clientPort, &welcome, sizeof(welcome));
+            SF_INFO("Network: client joined from %s:%u", fromHost.c_str(), fromPort);
+        } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Input) &&
+                   messageLooksValid<InputMessage>(buffer, received)) {
+            m_remoteInput = *reinterpret_cast<const InputMessage*>(buffer);
+            m_remoteInputValid = true;
+            ++m_inputsReceived;
+        } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Snapshot) &&
+                   messageLooksValid<SnapshotMessage>(buffer, received) && m_isClient) {
+            applySnapshot(*reinterpret_cast<const SnapshotMessage*>(buffer));
+        } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Welcome)) {
+            SF_INFO("Network: joined the server");
+        }
+    }
+
+    if (m_isServer) {
+        // 20 snapshots a second is plenty at these speeds and keeps the packet
+        // rate small on a LAN.
+        m_snapshotTimer += static_cast<float>(frameDelta);
+        if (m_snapshotTimer >= 0.05f) {
+            m_snapshotTimer = 0.0f;
+            sendSnapshot();
+        }
+    } else if (m_isClient) {
+        InputMessage input;
+        input.sequence = ++m_inputSequence;
+        input.yaw = m_player.yaw();
+        input.pitch = m_player.pitch();
+        const Input& keys = m_window.input();
+        input.moveZ = (keys.keyDown(Key::W) ? 1.0f : 0.0f) - (keys.keyDown(Key::S) ? 1.0f : 0.0f);
+        input.moveX = (keys.keyDown(Key::D) ? 1.0f : 0.0f) - (keys.keyDown(Key::A) ? 1.0f : 0.0f);
+        input.jump = m_playerInput.jump ? 1 : 0;
+        input.crouch = m_playerInput.crouch ? 1 : 0;
+        input.sprint = m_playerInput.sprint ? 1 : 0;
+        m_net.sendTo(m_connectHost, m_connectPort, &input, sizeof(input));
+    }
+}
+
 int GameApp::runKeyChecks() {
     // The acceptance checklist the user cannot run for us: every key the HUD
     // and START-HERE name, pressed for real, with the effect checked.
@@ -2011,8 +2163,14 @@ int GameApp::run(const AppOptions& options) {
             continue;
         }
 
+        updateNetworking(frameDelta);
+
+        // A client does not advance its own simulation, so the capture clock is
+        // driven by real time instead of simulated steps.
+        if (m_isClient && scripted) m_captureTime += frameDelta;
+
         const int steps = m_fixedClock.advance(frameDelta);
-        for (int i = 0; i < steps; ++i) {
+        for (int i = 0; i < steps && !m_isClient; ++i) {
             simulate(m_fixedClock.step());
             if (scripted) m_captureTime += m_fixedClock.step();
         }
@@ -2110,12 +2268,13 @@ int GameApp::run(const AppOptions& options) {
         std::snprintf(summary, sizeof(summary),
                       "RENDER_CHECK_OK frames=%d simulated=%.2fs avg_fps=%.1f draws=%d tris=%d "
                       "max_penetration=%.5fm collision_boxes=%zu final_feet=%.2f,%.2f,%.2f "
-                      "cpu_ms=%.2f shadow_draws=%d",
+                      "cpu_ms=%.2f shadow_draws=%d net_sent=%d net_received=%d net_inputs=%d",
                       m_framesRendered, m_captureTime, m_stats.framesPerSecond(), m_stats.drawCalls(),
                       m_stats.triangles(), m_maxPenetration, m_world.boxCount(),
                       m_player.feetPosition().x, m_player.feetPosition().y,
                       m_player.feetPosition().z, m_stats.cpuMilliseconds(),
-                      m_stats.shadowDrawCalls());
+                      m_stats.shadowDrawCalls(), m_snapshotsSent, m_snapshotsReceived,
+                      m_inputsReceived);
         SF_INFO("%s", summary);
         std::printf("%s\n", summary);
     }

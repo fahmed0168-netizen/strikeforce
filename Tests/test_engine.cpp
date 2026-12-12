@@ -1,6 +1,8 @@
 // Headless unit tests for the engine systems that do not need an OpenGL context.
 // Run after every change: ./sf_tests
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -17,6 +19,8 @@
 #include "Game/Economy.h"
 #include "Game/Round.h"
 #include "Game/BuyMenu.h"
+#include "Game/NetProtocol.h"
+#include "Net/Socket.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
 #include "Physics/Collision.h"
@@ -860,6 +864,78 @@ void testRoundAndEconomyAgree() {
     CHECK(economy.lossStreak(sf::RoundManager::kDefendingTeam) == 3);
 }
 
+bool waitForDatagram(sf::UdpSocket& socket, void* buffer, int maxBytes, int* received,
+                      std::string* fromHost, unsigned short* fromPort) {
+    for (int attempt = 0; attempt < 400; ++attempt) {
+        *received = socket.receiveFrom(buffer, maxBytes, fromHost, fromPort);
+        if (*received > 0) return true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    return false;
+}
+
+void testNetSocketsAndMessages() {
+    sf::UdpSocket server;
+    sf::UdpSocket client;
+    std::string error;
+    CHECK(server.open(0, &error));
+    CHECK(client.open(0, &error));
+    CHECK(server.localPort() != 0);
+    CHECK(client.localPort() != 0);
+
+    sf::HelloMessage hello;
+    hello.nonce = 4242;
+    CHECK(client.sendTo("127.0.0.1", server.localPort(), &hello, sizeof(hello)));
+
+    char buffer[1024];
+    int received = 0;
+    std::string fromHost;
+    unsigned short fromPort = 0;
+    CHECK(waitForDatagram(server, buffer, sizeof(buffer), &received, &fromHost, &fromPort));
+    CHECK(received == static_cast<int>(sizeof(sf::HelloMessage)));
+    CHECK(sf::messageLooksValid<sf::HelloMessage>(buffer, received));
+    CHECK(!sf::messageLooksValid<sf::SnapshotMessage>(buffer, received));
+    const auto* receivedHello = reinterpret_cast<const sf::HelloMessage*>(buffer);
+    CHECK(receivedHello->nonce == 4242);
+
+    // The server answers on the port the datagram came from, which is how a
+    // client behind the operating system's port choice is reached.
+    sf::WelcomeMessage welcome;
+    welcome.playerIndex = 3;
+    CHECK(server.sendTo(fromHost, fromPort, &welcome, sizeof(welcome)));
+    CHECK(waitForDatagram(client, buffer, sizeof(buffer), &received, &fromHost, &fromPort));
+    CHECK(sf::messageLooksValid<sf::WelcomeMessage>(buffer, received));
+    CHECK(reinterpret_cast<const sf::WelcomeMessage*>(buffer)->playerIndex == 3);
+
+    // A full snapshot survives the trip with its actors intact.
+    sf::SnapshotMessage snapshot;
+    snapshot.tick = 77;
+    snapshot.actorCount = 2;
+    snapshot.actors[0].x = 1.5f;
+    snapshot.actors[0].z = -2.5f;
+    snapshot.actors[0].team = 1;
+    snapshot.actors[1].x = -7.25f;
+    snapshot.actors[1].alive = 1;
+    snapshot.roundTimeRemaining = 91.5f;
+    CHECK(client.sendTo("127.0.0.1", server.localPort(), &snapshot, sizeof(snapshot)));
+    CHECK(waitForDatagram(server, buffer, sizeof(buffer), &received, &fromHost, &fromPort));
+    CHECK(received == static_cast<int>(sizeof(sf::SnapshotMessage)));
+    const auto* receivedSnapshot = reinterpret_cast<const sf::SnapshotMessage*>(buffer);
+    CHECK(receivedSnapshot->tick == 77);
+    CHECK(receivedSnapshot->actorCount == 2);
+    CHECK_NEAR(receivedSnapshot->actors[0].x, 1.5, 1e-5);
+    CHECK_NEAR(receivedSnapshot->actors[1].x, -7.25, 1e-5);
+    CHECK(receivedSnapshot->actors[1].alive == 1);
+    CHECK_NEAR(receivedSnapshot->roundTimeRemaining, 91.5, 1e-5);
+
+    // A short datagram is rejected rather than read past its end.
+    CHECK(!sf::messageLooksValid<sf::SnapshotMessage>(buffer, 4));
+
+    server.close();
+    client.close();
+    CHECK(!server.isOpen());
+}
+
 void testBuyMenuPricesAndRefusals() {
     sf::WeaponDatabase database;
     std::string error;
@@ -1246,6 +1322,7 @@ int main() {
     testControllerStates();
     testSpawnedInsideWallIsResolved();
 
+    testNetSocketsAndMessages();
     testBuyMenuPricesAndRefusals();
     testWeaponPricesForTheBuyMenu();
     testWeaponData();

@@ -53,6 +53,7 @@ set(SF_ENGINE_SOURCES
     Engine/Core/Time.cpp
     Engine/Core/FileSystem.cpp
     Engine/Audio/Audio.cpp
+    Engine/Net/Socket.cpp
     Engine/Platform/Input.cpp
     Engine/Physics/Collision.cpp
     Engine/AI/NavMesh.cpp

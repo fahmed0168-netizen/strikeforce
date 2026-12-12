@@ -11,6 +11,8 @@
 #include "Audio/Audio.h"
 #include "Game/BuyMenu.h"
 #include "Game/CharacterModel.h"
+#include "Game/NetProtocol.h"
+#include "Net/Socket.h"
 #include "Game/Round.h"
 #include "Game/CombatSystem.h"
 #include "Game/MapBuilder.h"
@@ -47,6 +49,11 @@ struct AppOptions {
     bool checkKeys = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
+    /// Host a match on this UDP port. Zero means single player.
+    unsigned short serverPort = 0;
+    /// Join a match at this host and port. Empty host means single player.
+    std::string connectHost;
+    unsigned short connectPort = 27015;
 };
 
 /// Owns the game loop, the player controller, the collision world and the test
@@ -110,6 +117,9 @@ private:
     void placeBombVisual(bool visible);
     bool captureScreenshot(const std::string& name);
     int runKeyChecks();
+    void updateNetworking(double frameDelta);
+    void sendSnapshot();
+    void applySnapshot(const SnapshotMessage& snapshot);
 
     Window m_window;
     Renderer m_renderer;
@@ -186,6 +196,21 @@ private:
     Screen m_screen = Screen::MainMenu;
     int m_menuIndex = 0;
     Screen m_screenBeforeSettings = Screen::MainMenu;
+    UdpSocket m_net;
+    bool m_isServer = false;
+    bool m_isClient = false;
+    std::string m_clientHost;
+    std::string m_connectHost;
+    unsigned short m_connectPort = 27015;
+    unsigned short m_clientPort = 0;
+    bool m_clientKnown = false;
+    InputMessage m_remoteInput;
+    bool m_remoteInputValid = false;
+    float m_snapshotTimer = 0.0f;
+    int m_snapshotsSent = 0;
+    int m_snapshotsReceived = 0;
+    int m_inputsReceived = 0;
+    uint32_t m_inputSequence = 0;
     bool m_showDebugOverlay = true;
     bool m_running = true;
     bool m_cursorCaptured = false;
