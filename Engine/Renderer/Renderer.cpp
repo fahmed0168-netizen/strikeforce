@@ -169,8 +169,15 @@ void Renderer::renderShadowPass(const Scene& scene, FrameStats& stats) {
     m_shadowProgram.setMat4("u_lightViewProj", m_lightViewProj);
 
     int drawCalls = 0;
+    const std::vector<glm::mat4>* boundPalette = nullptr;
+    m_shadowProgram.setInt("u_skinned", 0);
     for (const Entity& entity : scene.entities()) {
         if (!entity.hasMesh || !entity.renderer.visible || !entity.renderer.castsShadow) continue;
+        if (entity.jointPalette != boundPalette) {
+            boundPalette = entity.jointPalette;
+            m_shadowProgram.setInt("u_skinned", boundPalette ? 1 : 0);
+            if (boundPalette) m_shadowProgram.setMat4Array("u_joints[0]", boundPalette->data(), int(boundPalette->size()));
+        }
         m_shadowProgram.setMat4("u_model", entity.transform.matrix());
         m_resources.mesh(entity.renderer.mesh).draw();
         ++drawCalls;
@@ -271,11 +278,18 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     int triangles = 0;
     int culled = 0;
 
+    const std::vector<glm::mat4>* boundPalette = nullptr;
+    m_litProgram.setInt("u_skinned", 0);
     for (const Entity& entity : scene.entities()) {
         if (!entity.hasMesh || !entity.renderer.visible) continue;
         if (!frustum.intersectsSphere(entity.worldBoundsCenter, entity.worldBoundsRadius)) {
             ++culled;
             continue;
+        }
+        if (entity.jointPalette != boundPalette) {
+            boundPalette = entity.jointPalette;
+            m_litProgram.setInt("u_skinned", boundPalette ? 1 : 0);
+            if (boundPalette) m_litProgram.setMat4Array("u_joints[0]", boundPalette->data(), int(boundPalette->size()));
         }
         const Material& material = scene.material(entity.renderer.material);
         m_litProgram.setMat4("u_model", entity.transform.matrix());
@@ -342,6 +356,7 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
     m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
     m_litProgram.setInt("u_viewModelLight", 1);
+    m_litProgram.setInt("u_skinned", 0);
     m_litProgram.setInt("u_hasNormalMap", weaponMaterial.normalTexture != 0 ? 1 : 0);
     m_litProgram.setInt("u_hasRoughnessMap", weaponMaterial.roughnessTexture != 0 ? 1 : 0);
     m_litProgram.setFloat("u_normalStrength", weaponMaterial.normalStrength);

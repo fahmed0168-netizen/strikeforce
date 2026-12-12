@@ -12,6 +12,8 @@ struct Vertex {
     glm::vec3 position{0.0f};
     glm::vec3 normal{0.0f, 1.0f, 0.0f};
     glm::vec2 uv{0.0f};
+    glm::uvec4 joints{0u};
+    glm::vec4 weights{0.0f};
 };
 
 /// CPU side mesh data with a bounding sphere used for culling.

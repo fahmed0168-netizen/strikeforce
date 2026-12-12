@@ -103,6 +103,11 @@ void ShaderProgram::setMat4(const char* uniform, const glm::mat4& value) {
     if (loc >= 0) glUniformMatrix4fv(loc, 1, GL_FALSE, &value[0][0]);
 }
 
+void ShaderProgram::setMat4Array(const char* uniform, const glm::mat4* values, int count) {
+    const GLint loc = location(uniform);
+    if (loc >= 0 && count > 0) glUniformMatrix4fv(loc, count, GL_FALSE, &values[0][0][0]);
+}
+
 void ShaderProgram::setMat3(const char* uniform, const glm::mat3& value) {
     const GLint loc = location(uniform);
     if (loc >= 0) glUniformMatrix3fv(loc, 1, GL_FALSE, &value[0][0]);

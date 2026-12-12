@@ -98,12 +98,14 @@ constexpr float kMaxFieldOfView = 110.0f;
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
 constexpr int kBotCount = 5;
 constexpr int kAllyCount = 2;
+constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 constexpr int kEnemyTeam = 1;
 #else
 constexpr bool kCombatEnabled = true;
 constexpr int kBotCount = 5;
 constexpr int kAllyCount = 2;
+constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 constexpr int kEnemyTeam = 1;
 #endif
@@ -174,6 +176,17 @@ bool GameApp::initialize(const AppOptions& options) {
         m_buyMenu.build(m_weaponDatabase);
         buildHeldWeapons();
         m_characterMeshes = CharacterModel::makeMeshes(m_renderer.resources());
+        {
+            std::string characterError;
+            if (m_importedCharacter.load(m_scene, m_renderer.resources(),
+                                         fsutil::assetPath("Models/soldier.glb"), &characterError)) {
+                m_useImportedCharacter = true;
+                SF_INFO("Character: imported soldier in use for every bot");
+            } else {
+                SF_WARN("Character: imported soldier unavailable (%s), keeping the built-in rig",
+                        characterError.c_str());
+            }
+        }
         const glm::vec3 colours[] = {{0.30f, 0.36f, 0.34f}, {0.49f, 0.42f, 0.32f}, {0.19f, 0.21f, 0.23f}};
         for (std::size_t i = 0; i < 3; ++i) {
             Material uniform;
@@ -196,7 +209,9 @@ bool GameApp::initialize(const AppOptions& options) {
         if (!m_nav.build(m_world, 0.75f, m_player.capsule())) {
             SF_WARN("Bots disabled: the navigation mesh could not be baked");
         } else {
-            spawnBots(options.botCount >= 0 ? options.botCount : kBotCount);
+            m_characterLineup = options.characterLineup && m_useImportedCharacter;
+            spawnBots(options.botCount >= 0 ? options.botCount
+                                            : m_characterLineup ? kLineupCount : kBotCount);
         }
 
         m_bombEntity = m_scene.createEntity("bomb");
@@ -798,8 +813,14 @@ void GameApp::simulate(double stepSeconds) {
     m_combat.update(step, m_scene);
 
     if (kCombatEnabled && m_nav.valid() && m_walkWaypoints.empty()) {
-        updateBots(step);
-        updateRound(step);
+        if (m_characterLineup) {
+            // The line-up holds each figure in one pose: no AI, no round clock.
+            m_lineupTime += step;
+            syncBotEntities(step);
+        } else {
+            updateBots(step);
+            updateRound(step);
+        }
         if (m_botHitTimer > 0.0f) m_botHitTimer -= step;
     }
 
@@ -1453,10 +1474,12 @@ void GameApp::spawnBots(int count) {
     const glm::vec3 allySpawns[] = {{-1.5f, 0, 26.5f}, {1.5f, 0, 26.5f}};
     const glm::vec3 defenderSpawns[] = {{0, 0, -26}, {-1.5f, 0, -26.5f}, {1.5f, 0, -26.5f}, {3, 0, -26.5f}};
     constexpr int available = 6;
-    const int total = std::clamp(count, 0, available);
+    const int total = std::clamp(count, 0, m_characterLineup ? kLineupCount : available);
     // At least one bot has to be an enemy, otherwise a round ends the moment it
-    // starts; any bots beyond that split into allies and enemies.
-    const int allies = std::min(kAllyCount, std::max(0, total - 1));
+    // starts; any bots beyond that split into allies and enemies. The line-up
+    // pass splits them evenly so both teams stand in equal rows.
+    const int allies = m_characterLineup ? (total + 1) / 2
+                                         : std::min(kAllyCount, std::max(0, total - 1));
     m_allyCount = allies;
 
     for (const CharacterRig& rig : m_botRigs) {
@@ -1472,10 +1495,34 @@ void GameApp::spawnBots(int count) {
     m_botWalkPhase.clear();
     m_botFall.clear();
     m_botLastFeet.clear();
+    m_lineupMotions.clear();
+    // One row per team, each figure holding a different state of the animation
+    // set, so a single screenshot compares every pose and both silhouettes.
+    static const CharacterMotion kLineupMotions[] = {
+        CharacterMotion::Idle, CharacterMotion::Walk,   CharacterMotion::Run,
+        CharacterMotion::Crouch, CharacterMotion::Shoot, CharacterMotion::Reload,
+        CharacterMotion::Death};
+    constexpr int kLineupMotionCount = static_cast<int>(sizeof(kLineupMotions) / sizeof(kLineupMotions[0]));
     for (int i = 0; i < total; ++i) {
         Bot bot;
-        const glm::vec3 spot = i < allies ? allySpawns[i] : defenderSpawns[i - allies];
-        const float yaw = i < allies ? m_spawnPoint.yawDegrees : -2.0f;
+        glm::vec3 spot;
+        float yaw = 0.0f;
+        if (m_characterLineup) {
+            const bool allyRow = i < allies;
+            const int index = allyRow ? i : i - allies;
+            const int rowCount = allyRow ? allies : total - allies;
+            // The two rows are staggered so each defender stands just off the
+            // shoulder of the ally holding the same pose.
+            const float rowOffset = allyRow ? 0.0f : 0.85f;
+            spot = glm::vec3((static_cast<float>(index) - 0.5f * static_cast<float>(rowCount - 1)) * 1.7f +
+                                 rowOffset,
+                             0.0f, allyRow ? 16.0f : 19.0f);
+            yaw = 90.0f;
+            m_lineupMotions.push_back(kLineupMotions[index % kLineupMotionCount]);
+        } else {
+            spot = i < allies ? allySpawns[i] : defenderSpawns[i - allies];
+            yaw = i < allies ? m_spawnPoint.yawDegrees : -2.0f;
+        }
         bot.spawn(spot, yaw);
         m_botSpawnFeet.push_back(spot);
         // The first kAllyCount bots are on the player's side, the rest are the
@@ -1489,6 +1536,18 @@ void GameApp::spawnBots(int count) {
         CharacterRig rig;
         CharacterModel::build(m_scene, m_characterMeshes,
                               m_uniforms[bot.team() == kPlayerTeam ? 0 : 1], m_uniforms[2], prefix, &rig);
+        if (m_useImportedCharacter) {
+            for (EntityId id : {rig.head, rig.torso, rig.hips, rig.upperArmLeft, rig.upperArmRight,
+                                rig.foreArmLeft, rig.foreArmRight, rig.thighLeft, rig.thighRight,
+                                rig.shinLeft, rig.shinRight}) {
+                if (id != kInvalidEntity) m_scene.entity(id).renderer.visible = false;
+            }
+            while (m_botCharacters.size() <= static_cast<std::size_t>(i)) {
+                CharacterInstance instance;
+                m_importedCharacter.spawn(m_scene, instance, i >= allies);
+                m_botCharacters.push_back(std::move(instance));
+            }
+        }
         m_botRigs.push_back(rig);
         m_botWalkPhase.push_back(0.0f);
         m_botFall.push_back(0.0f);
@@ -1538,7 +1597,7 @@ void GameApp::updateBots(float stepSeconds) {
     m_botUpdateMsMax = std::max(m_botUpdateMsMax, m_botUpdateMs);
 
     resolveBotShots(stepSeconds);
-    syncBotEntities();
+    syncBotEntities(stepSeconds);
 }
 
 void GameApp::resolveBotShots(float stepSeconds) {
@@ -1602,9 +1661,11 @@ void GameApp::damagePlayer(float amount, const glm::vec3& fromPosition) {
     SF_INFO("Player killed");
 }
 
-void GameApp::syncBotEntities() {
+void GameApp::syncBotEntities(float stepSeconds) {
     for (size_t i = 0; i < m_bots.size() && i < m_botRigs.size(); ++i) {
         const Bot& bot = m_bots[i];
+        const bool imported = m_useImportedCharacter && i < m_botCharacters.size();
+        CharacterInstance* instance = imported ? &m_botCharacters[i] : nullptr;
         if (!bot.alive()) {
             // Fall over where they died, then stay down until the round resets.
             m_botFall[i] = std::min(1.0f, m_botFall[i] + 0.06f);
@@ -1614,8 +1675,42 @@ void GameApp::syncBotEntities() {
             m_botWalkPhase[i] += std::sqrt(delta.x * delta.x + delta.z * delta.z) * 4.2f;
             m_botLastFeet[i] = bot.feetPosition();
         }
-        CharacterModel::pose(m_scene, m_botRigs[i], bot.feetPosition(), bot.yawDegrees(),
-                             m_botWalkPhase[i], m_botFall[i]);
+        if (!instance) {
+            CharacterModel::pose(m_scene, m_botRigs[i], bot.feetPosition(), bot.yawDegrees(),
+                                 m_botWalkPhase[i], m_botFall[i]);
+            continue;
+        }
+        if (m_characterLineup && i < m_lineupMotions.size()) {
+            m_importedCharacter.pose(m_scene, *instance, bot.feetPosition(), bot.yawDegrees(),
+                                     m_lineupMotions[i], m_lineupTime);
+            continue;
+        }
+        // The pose follows what the bot actually did this step: its speed, its
+        // reload state, the shots it fired, and whether it is still alive.
+        const glm::vec3 velocity = bot.velocity();
+        const float speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+        CharacterMotion motion = CharacterMotion::Idle;
+        if (!bot.alive()) {
+            motion = CharacterMotion::Death;
+        } else if (bot.shotsFired() > static_cast<int>(instance->shots)) {
+            instance->shots = static_cast<unsigned>(bot.shotsFired());
+            instance->time = 0.0f;
+            motion = CharacterMotion::Shoot;
+        } else if (bot.state() == BotState::Reload) {
+            motion = CharacterMotion::Reload;
+        } else if (speed > 2.8f) {
+            motion = CharacterMotion::Run;
+        } else if (speed > 0.25f) {
+            motion = CharacterMotion::Walk;
+        }
+        if (motion != instance->motion) {
+            instance->motion = motion;
+            instance->time = 0.0f;
+        } else if (motion != CharacterMotion::Death) {
+            instance->time += stepSeconds;
+        }
+        m_importedCharacter.pose(m_scene, *instance, bot.feetPosition(), bot.yawDegrees(),
+                                 motion, instance->time);
     }
 }
 
@@ -2185,6 +2280,15 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
 void GameApp::applyScriptedInput(double simulatedTime) {
     Input& input = m_window.input();
 
+    // The line-up pass holds the camera still: its screenshots are of the
+    // characters, not of the walking tour.
+    if (m_characterLineup) {
+        input.injectKey(Key::W, false);
+        input.injectKey(Key::Space, false);
+        input.injectKey(Key::LeftControl, false);
+        return;
+    }
+
     // Walk forward from the spawn, up the three steps, across the deck and into
     // the back wall. Timing is in simulated seconds, so the tour behaves the
     // same no matter how fast the frames arrive.
@@ -2461,6 +2565,20 @@ int GameApp::run(const AppOptions& options) {
          glm::vec3(-10.0f, 0.0f, -6.0f) + glm::vec3(0.7f, 0.0f, 0.7f)},
         {19.80, "16-bomb-planted", -1, 225.0f, -10.0f, false, false, true,
          glm::vec3(-10.0f, 0.0f, -6.0f) + glm::vec3(0.7f, 0.0f, 0.7f)},
+        // Character line-up: both teams, one state each, then the same row from
+        // the side and at arm's length, on the lowest preset too.
+        {0.70, "20-lineup-near", 2, -90.0f, -4.0f, false, false, true,
+         glm::vec3(0.0f, 0.0f, 24.6f), false, true},
+        {2.20, "21-lineup-low", 0, -90.0f, -4.0f, false, false, true,
+         glm::vec3(0.0f, 0.0f, 24.6f), false, true},
+        {3.70, "22-lineup-teams", 2, -59.0f, -3.0f, false, false, true,
+         glm::vec3(-6.5f, 0.0f, 20.5f), false, true},
+        {5.20, "23-lineup-poses", 2, -90.0f, -5.0f, false, false, true,
+         glm::vec3(-3.4f, 0.0f, 21.4f), false, true},
+        {6.40, "24-lineup-front", 2, -90.0f, -2.0f, false, false, true,
+         glm::vec3(-5.1f, 0.0f, 22.8f), false, true},
+        {7.40, "25-lineup-back", 2, 90.0f, -2.0f, false, false, true,
+         glm::vec3(-5.1f, 0.0f, 12.4f), false, true},
     };
 
     while (m_running && !m_window.shouldClose()) {
@@ -2506,6 +2624,10 @@ int GameApp::run(const AppOptions& options) {
         if (scripted) {
             for (CaptureShot& shot : shots) {
                 if (shot.fired || m_captureTime < shot.time) continue;
+                if (shot.onlyInLineup && !m_characterLineup) {
+                    shot.fired = true;
+                    continue;
+                }
                 if (!kCombatEnabled && shot.requiresCombat) {
                     shot.fired = true;
                     continue;

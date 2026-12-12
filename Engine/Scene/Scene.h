@@ -63,6 +63,8 @@ struct Entity {
     Transform transform;
     bool hasMesh = false;
     MeshRenderer renderer;
+    // Shared by primitives of one animated actor; owned by its visual instance.
+    const std::vector<glm::mat4>* jointPalette = nullptr;
     /// World space bounding sphere, maintained by the code that places the entity.
     glm::vec3 worldBoundsCenter{0.0f};
     float worldBoundsRadius = 0.0f;

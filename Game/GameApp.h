@@ -12,6 +12,7 @@
 #include "Audio/Audio.h"
 #include "Game/BuyMenu.h"
 #include "Game/CharacterModel.h"
+#include "Game/ImportedCharacter.h"
 #include "Game/NetProtocol.h"
 #include "Net/Socket.h"
 #include "Game/Round.h"
@@ -52,6 +53,9 @@ struct AppOptions {
     /// Walks a route at player speed and logs the time it takes: "A", "B",
     /// "mid" from the attacker spawn, or "ctA"/"ctB" from the defender spawn.
     std::string walkRoute;
+    /// Stages every animation pose in two rows and freezes the bots, so the
+    /// character screenshots show one state per figure.
+    bool characterLineup = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -86,6 +90,8 @@ private:
         glm::vec3 position{0.0f};
         /// Points the camera at the nearest living bot, for the verification shot.
         bool aimAtNearestBot = false;
+        /// Only taken in the character line-up pass.
+        bool onlyInLineup = false;
     };
 
     bool initialize(const AppOptions& options);
@@ -112,7 +118,7 @@ private:
     void saveSettings() const;
     void spawnBots(int count);
     void updateBots(float stepSeconds);
-    void syncBotEntities();
+    void syncBotEntities(float stepSeconds = 0.0f);
     void damagePlayer(float amount, const glm::vec3& fromPosition);
     void resolveBotShots(float stepSeconds);
     void beginRoundSpawns();
@@ -141,6 +147,14 @@ private:
     std::vector<glm::vec3> m_botSpawnFeet;
     std::vector<Bot> m_bots;
     std::vector<CharacterRig> m_botRigs;
+    /// Real skinned soldier shared by every bot; the box rig stays as fallback.
+    ImportedCharacter m_importedCharacter;
+    std::vector<CharacterInstance> m_botCharacters;
+    bool m_useImportedCharacter = false;
+    /// Set by --character-lineup: bots stand still and hold one pose each.
+    bool m_characterLineup = false;
+    float m_lineupTime = 0.0f;
+    std::vector<CharacterMotion> m_lineupMotions;
     CharacterMeshes m_characterMeshes;
     uint32_t m_uniforms[3]{};
     std::vector<float> m_botWalkPhase;

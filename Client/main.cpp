@@ -20,7 +20,9 @@ void printUsage() {
                 "  --no-vsync          disable vertical sync\n"
                 "  --capture-frames N  run the scripted verification pass and exit\n"
                 "  --capture-dir PATH  where the verification screenshots are written\n"
-                "  --capture-seconds S length of the scripted verification pass\n");
+                "  --capture-seconds S length of the scripted verification pass\n"
+                "  --character-lineup  hold every animation pose in two rows for the\n"
+                "                      character screenshots\n");
 }
 
 } // namespace
@@ -91,6 +93,8 @@ int main(int argc, char** argv) {
             options.fullscreen = true;
         } else if (argument == "--no-vsync") {
             options.vsync = false;
+        } else if (argument == "--character-lineup") {
+            options.characterLineup = true;
         } else if (argument == "--capture-frames") {
             const char* value = nextValue("--capture-frames");
             if (!value) return 2;

@@ -53,6 +53,26 @@ can be traced back to the original and re-downloaded at full resolution.
 CC0 1.0 Universal, confirmed on the [OpenGameArt asset page](https://opengameart.org/content/lightning-pump-action-rifle).
 Fetched 2026-12-12. The game uses the model and its base-colour texture.
 
+`Assets/Models/soldier.glb`: "Soldier" by vinish.dev.
+**CC BY 4.0** (attribution required), stated on the
+[model index page](https://vinish.dev/free-3d-models/people) and downloaded
+directly from https://models.vinish.dev/people/soldier.glb on 2026-12-12.
+The source states the models are released under Creative Commons Attribution
+4.0, that commercial use and modification are allowed, and that the only
+condition is credit.
+
+Required credit line, shipped in the game's credits and reproduced here:
+
+> "Soldier" by vinish.dev (https://vinish.dev/free-3d-models/), CC BY 4.0
+
+Changes made for this project: base-colour textures downscaled to fit a 512 px
+budget; the nine source materials are kept as separate draws; a second team
+variant is generated at load time (wider helmet and a radio pack weighted to the
+chest joint); the crouch, shoot, reload and death poses are authored here on the
+imported skeleton by rotating its joints, because the source file ships only
+Idle, Walk and Run. The mesh, its skinning and the three source clips are
+otherwise unmodified.
+
 ## Recorded sound effects
 
 Fetched 2026-12-12. Each recording was cut into a short effect and converted to mono PCM.

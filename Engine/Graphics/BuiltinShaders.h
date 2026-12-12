@@ -16,6 +16,17 @@ layout(location = 0) in vec3 a_position;
 layout(location = 1) in vec3 a_normal;
 layout(location = 2) in vec2 a_uv;
 
+layout(location = 3) in uvec4 a_joints;
+layout(location = 4) in vec4 a_weights;
+
+uniform int u_skinned;
+uniform mat4 u_joints[24];
+mat4 skinTransform() {
+    if (u_skinned == 0) return mat4(1.0);
+    return u_joints[a_joints.x] * a_weights.x + u_joints[a_joints.y] * a_weights.y +
+           u_joints[a_joints.z] * a_weights.z + u_joints[a_joints.w] * a_weights.w;
+}
+
 uniform mat4 u_viewProj;
 uniform mat4 u_model;
 uniform mat3 u_normalMatrix;
@@ -27,9 +38,10 @@ out vec2 v_uv;
 out vec4 v_lightSpacePosition;
 
 void main() {
-    vec4 worldPosition = u_model * vec4(a_position, 1.0);
+    mat4 skin = skinTransform();
+    vec4 worldPosition = u_model * skin * vec4(a_position, 1.0);
     v_worldPosition = worldPosition.xyz;
-    v_normal = normalize(u_normalMatrix * a_normal);
+    v_normal = normalize(u_normalMatrix * mat3(skin) * a_normal);
     v_uv = a_uv;
     v_lightSpacePosition = u_lightViewProj * worldPosition;
     gl_Position = u_viewProj * worldPosition;
@@ -248,11 +260,22 @@ inline const char* kShadowVertexSource = R"SF(#version 330 core
 // Depth only pass used to build the sun shadow map.
 layout(location = 0) in vec3 a_position;
 
+layout(location = 3) in uvec4 a_joints;
+layout(location = 4) in vec4 a_weights;
+
+uniform int u_skinned;
+uniform mat4 u_joints[24];
+mat4 skinTransform() {
+    if (u_skinned == 0) return mat4(1.0);
+    return u_joints[a_joints.x] * a_weights.x + u_joints[a_joints.y] * a_weights.y +
+           u_joints[a_joints.z] * a_weights.z + u_joints[a_joints.w] * a_weights.w;
+}
+
 uniform mat4 u_lightViewProj;
 uniform mat4 u_model;
 
 void main() {
-    gl_Position = u_lightViewProj * u_model * vec4(a_position, 1.0);
+    gl_Position = u_lightViewProj * u_model * skinTransform() * vec4(a_position, 1.0);
 }
 )SF";
 

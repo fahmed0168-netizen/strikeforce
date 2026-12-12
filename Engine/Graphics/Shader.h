@@ -29,6 +29,7 @@ public:
     void use() const;
 
     void setMat4(const char* uniform, const glm::mat4& value);
+    void setMat4Array(const char* uniform, const glm::mat4* values, int count);
     void setMat3(const char* uniform, const glm::mat3& value);
     void setVec4(const char* uniform, const glm::vec4& value);
     void setVec3(const char* uniform, const glm::vec3& value);
