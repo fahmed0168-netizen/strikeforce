@@ -13,9 +13,22 @@ uniform sampler2D u_shadowMap;
 
 uniform vec3 u_tint;
 uniform vec3 u_emissive;
+uniform sampler2D u_normalMap;
+uniform int u_hasAlbedoSrgb;
+uniform sampler2D u_roughnessMap;
+uniform int u_hasNormalMap;
+uniform int u_hasRoughnessMap;
+uniform float u_normalStrength;
 uniform float u_roughness;
 uniform float u_specular;
 uniform float u_uvScale;
+uniform float u_bumpStrength;
+
+// View model lighting: the held weapon gets its own key light anchored to the
+// camera, a fixed ambient floor and a rim on the upward edges, so it reads the
+// same in every corner of the map instead of taking the sun where it stands.
+uniform int u_viewModelLight;
+uniform vec3 u_viewKeyDirection;
 
 uniform vec3 u_cameraPosition;
 uniform vec3 u_sunDirection;
@@ -49,7 +62,10 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
         return 1.0;
     }
     // Slope scaled bias keeps thin geometry from shadow acne.
-    float bias = max(0.00035 * (1.0 - ndotl), 0.00008);
+    // Bias scaled for a shadow map that covers the whole map: too small and a
+    // flat floor shadows itself in patches, too large and contact shadows
+    // detach. This is tuned against a 2048 map over roughly 60 m.
+    float bias = max(0.0018 * (1.0 - ndotl * 0.6), 0.0006);
     float shadow = 0.0;
     for (int x = -1; x <= 1; ++x) {
         for (int y = -1; y <= 1; ++y) {
@@ -62,8 +78,47 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
 }
 
 void main() {
-    vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb * u_tint;
+    // A photo albedo is sRGB and decodes to linear before lighting, so dark
+    // asphalt stays dark asphalt. Procedural textures are authored in display
+    // space and are used as they are.
+    vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb;
+    if (u_hasAlbedoSrgb == 1) albedo = pow(albedo, vec3(2.2));
+    albedo *= u_tint;
     vec3 normal = normalize(v_normal);
+
+    // Tangent frame derived from the surface itself, so a normal map works
+    // without a tangent attribute on the mesh.
+    if (u_hasNormalMap == 1) {
+        vec3 dp1 = dFdx(v_worldPosition);
+        vec3 dp2 = dFdy(v_worldPosition);
+        vec2 duv1 = dFdx(v_uv * u_uvScale);
+        vec2 duv2 = dFdy(v_uv * u_uvScale);
+        vec3 dp2perp = cross(dp2, normal);
+        vec3 dp1perp = cross(normal, dp1);
+        vec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+        vec3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+        float scale = inversesqrt(max(dot(tangent, tangent), dot(bitangent, bitangent)));
+        scale = max(scale, 1e-8);
+        mat3 tbn = mat3(tangent * scale, bitangent * scale, normal);
+        vec3 sampled = texture(u_normalMap, v_uv * u_uvScale).xyz * 2.0 - 1.0;
+        sampled.xy *= u_normalStrength;
+        normal = normalize(tbn * sampled);
+    }
+
+    // Relief from the albedo's own detail: the height is the luminance, and the
+    // screen space derivatives of the surface give a tangent frame, so no
+    // tangent attribute and no second texture are needed.
+    if (u_bumpStrength > 0.0) {
+        float height = dot(albedo, vec3(0.299, 0.587, 0.114));
+        vec3 dpdx = dFdx(v_worldPosition);
+        vec3 dpdy = dFdy(v_worldPosition);
+        float dhdx = dFdx(height);
+        float dhdy = dFdy(height);
+        vec3 tangentX = cross(dpdy, normal);
+        vec3 tangentY = cross(normal, dpdx);
+        vec3 gradient = dhdx * tangentX + dhdy * tangentY;
+        normal = normalize(normal - u_bumpStrength * 12.0 * gradient);
+    }
     vec3 viewDirection = normalize(u_cameraPosition - v_worldPosition);
 
     float ndotl = max(dot(normal, -u_sunDirection), 0.0);
@@ -72,23 +127,47 @@ void main() {
         shadow = sampleShadow(v_lightSpacePosition, ndotl);
     }
 
+    float roughness = u_roughness;
+    if (u_hasRoughnessMap == 1) {
+        roughness = texture(u_roughnessMap, v_uv * u_uvScale).r;
+    }
     vec3 halfVector = normalize(viewDirection - u_sunDirection);
-    float specularPower = mix(96.0, 6.0, clamp(u_roughness, 0.0, 1.0));
+    float specularPower = mix(96.0, 6.0, clamp(roughness, 0.0, 1.0));
     float specular = pow(max(dot(normal, halfVector), 0.0), specularPower) * u_specular;
 
     // Hemisphere ambient: sky above, bounce light from below, plus a small
     // fill so faces turned away from the sun never read as pure black.
-    float hemisphere = 0.90 + 0.10 * normal.y;
-    vec3 lighting = u_ambientColor * u_ambientIntensity * hemisphere;
+    // Strong vertical separation: sky light on upward faces, almost none on
+    // undersides, which is what makes a shape read as solid.
+    float hemisphere = 0.55 + 0.45 * normal.y;
+    // Ambient that falls away inside the sun's shadow gives contact darkening
+    // in corners and under cover without any extra geometry.
+    float ambientShadow = 0.74 + 0.26 * shadow;
+    vec3 lighting = u_ambientColor * u_ambientIntensity * hemisphere * ambientShadow;
     // A second, weaker fill from the side opposite the sun, plus a flat sky
     // bounce, so a surface in shadow still shows its material instead of
     // reading as a black slab.
     vec3 fillDirection = normalize(vec3(-u_sunDirection.x, 0.0, -u_sunDirection.z));
-    lighting += vec3(0.16f, 0.17f, 0.20f) * max(dot(normal, fillDirection), 0.0);
-    lighting += vec3(0.095f, 0.105f, 0.130f) * max(dot(normal, -fillDirection), 0.0);
-    lighting += vec3(0.035f, 0.038f, 0.045f);
+    lighting += vec3(0.105f, 0.115f, 0.140f) * max(dot(normal, fillDirection), 0.0);
+    lighting += vec3(0.060f, 0.070f, 0.095f) * max(dot(normal, -fillDirection), 0.0);
+    lighting += vec3(0.018f, 0.020f, 0.026f);
     lighting += u_sunColor * u_sunIntensity * ndotl * shadow;
     lighting += u_sunColor * specular * shadow;
+
+    if (u_viewModelLight == 1) {
+        // Fixed key from over the player's left shoulder, a cool ambient floor
+        // so the shadowed side keeps its detail, and a rim along the top edges
+        // that separates the weapon from the background.
+        vec3 keyDirection = normalize(u_viewKeyDirection);
+        float key = max(dot(normal, keyDirection), 0.0);
+        float upness = clamp(normal.y, 0.0, 1.0);
+        float rim = pow(1.0 - clamp(dot(normal, viewDirection), 0.0, 1.0), 2.5) * upness;
+        vec3 viewLighting = vec3(0.150, 0.165, 0.200) * (0.70 + 0.30 * upness);
+        viewLighting += vec3(1.00, 0.95, 0.88) * key * 1.05;
+        viewLighting += vec3(0.42, 0.48, 0.58) * rim * 0.70;
+        viewLighting += vec3(1.00, 0.96, 0.90) * specular * key;
+        lighting = viewLighting;
+    }
 
     for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
         if (i >= u_pointLightCount) {
@@ -121,6 +200,6 @@ void main() {
 
     color = pow(max(color, vec3(0.0)), vec3(1.0 / u_gamma));
     // Gentle contrast curve keeps the scene from looking washed out.
-    color = clamp((color - 0.5) * 1.06 + 0.5, 0.0, 1.0);
+    color = clamp((color - 0.5) * 1.20 + 0.5, 0.0, 1.0);
     fragColor = vec4(color, 1.0);
 }

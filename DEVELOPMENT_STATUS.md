@@ -126,3 +126,18 @@ environment without passing through geometry (M2), in a Windows x64 build.
   models and third person animation are Milestone 6.
 * Practice targets do not shoot back; the enemy bots are a separate enemy type.
 * Grenades, economy and the buy menu are Milestones 5 and 6.
+
+## v1.1.1 rendering fixes
+
+* The shadow map and the normal map shared one texture unit, so every entity's
+  normal map was bound over the shadow map and the shadow lookup compared depth
+  against normal-map bytes. A flat, fully lit floor came out blotchy and no bias
+  value could fix it. Each sampler now has its own unit.
+* The shader text was loaded from `Assets/Shaders` when those files existed,
+  which silently shadowed the copy compiled into the exe. When the two drifted
+  the game rendered with an older shader than the code. The embedded copy is now
+  authoritative; `SF_SHADERS=disk` opts into the files.
+* Photo albedos are decoded from sRGB to linear before lighting, so the asphalt
+  and brick read at their real value instead of being lit as mid grey.
+* The held weapon sets every uniform it needs; it used to inherit the world
+  pass's albedo-decoding flag and render nearly black.

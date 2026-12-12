@@ -33,6 +33,10 @@ struct Material {
     uint32_t normalTexture = 0;
     /// Roughness map, sampled in the red channel. 0 means use the scalar.
     uint32_t roughnessTexture = 0;
+    /// True when the albedo came from an sRGB image file and needs decoding to
+    /// linear before lighting. Procedural textures are authored in display
+    /// space and must stay as they are.
+    bool albedoSrgb = false;
     float normalStrength = 1.0f;
     glm::vec3 tint{1.0f};
     float roughness = 0.65f;

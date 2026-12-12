@@ -21,9 +21,31 @@ roughness map from the same source, so the maps line up with the colour.
 | `asphalt_02_diff.jpg`, `asphalt_02_nor.jpg`, `asphalt_02_rough.jpg` | Asphalt 02 | CC0 1.0 | https://polyhaven.com/a/asphalt_02 |
 | `corrugated_iron_02_diff.jpg`, `corrugated_iron_02_nor.jpg`, `corrugated_iron_02_rough.jpg` | Corrugated Iron 02 | CC0 1.0 | https://polyhaven.com/a/corrugated_iron_02 |
 | `wood_planks_dirt_diff.jpg`, `wood_planks_dirt_nor.jpg`, `wood_planks_dirt_rough.jpg` | Wood Planks Dirt | CC0 1.0 | https://polyhaven.com/a/wood_planks_dirt |
-| `metal_plate_diff.jpg`, `metal_plate_nor.jpg`, `metal_plate_rough.jpg` | Metal Plate | CC0 1.0 | https://polyhaven.com/a/metal_plate |
+
+A fifth set (Metal Plate, https://polyhaven.com/a/metal_plate) was downloaded
+and evaluated for the weapon and then dropped: on the rifle it read as bright
+galvanised yellow. Its files are not part of this repository or the build.
 
 Poly Haven's licence terms: https://polyhaven.com/license
+
+### Redistribution of the converted files
+
+The files shipped here are not the original downloads: each was resized from
+1024x1024 to 512x512 and re-encoded as JPEG, and the bytes are also compiled
+into `STRIKEFORCE.exe` so the game has them when the `Assets` folder is missing.
+The licence page states, for every asset on the site:
+
+> Our assets are all licensed as CC0, which is effectively Public Domain even in
+> jurisdictions that do not support the Public Domain.
+>
+> - You can use our assets for any purpose, including commercial work.
+> - You do not need to give credit or attribution when using them (although it is appreciated).
+> - You can redistribute them, share them around, include them when sharing your own work, or even in a product you sell.
+
+CC0 places no condition on modified or converted copies, so resizing,
+re-encoding and embedding them in a distributed executable are all covered, and
+no attribution is required. The source URLs above are kept so any of these files
+can be traced back to the original and re-downloaded at full resolution.
 
 ## Generated content
 

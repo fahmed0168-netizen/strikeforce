@@ -52,6 +52,7 @@ uniform sampler2D u_shadowMap;
 uniform vec3 u_tint;
 uniform vec3 u_emissive;
 uniform sampler2D u_normalMap;
+uniform int u_hasAlbedoSrgb;
 uniform sampler2D u_roughnessMap;
 uniform int u_hasNormalMap;
 uniform int u_hasRoughnessMap;
@@ -99,7 +100,10 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
         return 1.0;
     }
     // Slope scaled bias keeps thin geometry from shadow acne.
-    float bias = max(0.00035 * (1.0 - ndotl), 0.00008);
+    // Bias scaled for a shadow map that covers the whole map: too small and a
+    // flat floor shadows itself in patches, too large and contact shadows
+    // detach. This is tuned against a 2048 map over roughly 60 m.
+    float bias = max(0.0018 * (1.0 - ndotl * 0.6), 0.0006);
     float shadow = 0.0;
     for (int x = -1; x <= 1; ++x) {
         for (int y = -1; y <= 1; ++y) {
@@ -112,7 +116,12 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
 }
 
 void main() {
-    vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb * u_tint;
+    // A photo albedo is sRGB and decodes to linear before lighting, so dark
+    // asphalt stays dark asphalt. Procedural textures are authored in display
+    // space and are used as they are.
+    vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb;
+    if (u_hasAlbedoSrgb == 1) albedo = pow(albedo, vec3(2.2));
+    albedo *= u_tint;
     vec3 normal = normalize(v_normal);
 
     // Tangent frame derived from the surface itself, so a normal map works
@@ -171,7 +180,7 @@ void main() {
     float hemisphere = 0.55 + 0.45 * normal.y;
     // Ambient that falls away inside the sun's shadow gives contact darkening
     // in corners and under cover without any extra geometry.
-    float ambientShadow = 0.42 + 0.58 * shadow;
+    float ambientShadow = 0.74 + 0.26 * shadow;
     vec3 lighting = u_ambientColor * u_ambientIntensity * hemisphere * ambientShadow;
     // A second, weaker fill from the side opposite the sun, plus a flat sky
     // bounce, so a surface in shadow still shows its material instead of

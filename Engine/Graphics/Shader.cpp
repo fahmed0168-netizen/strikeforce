@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "Graphics/Shader.h"
 
 #include <vector>
@@ -139,18 +140,28 @@ bool ShaderLibrary::load(const std::string& name, ShaderProgram& program, std::s
         return false;
     }
 
-    std::string vertexSource;
-    std::string fragmentSource;
-    const std::string vertexPath = fsutil::assetPath("Shaders/" + name + ".vert");
-    const std::string fragmentPath = fsutil::assetPath("Shaders/" + name + ".frag");
-    const bool haveVertex = fsutil::readTextFile(vertexPath, vertexSource);
-    const bool haveFragment = fsutil::readTextFile(fragmentPath, fragmentSource);
-    if (haveVertex && haveFragment) {
-        SF_INFO("Loaded shader '%s' from %s", name.c_str(), vertexPath.c_str());
+    // The embedded copy is the shader the build was compiled against, so it is
+    // what runs. A copy of the shader text on disk used to take priority and
+    // silently shadow the embedded one; when it drifted the game rendered with
+    // an older shader than the code, which is exactly the kind of difference
+    // nobody can see in a screenshot. Disk text now needs SF_SHADERS=disk.
+    std::string vertexSource = builtin->vertexSource;
+    std::string fragmentSource = builtin->fragmentSource;
+    const char* shaderMode = std::getenv("SF_SHADERS");
+    if (shaderMode && std::string(shaderMode) == "disk") {
+        const std::string vertexPath = fsutil::assetPath("Shaders/" + name + ".vert");
+        const std::string fragmentPath = fsutil::assetPath("Shaders/" + name + ".frag");
+        std::string diskVertex;
+        std::string diskFragment;
+        if (fsutil::readTextFile(vertexPath, diskVertex) && fsutil::readTextFile(fragmentPath, diskFragment)) {
+            vertexSource = diskVertex;
+            fragmentSource = diskFragment;
+            SF_INFO("Loaded shader '%s' from %s (SF_SHADERS=disk)", name.c_str(), vertexPath.c_str());
+        } else {
+            SF_WARN("SF_SHADERS=disk but no shader files for '%s'; using the embedded copy", name.c_str());
+        }
     } else {
-        SF_WARN("Shader files for '%s' not found on disk; using the embedded copy", name.c_str());
-        vertexSource = builtin->vertexSource;
-        fragmentSource = builtin->fragmentSource;
+        SF_INFO("Shader '%s': embedded copy", name.c_str());
     }
     return program.build(name, vertexSource, fragmentSource, error);
 }

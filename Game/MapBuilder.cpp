@@ -83,7 +83,7 @@ void addWallBands(Scene& scene, ArenaMeshes meshes, const ArenaMaterials& materi
              glm::vec3(span.x + 0.10f, 0.32f, span.z + 0.10f), yawDegrees, false, "skirting");
     addDecor(scene, meshes, materials.metal,
              glm::vec3(centre.x, 4.74f, centre.z),
-             glm::vec3(span.x + 0.14f, 0.40f, span.z + 0.14f), yawDegrees, true, "cornice");
+             glm::vec3(span.x + 0.14f, 0.40f, span.z + 0.14f), yawDegrees, false, "cornice");
 }
 
 /// A doorway with jambs and a lintel around an opening in a wall running along
@@ -94,11 +94,11 @@ void addDoorFrame(Scene& scene, ArenaMeshes meshes, const ArenaMaterials& materi
     for (int side = 0; side < 2; ++side) {
         const float x = (side == 0) ? x0 + jamb * 0.5f : x1 - jamb * 0.5f;
         addDecor(scene, meshes, materials.hazard, glm::vec3(x, 1.65f, z),
-                 glm::vec3(jamb, 3.30f, 0.92f), 0.0f, true, "door-jamb");
+                 glm::vec3(jamb, 3.30f, 0.92f), 0.0f, false, "door-jamb");
     }
     addDecor(scene, meshes, materials.hazard,
              glm::vec3((x0 + x1) * 0.5f, wallHeight - 0.72f, z),
-             glm::vec3(x1 - x0, 0.55f, 0.92f), 0.0f, true, "door-lintel");
+             glm::vec3(x1 - x0, 0.55f, 0.92f), 0.0f, false, "door-lintel");
 }
 
 /// Loads a real texture set: the colour map plus its matching normal and
@@ -174,8 +174,8 @@ void addLampPost(Scene& scene, CollisionWorld& world, ArenaMeshes meshes,
     PointLight light;
     light.position = base + glm::vec3(0.0f, postHeight - 0.35f, 0.0f);
     light.color = glm::vec3(1.0f, 0.82f, 0.55f);
-    light.intensity = 2.6f;
-    light.radius = 16.0f;
+    light.intensity = 0.55f;
+    light.radius = 9.0f;
     scene.addPointLight(light);
 }
 
@@ -194,6 +194,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "asphalt_02", useAnisotropy,
             textures::asphalt(1024, 1337u, glm::vec3(0.125f, 0.124f, 0.130f)));
         floor.albedoTexture = surface.albedo;
+        floor.albedoSrgb = surface.usedRealTextures;
         floor.normalTexture = surface.normal;
         floor.roughnessTexture = surface.roughness;
         floor.normalStrength = 0.85f;
@@ -211,6 +212,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "brick_4", useAnisotropy,
             textures::brick(1024, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)));
         wall.albedoTexture = surface.albedo;
+        wall.albedoSrgb = surface.usedRealTextures;
         wall.normalTexture = surface.normal;
         wall.roughnessTexture = surface.roughness;
         wall.normalStrength = 1.0f;
@@ -227,6 +229,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "corrugated_iron_02", useAnisotropy,
             textures::corrugatedMetal(512, 4242u, glm::vec3(0.20f, 0.215f, 0.235f)));
         metal.albedoTexture = surface.albedo;
+        metal.albedoSrgb = surface.usedRealTextures;
         metal.normalTexture = surface.normal;
         metal.roughnessTexture = surface.roughness;
         metal.normalStrength = 1.0f;
@@ -243,6 +246,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "wood_planks_dirt", useAnisotropy,
             textures::planks(512, 777u, glm::vec3(0.46f, 0.31f, 0.17f)));
         crate.albedoTexture = surface.albedo;
+        crate.albedoSrgb = surface.usedRealTextures;
         crate.normalTexture = surface.normal;
         crate.roughnessTexture = surface.roughness;
         crate.normalStrength = 1.0f;

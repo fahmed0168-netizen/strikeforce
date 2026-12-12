@@ -250,13 +250,17 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         m_litProgram.setFloat(name, lights[static_cast<size_t>(i)]->radius);
     }
 
+    // Every sampler needs its own unit. The shadow map used to share unit 1
+    // with the normal map, so each entity's normal map was bound over the
+    // shadow map and the shader compared depth against normal-map bytes: a
+    // flat lit floor came out blotchy and no bias value could fix it.
     m_litProgram.setInt("u_albedo", 0);
     m_litProgram.setInt("u_normalMap", 1);
     m_litProgram.setInt("u_roughnessMap", 2);
-    m_litProgram.setInt("u_shadowMap", 1);
+    m_litProgram.setInt("u_shadowMap", 3);
 
     if (m_shadowTexture) {
-        glActiveTexture(GL_TEXTURE1);
+        glActiveTexture(GL_TEXTURE3);
         glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
         glActiveTexture(GL_TEXTURE0);
     }
@@ -284,6 +288,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         m_litProgram.setFloat("u_uvScale", material.uvScale);
         m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
         m_litProgram.setInt("u_viewModelLight", 0);
+        m_litProgram.setInt("u_hasAlbedoSrgb", material.albedoSrgb ? 1 : 0);
         m_litProgram.setInt("u_hasNormalMap", material.normalTexture != 0 ? 1 : 0);
         m_litProgram.setInt("u_hasRoughnessMap", material.roughnessTexture != 0 ? 1 : 0);
         m_litProgram.setFloat("u_normalStrength", material.normalStrength);
@@ -337,6 +342,7 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
     m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
     m_litProgram.setInt("u_viewModelLight", 1);
+    m_litProgram.setInt("u_hasAlbedoSrgb", weaponMaterial.albedoSrgb ? 1 : 0);
     m_litProgram.setInt("u_hasNormalMap", weaponMaterial.normalTexture != 0 ? 1 : 0);
     m_litProgram.setInt("u_hasRoughnessMap", weaponMaterial.roughnessTexture != 0 ? 1 : 0);
     m_litProgram.setFloat("u_normalStrength", weaponMaterial.normalStrength);
