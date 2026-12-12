@@ -94,6 +94,8 @@ int main(int argc, char** argv) {
             options.fullscreen = true;
         } else if (argument == "--no-vsync") {
             options.vsync = false;
+        } else if (argument == "--capture-weapons") {
+            options.captureWeapons = true;
         } else if (argument == "--benchmark-5v5") {
             options.benchmarkFiveVsFive = true;
         } else if (argument == "--character-lineup") {

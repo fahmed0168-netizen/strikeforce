@@ -57,3 +57,20 @@ with tempfile.TemporaryDirectory() as temp:
             assert 'Character: imported soldier unavailable' in log, log
             assert 'keeping the built-in rig' in log, log
         print(f'{label}: starts and simulates a 5v5 match')
+
+    for mode in ('truncated', 'missing'):
+        for weapon in ('pistol', 'smg', 'shotgun', 'sniper', 'machinegun', 'knife'):
+            path = assets / 'Models' / (weapon + '.glb')
+            if mode == 'truncated':
+                path.write_bytes(path.read_bytes()[:80])
+            else:
+                path.unlink()
+        cmd = [str(exe), '--capture-weapons', '--bots', '0', '--width', '640', '--height', '360',
+               '--capture-dir', str(work / ('weapons-' + mode))]
+        run = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=20)
+        log = run.stdout + run.stderr
+        assert run.returncode == 0, log
+        for weapon in ('pistol', 'smg', 'shotgun', 'sniper', 'machinegun', 'knife'):
+            assert f'Weapon {weapon}: keeping fallback' in log, log
+            assert len(list((work / ('weapons-' + mode)).glob(f'{weapon}-*.png'))) == 1, log
+        print(f'all six additional meshes {mode}: fallbacks render')

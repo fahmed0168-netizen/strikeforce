@@ -11,6 +11,7 @@ enum class CharacterMotion { Idle, Walk, Run, Crouch, Shoot, Reload, Death };
 struct CharacterInstance {
     std::vector<EntityId> parts;
     std::vector<glm::mat4> palette;
+    EntityId weapon = kInvalidEntity;
     CharacterMotion motion = CharacterMotion::Idle;
     float time = 0;
     unsigned shots = 0;
@@ -19,7 +20,8 @@ class ImportedCharacter {
 public:
     bool load(Scene& scene, GpuResources& resources, const std::string& path, std::string* error);
     bool ready() const { return !m_parts.empty(); }
-    void spawn(Scene& scene, CharacterInstance& instance, bool defender) const;
+    void spawn(Scene& scene, CharacterInstance& instance, bool defender, uint32_t weaponMesh,
+               uint32_t weaponMaterial) const;
     void hide(Scene& scene, CharacterInstance& instance) const;
     bool pose(Scene& scene, CharacterInstance& instance, const glm::vec3& feet, float yaw,
               CharacterMotion motion, float seconds) const;

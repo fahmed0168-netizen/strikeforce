@@ -68,7 +68,7 @@ glm::mat4 fitTransform(const glm::vec3& minimum, const glm::vec3& maximum, float
 
 bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string& path,
                         float targetLength, bool useAnisotropy, ImportedWeapon* out,
-                        std::string* error) {
+                        std::string* error, const glm::vec3* authoredMuzzle) {
     if (!out) return false;
     *out = ImportedWeapon{};
     std::string message;
@@ -114,7 +114,13 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
 
     std::string axis;
     const glm::vec3 size = maximum - minimum;
-    const glm::mat4 fit = fitTransform(minimum, maximum, targetLength, &axis);
+    const glm::mat4 fit = authoredMuzzle ? glm::mat4(1.0f) : fitTransform(minimum, maximum, targetLength, &axis);
+    if (authoredMuzzle && (minimum.z > 0.01f || maximum.z < -0.01f || longest > 1.6f ||
+                           !std::isfinite(authoredMuzzle->z) || std::abs(minimum.z - authoredMuzzle->z) > 0.045f)) {
+        if (error) *error = "the authored grip or muzzle does not fit the mesh";
+        return false;
+    }
+    if (authoredMuzzle) axis = "authored -z";
     const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(fit)));
 
     MeshData mesh;
@@ -142,6 +148,11 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
     out->muzzlePoint = glm::vec3(fit * glm::vec4(minimum + glm::vec3(0.0f, 0.0f, size.z), 1.0f));
     out->stockPoint = glm::vec3(fit * glm::vec4(minimum, 1.0f));
     out->boreDirection = glm::normalize(out->muzzlePoint - out->stockPoint);
+    if (authoredMuzzle) {
+        out->muzzlePoint = *authoredMuzzle;
+        out->stockPoint = {0.0f, authoredMuzzle->y, maximum.z};
+        out->boreDirection = {0.0f, 0.0f, -1.0f};
+    }
     out->mesh = resources.addMesh(mesh);
     if (!resources.mesh(out->mesh).valid()) {
         if (error) *error = "the model could not be uploaded";
@@ -170,6 +181,27 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
                 material.albedoTexture = resources.addTexture(texture, useAnisotropy);
             }
         }
+    }
+    if (authoredMuzzle && !material.albedoTexture) {
+        if (error) *error = "authored material is missing a valid color image";
+        return false;
+    }
+    if (authoredMuzzle && !gltf.materials().empty()) {
+        const auto texture = [&](int index, bool packedRoughness) {
+            std::vector<unsigned char> bytes;
+            if (index < 0 || !gltf.imageBytes(static_cast<std::size_t>(index), &bytes)) return 0u;
+            auto data = loadTextureFromMemory(bytes.data(), static_cast<int>(bytes.size()));
+            if (!data.valid()) return 0u;
+            if (packedRoughness) {
+                for (std::size_t i = 0; i + 3 < data.pixels.size(); i += 4)
+                    data.pixels[i] = data.pixels[i + 1]; // glTF stores roughness in green.
+            }
+            return resources.addTexture(data, useAnisotropy);
+        };
+        const auto& info = gltf.materials()[0];
+        material.normalTexture = texture(info.normalImage, false);
+        material.roughnessTexture = texture(info.packedRoughnessImage, true);
+        material.normalStrength = 0.8f;
     }
     if (!gltf.materials().empty()) {
         material.roughness = std::clamp(gltf.materials()[0].roughness, 0.15f, 1.0f);

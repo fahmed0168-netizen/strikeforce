@@ -31,6 +31,6 @@ struct ImportedWeapon {
 /// triangles, so a bad asset never takes the game down.
 bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string& path,
                         float targetLength, bool useAnisotropy, ImportedWeapon* out,
-                        std::string* error);
+                        std::string* error, const glm::vec3* authoredMuzzle = nullptr);
 
 } // namespace sf

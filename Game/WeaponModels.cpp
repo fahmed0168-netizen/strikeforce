@@ -347,25 +347,46 @@ MeshData buildWeaponHandsMesh(const std::string& weaponId) {
     return builder.build();
 }
 
+namespace {
+void addGlovedSleeve(MeshBuilder& builder, glm::vec3 hand, glm::vec3 elbow, bool rightHand) {
+    const glm::vec3 length = hand - elbow;
+    const glm::vec3 z = -glm::normalize(length);
+    const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0,1,0), z));
+    const glm::vec3 y = glm::cross(z, x);
+    const auto basis = [&](glm::vec3 origin) {
+        return glm::mat4(glm::vec4(x,0),glm::vec4(y,0),glm::vec4(z,0),glm::vec4(origin,1));
+    };
+    const glm::vec3 cuff = hand + z * .044f;
+    builder.addCylinder(basis(elbow), .044f, .027f, glm::length(cuff - elbow), 12);
+    builder.addCylinder(basis(cuff + z * .011f), .0295f, .028f, .018f, 12);
+    builder.addCylinder(basis(cuff), .024f, .021f, .028f, 10);
+    const auto palm = glm::scale(basis(hand + z * .025f), glm::vec3(1.04f, .62f, 1.0f));
+    builder.addCylinder(palm, .024f, .025f, .043f, 10);
+    // Small overlapping rounded pads suggest a gloved closed grip without thin
+    // floating digits. One hand/sleeve mesh remains a single draw.
+    const float side = rightHand ? -1.0f : 1.0f;
+    for (int i = 0; i < 4; ++i) {
+        const auto knuckle = hand + x * ((i - 1.5f)*.010f) + y*.010f - z*.012f;
+        auto digit = glm::rotate(basis(knuckle), glm::radians(-22.0f - i*4.0f), glm::vec3(1,0,0));
+        builder.addCylinder(digit,.0063f,.0048f,.021f - .002f*std::abs(i-1),8);
+    }
+    auto thumb = glm::rotate(basis(hand + side*x*.020f - y*.005f + z*.009f),
+                             glm::radians(-side*28.0f),glm::vec3(0,1,0));
+    builder.addCylinder(thumb,.009f,.0065f,.028f,8);
+}
+}
+
 MeshData buildImportedRifleHands() {
     MeshBuilder builder;
-    // Right hand round the wrist of the stock behind the trigger, left hand under
-    // the fore-end, forearms running back and down out of frame. The imported
-    // mesh has its stock at z = 0, its muzzle at z = -0.85, bore along y = 0.
-    const auto sleeve = [&](const glm::vec3& wrist, const glm::vec3& elbow, float wristRadius, float elbowRadius) {
-        const glm::vec3 toward = wrist - elbow;
-        const glm::vec3 z = -glm::normalize(toward);
-        const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), z));
-        const glm::vec3 y = glm::cross(z, x);
-        const glm::mat4 basis(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(elbow, 1));
-        builder.addCylinder(basis, elbowRadius, wristRadius, glm::length(toward), 8);
-    };
-    const glm::vec3 rightHand(0.012f, -0.028f, -0.115f);
-    const glm::vec3 leftHand(-0.005f, 0.004f, -0.430f);
-    sleeve(rightHand, {0.15f, -0.225f, 0.17f}, 0.025f, 0.045f);
-    sleeve(leftHand, {-0.19f, -0.25f, 0.04f}, 0.023f, 0.047f);
-    builder.addCylinder(at(rightHand + glm::vec3(0, 0.012f, 0.032f), 20), 0.026f, 0.022f, 0.061f, 8);
-    builder.addCylinder(at(leftHand + glm::vec3(0, 0.016f, 0.037f), -13), 0.025f, 0.021f, 0.070f, 8);
+    addGlovedSleeve(builder,{.012f,-.028f,-.115f},{.15f,-.225f,.17f},true);
+    addGlovedSleeve(builder,{-.005f,.004f,-.430f},{-.19f,-.25f,.04f},false);
+    return builder.build();
+}
+
+MeshData buildGripHands(const glm::vec3& support, bool hasSupport) {
+    MeshBuilder builder;
+    addGlovedSleeve(builder,{.008f,-.016f,.014f},{.13f,-.22f,.40f},true);
+    if (hasSupport) addGlovedSleeve(builder,support,{-.14f,-.26f,.36f},false);
     return builder.build();
 }
 

@@ -57,6 +57,7 @@ struct AppOptions {
     /// character screenshots show one state per figure.
     bool characterLineup = false;
     bool benchmarkFiveVsFive = false;
+    bool captureWeapons = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -204,6 +205,10 @@ private:
         /// Material for an imported body mesh; zero uses the procedural one.
         uint32_t material = 0;
         WeaponGeometry geometry;
+        bool gripOrigin = false;
+        glm::vec3 muzzle{0.0f};
+        glm::vec3 heldBase{0.0f};
+        glm::vec2 heldAngles{0.0f};
     };
     std::vector<HeldWeapon> m_heldWeapons;
 

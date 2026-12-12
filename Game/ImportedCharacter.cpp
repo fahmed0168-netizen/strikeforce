@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <glm/gtc/matrix_transform.hpp>
+#include "Core/Math.h"
 #include "Core/Log.h"
 
 namespace sf {
@@ -84,6 +85,8 @@ bool ImportedCharacter::load(Scene& scene, GpuResources& resources, const std::s
         if (n == nodes.end()) return fail("missing expected humanoid joint");
         m_bones[i] = int(n - nodes.begin());
     }
+    for (const int fore : {m_bones[3], m_bones[5]})
+        if (m_model.nodes()[fore].children.empty()) return fail("forearm is missing a hand joint");
     std::vector<glm::mat4> rest, world, palette;
     if (!m_model.restPose(&rest) || !m_model.nodeTransforms(rest, &world) ||
         !m_model.skinMatrices(0, world, &palette)) return fail("invalid skeleton hierarchy");
@@ -188,7 +191,13 @@ bool ImportedCharacter::load(Scene& scene, GpuResources& resources, const std::s
     return true;
 }
 
-void ImportedCharacter::spawn(Scene& scene, CharacterInstance& instance, bool defender) const {
+void ImportedCharacter::spawn(Scene& scene, CharacterInstance& instance, bool defender,
+                              uint32_t weaponMesh, uint32_t weaponMaterial) const {
+    if (weaponMesh != 0) {
+        instance.weapon = scene.createEntity("bot held rifle");
+        scene.setMesh(instance.weapon, weaponMesh, weaponMaterial, false);
+        scene.entity(instance.weapon).renderer.visible = false;
+    }
     for (const auto& p : m_parts) {
         auto id = scene.createEntity("imported-soldier");
         scene.setMesh(id, defender && p.defenderMesh ? p.defenderMesh : p.mesh, defender ? p.defender : p.ally, true);
@@ -205,6 +214,7 @@ void ImportedCharacter::spawn(Scene& scene, CharacterInstance& instance, bool de
 }
 
 void ImportedCharacter::hide(Scene& scene, CharacterInstance& instance) const {
+    if (instance.weapon != kInvalidEntity) scene.entity(instance.weapon).renderer.visible = false;
     for (const auto id : instance.parts) {
         auto& e = scene.entity(id);
         e.renderer.visible = false;
@@ -240,13 +250,70 @@ bool ImportedCharacter::pose(Scene& scene, CharacterInstance& instance, const gl
     } else if (motion == CharacterMotion::Death) {
         swing(1, -14.0f); swing(6, -8.0f);
     }
-    if (!m_model.nodeTransforms(local, &world) || !m_model.skinMatrices(0, world, &instance.palette)) return false;
+    if (!m_model.nodeTransforms(local, &world)) return false;
+    const bool holding = instance.weapon != kInvalidEntity && motion != CharacterMotion::Death &&
+                         motion != CharacterMotion::Crouch;
+    const float recoil = motion == CharacterMotion::Shoot ? .032f * std::exp(-21.0f * seconds) : 0.0f;
+    const float dip = motion == CharacterMotion::Reload ? std::sin(std::min(seconds / 2.2f, 1.0f) * 3.14159f) : 0;
+    const float carry = (motion == CharacterMotion::Run || motion == CharacterMotion::Walk) ? 1.0f : 0.0f;
+    const glm::vec3 rifleBase{-.098f, 1.34f - .19f * dip - .08f * carry, .08f - recoil};
+    const auto aim = glm::rotate(glm::rotate(glm::mat4(1), glm::radians(180.0f), glm::vec3(0,1,0)),
+                                 glm::radians(-4.0f + 35.0f * dip + 12.0f * carry), glm::vec3(1,0,0));
+    if (holding) {
+        const auto setArm = [&](int boneIndex, glm::vec3 target, glm::vec3 elbowHint) {
+            const int upper = m_bones[boneIndex], fore = m_bones[boneIndex + 1];
+            const int hand = m_model.nodes()[fore].children.front();
+            const int parent = m_model.nodes()[upper].parent;
+            const glm::vec3 origin(world[upper][3]);
+            glm::vec3 line = target-origin;
+            const float upperLen = glm::length(glm::vec3(local[fore][3]));
+            const float foreLen = glm::length(glm::vec3(local[hand][3]));
+            if (glm::length(line)<.01f || upperLen<.01f || foreLen<.01f) return;
+            const float length = std::clamp(glm::length(line), std::abs(upperLen-foreLen)+.002f, upperLen+foreLen-.002f);
+            line = glm::normalize(line);
+            const float axial = (upperLen*upperLen-foreLen*foreLen+length*length)/(2*length);
+            glm::vec3 plane = elbowHint - line*glm::dot(elbowHint,line);
+            if (glm::length(plane) < .001f) plane = glm::cross(line, glm::vec3(0, 0, 1));
+            if (glm::length(plane) < .001f) return;
+            plane = glm::normalize(plane);
+            const glm::vec3 elbow = origin+line*axial+plane*std::sqrt(std::max(0.0f,upperLen*upperLen-axial*axial));
+            const auto rotateToward = [&](int joint, int p, int child, glm::vec3 end) {
+                const glm::vec3 start(world[joint][3]);
+                const glm::vec3 from = glm::normalize(glm::vec3(world[child][3])-start);
+                const glm::vec3 to = glm::normalize(end-start);
+                auto moved = glm::mat4_cast(glm::quat(from,to))*world[joint];
+                moved[3] = glm::vec4(start,1);
+                local[joint] = p < 0 ? moved : glm::inverse(world[p])*moved;
+                m_model.nodeTransforms(local,&world);
+            };
+            rotateToward(upper,parent,fore,elbow);
+            rotateToward(fore,upper,hand,origin+line*length);
+        };
+        const glm::vec3 gripRight = rifleBase + glm::vec3(aim * glm::vec4(.012f,-.028f,-.115f,0)) * .75f;
+        glm::vec3 gripLeft = rifleBase + glm::vec3(aim * glm::vec4(-.005f,.004f,-.430f,0)) * .75f;
+        gripLeft += glm::vec3(.035f, -.16f, -.12f) * dip;
+        setArm(4,gripRight,{-.7f,-.8f,-.1f});
+        setArm(2,gripLeft,{.6f,-.9f,.1f});
+    }
+    if (!m_model.skinMatrices(0, world, &instance.palette)) return false;
+    if (instance.weapon != kInvalidEntity) {
+        auto& prop = scene.entity(instance.weapon);
+        prop.renderer.visible = holding;
+        if (holding) {
+            const auto body = composeTransform(feet,{0,90-yaw,0},glm::vec3(1));
+            prop.transform.position = glm::vec3(body*glm::vec4(rifleBase,1));
+            prop.transform.rotationDegrees = {-4.0f + 35.0f*dip + 12.0f*carry,270.0f-yaw,0};
+            prop.transform.scale = glm::vec3(.75f);
+            prop.worldBoundsCenter = prop.transform.position;
+            prop.worldBoundsRadius = 1.0f;
+        }
+    }
     for (const auto id : instance.parts) {
         auto& e = scene.entity(id);
         // Re-bound every frame: the instance can move when its vector grows.
         e.jointPalette = &instance.palette;
         e.transform.position = feet;
-        e.transform.rotationDegrees = {motion == CharacterMotion::Death ? 88 * std::min(1.0f, seconds * 1.6f) : 0, -yaw, 0};
+        e.transform.rotationDegrees = {motion == CharacterMotion::Death ? 88 * std::min(1.0f, seconds * 1.6f) : 0, 90-yaw, 0};
         e.worldBoundsCenter = feet + glm::vec3(0,0.75f,0);
         e.worldBoundsRadius = 2.1f;
         e.renderer.visible = true;

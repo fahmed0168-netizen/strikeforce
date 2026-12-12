@@ -1,7 +1,7 @@
 # STRIKEFORCE
 
 An original tactical first-person shooter with a custom OpenGL 3.3 engine.
-Yard is built for 3v3 play. No Counter-Strike assets, maps, sounds, models or
+Yard defaults to 5v5: you and four allies against five defenders. No Counter-Strike assets, maps, sounds, models or
 code are used. See [asset credits](CREDITS.md) for the CC0 textures, recorded
 sounds and imported rifle model.
 

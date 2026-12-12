@@ -1,6 +1,6 @@
 # Yard
 
-An original compact 3v3 map. North is negative Z. The attackers start in the south and can split between A Short, B Long, and the Mid Doors. The defenders start in the north. Their east exit splits toward Site A or back west through Returns to Site B.
+An original compact map, first tested at 3v3 and now playable at 5v5. North is negative Z. The attackers start in the south and can split between A Short, B Long, and the Mid Doors. The defenders start in the north. Their east exit splits toward Site A or back west through Returns to Site B.
 
 ![Yard layout with routes](map-yard.png)
 

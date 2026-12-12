@@ -96,13 +96,13 @@ constexpr float kMaxFieldOfView = 110.0f;
 // milestone's behaviour unchanged.
 #if defined(SF_ENABLE_COMBAT)
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
-constexpr int kBotCount = 5;
+constexpr int kBotCount = 9;
 constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 constexpr int kEnemyTeam = 1;
 #else
 constexpr bool kCombatEnabled = true;
-constexpr int kBotCount = 5;
+constexpr int kBotCount = 9;
 constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 constexpr int kEnemyTeam = 1;
@@ -123,7 +123,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE v1.2.0" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? "STRIKEFORCE v1.3.0" : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync && !options.benchmarkFiveVsFive;
     config.msaaSamples = options.benchmarkFiveVsFive ? 0 : options.msaa;
     config.fullscreen = options.fullscreen;
@@ -305,7 +305,7 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE v1.2.0 ready. Controls: WASD move, mouse look, Shift sprint, "
+    SF_INFO("STRIKEFORCE v1.3.0 ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
@@ -796,7 +796,7 @@ void GameApp::simulate(double stepSeconds) {
             }
         }
 
-        m_muzzleFlash = 0.055f;
+        m_muzzleFlash = m_arsenal.current().id == "knife" ? 0.0f : 0.055f;
         const float shotVolume = 0.80f + 0.11f * Arsenal::nextRandom(&m_randomState);
         const float shotPitch = 0.94f + 0.12f * Arsenal::nextRandom(&m_randomState);
         m_audio.play(m_lastWeaponSound, shotVolume, shotPitch);
@@ -1096,7 +1096,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  v1.2.0"
+                               kCombatEnabled ? "STRIKEFORCE  v1.3.0"
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
@@ -1258,17 +1258,21 @@ void GameApp::drawFrame() {
         const glm::vec3 importedBase(0.240f + bob,
                                      -0.200f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
                                      -0.26f + kick + reload * 0.06f);
-        const glm::vec3 base = glm::mix(proceduralBase, importedBase, importedWeapon);
+        const bool gripOrigin = held && held->gripOrigin;
+        glm::vec3 base = glm::mix(proceduralBase, importedBase, importedWeapon);
+        if (gripOrigin) base += held->heldBase - glm::vec3(.240f, -.200f, -.26f);
         const float tilt = reload * 28.0f;
 
+        glm::mat4 model(1.0f);
         if (held != nullptr && held->bodyMesh != 0) {
-            glm::mat4 model(1.0f);
             model = glm::translate(model, base);
             model = glm::rotate(model, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
-            model = glm::rotate(model, glm::radians(-5.0f + importedWeapon * 3.0f),
+            model = glm::rotate(model, glm::radians(gripOrigin ? held->heldAngles.x : -5.0f + importedWeapon * 3.0f),
                                 glm::vec3(1.0f, 0.0f, 0.0f));
-            model = glm::rotate(model, glm::radians(11.0f - importedWeapon * 9.0f),
+            model = glm::rotate(model, glm::radians(gripOrigin ? held->heldAngles.y : 11.0f - importedWeapon * 9.0f),
                                 glm::vec3(0.0f, 1.0f, 0.0f));
+            if (gripOrigin && weaponId == "knife")
+                model = glm::rotate(model, glm::radians(27.0f), glm::vec3(0.0f, 0.0f, 1.0f));
             model = glm::scale(model, glm::vec3(0.82f));
             const uint32_t bodyMaterial =
                 held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
@@ -1280,10 +1284,12 @@ void GameApp::drawFrame() {
             }
         }
 
-        if (m_muzzleFlash > 0.0f) {
+        if (m_muzzleFlash > 0.0f && weaponId != "knife") {
             const float muzzleZ = held != nullptr ? held->geometry.muzzleZ * 0.82f : -0.55f;
             glm::mat4 flash(1.0f);
-            flash = glm::translate(flash, base + glm::vec3(0.0f, 0.0f, muzzleZ - 0.02f));
+            const glm::vec3 muzzle = gripOrigin ? glm::vec3(model * glm::vec4(held->muzzle + glm::vec3(0, 0, -.018f), 1))
+                                                : base + glm::vec3(0.0f, 0.0f, muzzleZ - 0.02f);
+            flash = glm::translate(flash, muzzle);
             flash = glm::rotate(flash, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
             flash = glm::scale(flash, glm::vec3(0.07f, 0.07f, 0.10f));
             m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
@@ -1405,17 +1411,55 @@ void GameApp::buildHeldWeapons() {
         }
     }
 
+    struct GripAsset {
+        const char* id;
+        float length;
+        glm::vec3 muzzle, support, base;
+        glm::vec2 angles;
+        bool useSupport;
+    };
+    const GripAsset staged[] = {
+        {"pistol", 0.23f, {0, .063f, -.192f}, {-.018f, -.040f, -.028f}, {.17f, -.205f, -.49f}, {-4, 9}, true},
+        {"shotgun", .67f, {0, .080f, -.551f}, {-.009f, .028f, -.255f}, {.21f, -.235f, -.42f}, {-3, 4}, true},
+        {"sniper", 1.03f, {-.003f, .245f, -.752f}, {-.005f, .073f, -.34f}, {.25f, -.31f, -.46f}, {-3, 4}, true},
+        {"smg", .69f, {0, .079f, -.459f}, {-.008f, .043f, -.235f}, {.22f, -.232f, -.43f}, {-3, 6}, true},
+        {"machinegun", 1.12f, {0, .070f, -.838f}, {-.020f, .032f, -.305f}, {.25f, -.280f, -.45f}, {-3, 5}, true},
+        {"knife", .40f, {0, 0, -.336f}, {}, {.22f, -.205f, -.47f}, {-12, 19}, false},
+    };
+    for (const auto& asset : staged) {
+        for (auto& held : m_heldWeapons) {
+            if (held.id != asset.id) continue;
+            const auto path = fsutil::assetPath(std::string("Models/") + asset.id + ".glb");
+            ImportedWeapon importedAsset;
+            std::string why;
+            if (!loadImportedWeapon(resources, m_scene, path, asset.length, useAnisotropy,
+                                    &importedAsset, &why, &asset.muzzle)) {
+                SF_WARN("Weapon %s: keeping fallback (%s)", asset.id, why.c_str());
+                break;
+            }
+            held.bodyMesh = importedAsset.mesh;
+            held.material = importedAsset.material;
+            held.handsMesh = resources.addMesh(buildGripHands(asset.support, asset.useSupport));
+            held.gripOrigin = true;
+            held.muzzle = importedAsset.muzzlePoint;
+            held.heldBase = asset.base;
+            held.heldAngles = asset.angles;
+            SF_INFO("Weapon %s: textured mesh, %zu triangles", asset.id, importedAsset.triangles);
+        }
+    }
+
     // Gloves and sleeves: dark fabric, so the hands read as cloth rather than
     // as more gunmetal.
     Material gloves;
     gloves.albedoTexture = resources.addTexture(
-        textures::sandbag(256, 4801u, glm::vec3(0.30f, 0.285f, 0.27f)), useAnisotropy);
+        textures::sandbag(256, 4801u, glm::vec3(0.26f, 0.29f, 0.25f)), useAnisotropy);
     gloves.roughness = 0.95f;
     gloves.specular = 0.04f;
-    gloves.uvScale = 2.0f;
+    gloves.uvScale = 1.4f;
+    gloves.bumpStrength = .38f;
     m_gloveMaterial = m_scene.addMaterial(gloves);
 
-    SF_INFO("Held weapons built: %zu weapons, %zu triangles total, glove material %u",
+    SF_INFO("Held weapons built: %zu weapons, %zu fallback triangles total, glove material %u",
             m_heldWeapons.size(), totalTriangles, m_gloveMaterial);
 }
 
@@ -1544,7 +1588,10 @@ void GameApp::spawnBots(int count) {
                 if (id != kInvalidEntity) m_scene.entity(id).renderer.visible = false;
             }
             m_botCharacters.emplace_back();
-            m_importedCharacter.spawn(m_scene, m_botCharacters.back(), i >= allies);
+            const auto* rifle = heldWeaponFor("rifle");
+            m_importedCharacter.spawn(m_scene, m_botCharacters.back(), i >= allies,
+                                      rifle && rifle->material ? rifle->bodyMesh : 0,
+                                      rifle && rifle->material ? rifle->material : m_arenaHandles.weaponMaterial);
         }
         m_botRigs.push_back(rig);
         m_botWalkPhase.push_back(0.0f);
@@ -2100,6 +2147,11 @@ int GameApp::runKeyChecks() {
         const float footstepPeak = m_audio.peakLevel(SoundId::Footstep);
         report("the rifle shot carries real audio, not silence", riflePeak > 0.5f);
         report("the footstep carries real audio, not silence", footstepPeak > 0.5f);
+        for (const SoundId sound : {SoundId::PistolShot, SoundId::SmgShot, SoundId::ShotgunShot,
+                                    SoundId::SniperShot, SoundId::MachineGunShot,
+                                    SoundId::KnifeSwing, SoundId::Jump}) {
+            report("recorded effect decodes above the silence floor", m_audio.peakLevel(sound) > 0.30f);
+        }
         SF_INFO("Audio levels: rifle peak %.2f, footstep peak %.2f, master volume %.2f", riflePeak,
                 footstepPeak, m_volume);
     }
@@ -2371,6 +2423,18 @@ int GameApp::run(const AppOptions& options) {
         return 1;
     }
 
+    if (options.captureWeapons) {
+        setScreen(Screen::Playing);
+        bool okay = true;
+        for (const char* id : {"rifle", "pistol", "shotgun", "sniper", "knife", "smg", "machinegun"}) {
+            m_arsenal.equipById(id);
+            drawFrame();
+            okay = captureScreenshot(id) && okay;
+        }
+        shutdown();
+        return okay ? 0 : 1;
+    }
+
     if (options.benchmarkFiveVsFive) {
         if (m_bots.size() != kMaxMatchBots || m_allyCount != 4 || !m_useImportedCharacter) {
             SF_ERROR("5v5 benchmark requires four allies, five defenders and the imported soldier");
@@ -2401,7 +2465,8 @@ int GameApp::run(const AppOptions& options) {
         m_previousEyePosition = m_player.eyePosition();
         m_previousYawDegrees = -68.0f;
         m_previousPitchDegrees = -3.0f;
-        std::vector<double> fullTimes;
+        std::vector<double> fullTimes, cpuTimes;
+        std::size_t armedSamples = 0;
         std::vector<int> triangleCounts;
         std::size_t liveSamples = 0;
         int peakDraws = 0, peakShadows = 0;
@@ -2414,26 +2479,33 @@ int GameApp::run(const AppOptions& options) {
             }
             applyCameraInterpolation(1.0);
             drawFrame();
+            const auto submitted = std::chrono::steady_clock::now();
             glFinish(); // Includes the completed render, not just command submission.
             m_window.swapBuffers();
             const auto end = std::chrono::steady_clock::now();
             if (frame < warmup) continue;
             fullTimes.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
+            cpuTimes.push_back(std::chrono::duration<double, std::milli>(submitted - begin).count());
             triangleCounts.push_back(m_stats.triangles());
+            bool armed = m_playerAlive;
+            for (const auto& instance : m_botCharacters)
+                armed = armed && instance.weapon != kInvalidEntity && m_scene.entity(instance.weapon).renderer.visible;
+            armedSamples += armed;
             if (frame == frames + warmup - 1 && !m_options.screenshotDirectory.empty()) captureScreenshot("benchmark-5v5-low");
             peakDraws = std::max(peakDraws, m_stats.drawCalls());
             peakShadows = std::max(peakShadows, m_stats.shadowDrawCalls());
             liveSamples += (m_round.phase() == RoundPhase::Live);
         }
         std::sort(fullTimes.begin(), fullTimes.end());
+        std::sort(cpuTimes.begin(), cpuTimes.end());
         std::sort(triangleCounts.begin(), triangleCounts.end());
         const double median = fullTimes[frames / 2];
         const double p95 = fullTimes[(frames * 95 + 99) / 100 - 1];
-        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu attackers=5 defenders=5 ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d",
-                m_renderer.preset().name.c_str(), m_window.width(), m_window.height(), frames, liveSamples,
-                median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows);
+        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d",
+                m_renderer.preset().name.c_str(), m_window.width(), m_window.height(), frames, liveSamples, armedSamples,
+                cpuTimes[frames / 2], cpuTimes[(frames * 95 + 99) / 100 - 1], median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows);
         shutdown();
-        return liveSamples > 0 ? 0 : 1;
+        return liveSamples == frames && armedSamples == frames ? 0 : 1;
     }
 
     if (options.walkRoute == "bot-check") {

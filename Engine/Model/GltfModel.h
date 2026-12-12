@@ -82,6 +82,8 @@ struct GltfMaterialInfo {
     int baseColorTexture = -1;
     /// Image index of the base colour texture, or -1 when the material has none.
     int baseColorImage = -1;
+    int normalImage = -1;
+    int packedRoughnessImage = -1;
     float roughness = 0.7f;
     float metallic = 0.0f;
 };

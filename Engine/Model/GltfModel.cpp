@@ -342,12 +342,20 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
         }
     }
 
+    const auto textureImage = [&](const JsonValue* texture) {
+        const int index = integerOr(texture, "index", -1);
+        return index >= 0 && static_cast<std::size_t>(index) < textureSources.size()
+            ? textureSources[static_cast<std::size_t>(index)] : -1;
+    };
+
     // --- materials ---------------------------------------------------------
     if (const JsonValue* materials = document.find("materials")) {
         for (std::size_t i = 0; i < materials->size(); ++i) {
             const JsonValue* material = materials->at(i);
             GltfMaterialInfo info;
+            if (!material || !material->isObject()) return fail("invalid material");
             info.name = stringOr(material, "name", "material");
+            info.normalImage = textureImage(material->find("normalTexture"));
             if (const JsonValue* pbr = material->find("pbrMetallicRoughness")) {
                 if (const JsonValue* colour = pbr->find("baseColorFactor")) {
                     if (colour->isArray() && colour->size() >= 4) {
@@ -361,6 +369,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                     pbr->find("roughnessFactor") ? pbr->find("roughnessFactor")->numOr(0.7) : 0.7);
                 info.metallic = static_cast<float>(
                     pbr->find("metallicFactor") ? pbr->find("metallicFactor")->numOr(0.0) : 0.0);
+                info.packedRoughnessImage = textureImage(pbr->find("metallicRoughnessTexture"));
                 if (const JsonValue* texture = pbr->find("baseColorTexture")) {
                     info.baseColorTexture = integerOr(texture, "index", -1);
                 }
