@@ -55,6 +55,19 @@ Aabb TestTarget::headBox() const {
 
 glm::vec3 CombatSystem::muzzleOffsetFromEye() { return glm::vec3(0.18f, -0.12f, 0.0f); }
 
+void CombatSystem::registerExternalHit(float damage, bool killed, const std::string& label) {
+    ++m_hits;
+    m_totalDamage += damage;
+    m_hitMarker = 0.16f;
+    m_lastHitHeadshot = false;
+    if (!killed) return;
+    ++m_kills;
+    char entry[96];
+    std::snprintf(entry, sizeof(entry), "YOU  >  %s", label.c_str());
+    m_killFeed.push_back(entry);
+    if (m_killFeed.size() > 6) m_killFeed.erase(m_killFeed.begin());
+}
+
 void CombatSystem::buildTargets(Scene& scene, uint32_t boxMesh, uint32_t targetMaterial,
                                const std::vector<glm::vec3>& positions) {
     m_targets.clear();

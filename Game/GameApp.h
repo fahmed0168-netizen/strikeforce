@@ -5,6 +5,8 @@
 #include "Core/Time.h"
 #include "Debug/Console.h"
 #include "Debug/FrameStats.h"
+#include "AI/NavMesh.h"
+#include "Game/Bot.h"
 #include "Game/CombatSystem.h"
 #include "Game/MapBuilder.h"
 #include "Game/PlayerController.h"
@@ -26,6 +28,8 @@ struct AppOptions {
     bool vsync = true;
     bool fullscreen = false;
     std::string qualityPreset = "MEDIUM";
+    /// Number of enemy bots to spawn (Milestone 4).
+    int botCount = 3;
     std::string screenshotDirectory;
     /// Greater than zero runs the scripted verification pass and exits.
     int captureFrames = 0;
@@ -52,6 +56,8 @@ private:
         // so a close-up always frames the same geometry.
         bool hasPosition = false;
         glm::vec3 position{0.0f};
+        /// Points the camera at the nearest living bot, for the verification shot.
+        bool aimAtNearestBot = false;
     };
 
     bool initialize(const AppOptions& options);
@@ -66,6 +72,11 @@ private:
     void applyScriptedInput(double simulatedTime);
     void loadSettings();
     void saveSettings() const;
+    void spawnBots(int count);
+    void updateBots(float stepSeconds);
+    void syncBotEntities();
+    void damagePlayer(float amount, const glm::vec3& fromPosition);
+    void resolveBotShots(float stepSeconds);
     bool captureScreenshot(const std::string& name);
 
     Window m_window;
@@ -79,8 +90,22 @@ private:
     WeaponDatabase m_weaponDatabase;
     Arsenal m_arsenal;
     CombatSystem m_combat;
+    NavMesh m_nav;
+    std::vector<Bot> m_bots;
+    std::vector<EntityId> m_botBodies;
+    std::vector<EntityId> m_botHeads;
+    float m_playerHealth = 100.0f;
+    bool m_playerAlive = true;
+    float m_playerRespawnTimer = 0.0f;
+    float m_botHitTimer = 0.0f;
+    int m_botKills = 0;
+    double m_botUpdateMs = 0.0;
+    double m_botUpdateMsPerBot = 0.0;
+    double m_botUpdateMsMax = 0.0;
+    std::vector<BotShot> m_botShots;
     LineRenderer m_lines;
     ArenaHandles m_arenaHandles;
+    SpawnPoint m_spawnPoint;
     unsigned int m_randomState = 0x51ED2701u;
     float m_muzzleFlash = 0.0f;
     float m_weaponKick = 0.0f;

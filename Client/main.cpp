@@ -46,6 +46,10 @@ int main(int argc, char** argv) {
             const char* value = nextValue("--height");
             if (!value) return 2;
             options.height = std::atoi(value);
+        } else if (argument == "--bots") {
+            const char* value = nextValue("--bots");
+            if (!value) return 1;
+            options.botCount = std::atoi(value);
         } else if (argument == "--msaa") {
             const char* value = nextValue("--msaa");
             if (!value) return 2;

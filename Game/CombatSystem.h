@@ -61,6 +61,10 @@ public:
     int headshots() const { return m_headshots; }
     float totalDamage() const { return m_totalDamage; }
     const std::vector<std::string>& killFeed() const { return m_killFeed; }
+
+    /// Records a hit that came from outside the practice targets (a bot), so
+    /// the hit marker, the damage total and the kill feed stay in one place.
+    void registerExternalHit(float damage, bool killed, const std::string& label);
     float hitMarkerTimer() const { return m_hitMarker; }
     bool lastHitWasHeadshot() const { return m_lastHitHeadshot; }
     int aliveTargetCount() const;

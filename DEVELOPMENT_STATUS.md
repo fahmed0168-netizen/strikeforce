@@ -1,6 +1,6 @@
 # DEVELOPMENT_STATUS
 
-Milestones 1, 2 and 3 are implemented and passing their acceptance tests: a playable 3D
+Milestones 1, 2, 3 and 4 are implemented and passing their acceptance tests: a playable 3D
 environment with first-person camera control (M1), and a player who moves around a test
 environment without passing through geometry (M2), in a Windows x64 build.
 
@@ -52,8 +52,21 @@ environment without passing through geometry (M2), in a Windows x64 build.
 | Kill feed, hit marker, ammo HUD, spread crosshair | done | on-screen HUD |
 | Held weapon view model | placeholder boxes | body, barrel and magazine boxes; real weapon models and animations belong to Milestone 6 |
 
+## Milestone 4 - bots and navigation
+
+| Area | State | Evidence |
+| --- | --- | --- |
+| Navigation mesh baked from the collision boxes | done | `Engine/AI/NavMesh.cpp`, 90x90 cells at 0.75 m, 7031 walkable (87%) |
+| A* path finding with corner cutting blocked | done | unit tested: path through a doorway, never through the wall |
+| Path smoothing by straight-line walk test | done | `NavMesh::lineOfWalk` |
+| Perception: field of view, line of sight, hearing | done | unit tested: no sight through a wall, engages within 1.5 s of sight |
+| Bot states patrol / engage / search / reload / dead | done | `Game/Bot.cpp`, shown in the debug HUD |
+| Bots fire through the same hitscan rules as the player | done | `rayToCapsuleDistance`, shared capsule test both ways |
+| Bots take damage and respawn | done | unit tested |
+| Player health, death and respawn | done | 100 HP, 2.5 s respawn at the spawn point |
+| AI cost | 0.002 ms per frame for 3 bots, worst step 0.15 ms | measured in the capture run |
+
 ## Not implemented yet (later milestones)
-* Bots and navigation - Milestone 4.
 * Teams, rounds, bomb mode, economy, buy menu - Milestone 5.
 * Final maps, audio, animation - Milestone 6.
 * Networking - Milestone 7.
@@ -73,5 +86,5 @@ environment without passing through geometry (M2), in a Windows x64 build.
   connect to.
 * The held weapon is three boxes, not a modelled weapon. Shooting animation, weapon
   models and third person animation are Milestone 6.
-* Practice targets do not shoot back; enemy bots are Milestone 4.
+* Practice targets do not shoot back; the enemy bots are a separate enemy type.
 * Grenades, economy and the buy menu are Milestones 5 and 6.

@@ -11,6 +11,8 @@
 #include "Platform/Input.h"
 #include "Core/Math.h"
 #include "Core/Time.h"
+#include "AI/NavMesh.h"
+#include "Game/Bot.h"
 #include "Game/CombatSystem.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
@@ -454,6 +456,149 @@ void testSpawnedInsideWallIsResolved() {
     CHECK(player.feetPosition().y >= -0.01f);
 }
 
+sf::CollisionWorld makeDividedRoom() {
+    sf::CollisionWorld world = makeTestRoom();
+    // A wall across the middle with a doorway on the +Z side: getting from one
+    // half to the other means walking through the gap, not through the wall.
+    world.addBox(makeBox(-0.3f, 0.0f, -9.6f, 0.3f, 4.0f, 4.0f));
+    return world;
+}
+
+void testNavMeshBakesWalkableGrid() {
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.5f, shape));
+    CHECK(nav.valid());
+    CHECK(nav.walkableCellCount() > 500);
+
+    // Open floor in each half is walkable, the wall itself is not.
+    int x = 0;
+    int z = 0;
+    CHECK(nav.worldToCell(glm::vec3(-6.0f, 0.0f, -6.0f), &x, &z));
+    CHECK(nav.walkable(x, z));
+    CHECK(nav.worldToCell(glm::vec3(6.0f, 0.0f, 6.0f), &x, &z));
+    CHECK(nav.walkable(x, z));
+    // The cell over the wall is either solid, or walkable only on top of it:
+    // the mesh happily lets a bot stand on a crate, it just must not walk
+    // through one.
+    if (nav.worldToCell(glm::vec3(0.0f, 0.0f, -6.0f), &x, &z) && nav.walkable(x, z)) {
+        CHECK(nav.groundAt(x, z) > 1.0f);
+    }
+}
+
+void testNavMeshPathGoesThroughTheDoorway() {
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+
+    std::vector<glm::vec3> path;
+    const glm::vec3 from(-6.0f, 0.0f, -6.0f);
+    const glm::vec3 to(6.0f, 0.0f, -6.0f);
+    CHECK(nav.findPath(from, to, &path));
+    CHECK(!path.empty());
+
+    // The straight line crosses the wall, so a real path must be longer.
+    const float straight = glm::length(to - from);
+    float length = 0.0f;
+    glm::vec3 previous = from;
+    for (const glm::vec3& point : path) {
+        length += glm::length(point - previous);
+        previous = point;
+        // No waypoint inside the wall.
+        CHECK(point.x < -0.3f || point.x > 0.3f || point.z > 4.0f);
+    }
+    CHECK(length > straight + 2.0f);
+    CHECK(nav.lineOfWalk(from, to) == false);
+}
+
+void testBotWalksToThePlayerAndEngages() {
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+
+    sf::Bot bot;
+    bot.spawn(glm::vec3(-7.0f, 0.0f, -7.0f), 0.0f);
+
+    sf::BotWorldView view;
+    view.playerFeet = glm::vec3(7.0f, 0.0f, 7.0f);
+    view.playerEye = view.playerFeet + glm::vec3(0.0f, 1.62f, 0.0f);
+    view.playerAlive = true;
+
+    const float step = 1.0f / 120.0f;
+    const float startDistance = glm::length(view.playerFeet - bot.feetPosition());
+    std::vector<sf::BotShot> shots;
+    bool sawPlayer = false;
+    float sawTime = -1.0f;
+    float elapsed = 0.0f;
+    for (int i = 0; i < 120 * 20; ++i) {
+        shots.clear();
+        bot.update(step, nav, world, view, &shots);
+        elapsed += step;
+        CHECK(world.deepestPenetration(bot.feetPosition(), bot.capsule()) < 0.01f);
+        if (bot.canSeePlayer() && !sawPlayer) {
+            sawPlayer = true;
+            sawTime = elapsed;
+        }
+        if (sawPlayer && !shots.empty()) break;
+    }
+    CHECK(sawPlayer);
+    // It closed most of the gap rather than standing still.
+    CHECK(glm::length(view.playerFeet - bot.feetPosition()) < startDistance - 4.0f);
+    // And it shot at the player within a second of seeing them.
+    CHECK(bot.shotsFired() > 0);
+    CHECK(sawTime < elapsed);
+    CHECK(elapsed - sawTime < 1.5f);
+}
+
+void testBotCannotSeeThroughAWall() {
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+
+    sf::Bot bot;
+    bot.spawn(glm::vec3(-3.0f, 0.0f, -6.0f), 0.0f);
+
+    sf::BotWorldView view;
+    view.playerFeet = glm::vec3(3.0f, 0.0f, -6.0f);
+    view.playerEye = view.playerFeet + glm::vec3(0.0f, 1.62f, 0.0f);
+    view.playerAlive = true;
+
+    const float step = 1.0f / 120.0f;
+    std::vector<sf::BotShot> shots;
+    for (int i = 0; i < 120 * 3; ++i) {
+        shots.clear();
+        bot.update(step, nav, world, view, &shots);
+        CHECK(!bot.canSeePlayer());
+        CHECK(shots.empty());
+    }
+}
+
+void testBotTakesDamageAndRespawns() {
+    sf::Bot bot;
+    bot.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f);
+    CHECK(bot.alive());
+    CHECK(!bot.applyDamage(60.0f));
+    CHECK(bot.alive());
+    CHECK(bot.applyDamage(60.0f));
+    CHECK(!bot.alive());
+    CHECK(bot.state() == sf::BotState::Dead);
+
+    sf::CollisionWorld world = makeTestRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.6f, shape));
+    sf::BotWorldView view;
+    view.playerAlive = false;
+    std::vector<sf::BotShot> shots;
+    for (int i = 0; i < 120 * 5; ++i) bot.update(1.0f / 120.0f, nav, world, view, &shots);
+    CHECK(bot.alive());
+    CHECK(bot.health() > 99.0f);
+}
+
 void testWeaponData() {
     sf::WeaponDatabase database;
     std::string error;
@@ -786,6 +931,11 @@ int main() {
     testWeaponData();
     testArsenalFireAndReload();
     testAllSevenWeaponsEquipAndFire();
+    testNavMeshBakesWalkableGrid();
+    testNavMeshPathGoesThroughTheDoorway();
+    testBotWalksToThePlayerAndEngages();
+    testBotCannotSeeThroughAWall();
+    testBotTakesDamageAndRespawns();
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();

@@ -54,6 +54,7 @@ set(SF_ENGINE_SOURCES
     Engine/Core/FileSystem.cpp
     Engine/Platform/Input.cpp
     Engine/Physics/Collision.cpp
+    Engine/AI/NavMesh.cpp
     ${SF_WINDOW_SOURCE}
     Engine/Graphics/Shader.cpp
     Engine/Graphics/Mesh.cpp
@@ -67,6 +68,7 @@ set(SF_ENGINE_SOURCES
     Game/PlayerController.cpp
     Game/Weapons.cpp
     Game/CombatSystem.cpp
+    Game/Bot.cpp
     Engine/Renderer/LineRenderer.cpp
     Engine/Debug/FrameStats.cpp
 )

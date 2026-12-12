@@ -1,6 +1,7 @@
 #include "GameApp.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -17,6 +18,73 @@
 namespace sf {
 namespace {
 
+/// Closest distance between a ray and a vertical capsule, plus where along the
+/// ray that happens. Bots and the player use the same test, so a hit means the
+/// same thing in both directions.
+float rayToCapsuleDistance(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+                           const glm::vec3& feet, const CapsuleShape& shape, float* outRayT) {
+    const glm::vec3 s0(feet.x, shape.segmentMinY(feet.y), feet.z);
+    const glm::vec3 s1(feet.x, shape.segmentMaxY(feet.y), feet.z);
+    const glm::vec3 u = direction * maxDistance;
+    const glm::vec3 v = s1 - s0;
+    const glm::vec3 w = origin - s0;
+    const float a = glm::dot(u, u);
+    const float b = glm::dot(u, v);
+    const float c = glm::dot(v, v);
+    const float d = glm::dot(u, w);
+    const float e = glm::dot(v, w);
+    const float denominator = a * c - b * b;
+    float sNumerator = 0.0f;
+    float sDenominator = denominator;
+    float tNumerator = 0.0f;
+    float tDenominator = denominator;
+    if (denominator < 1e-6f) {
+        sNumerator = 0.0f;
+        sDenominator = 1.0f;
+        tNumerator = e;
+        tDenominator = c;
+    } else {
+        sNumerator = b * e - c * d;
+        tNumerator = a * e - b * d;
+        if (sNumerator < 0.0f) {
+            sNumerator = 0.0f;
+            tNumerator = e;
+            tDenominator = c;
+        } else if (sNumerator > sDenominator) {
+            sNumerator = sDenominator;
+            tNumerator = e + b;
+            tDenominator = c;
+        }
+    }
+    if (tNumerator < 0.0f) {
+        tNumerator = 0.0f;
+        if (-d < 0.0f) {
+            sNumerator = 0.0f;
+        } else if (-d > a) {
+            sNumerator = sDenominator;
+        } else {
+            sNumerator = -d;
+            sDenominator = a;
+        }
+    } else if (tNumerator > tDenominator) {
+        tNumerator = tDenominator;
+        if (-d + b < 0.0f) {
+            sNumerator = 0.0f;
+        } else if (-d + b > a) {
+            sNumerator = sDenominator;
+        } else {
+            sNumerator = -d + b;
+            sDenominator = a;
+        }
+    }
+    const float sClosest = std::fabs(sNumerator) < 1e-6f ? 0.0f : sNumerator / sDenominator;
+    const float tClosest = std::fabs(tNumerator) < 1e-6f ? 0.0f : tNumerator / tDenominator;
+    const glm::vec3 pointOnRay = origin + u * sClosest;
+    const glm::vec3 pointOnSegment = s0 + v * tClosest;
+    if (outRayT) *outRayT = sClosest * maxDistance;
+    return glm::length(pointOnRay - pointOnSegment);
+}
+
 constexpr float kMinSensitivity = 0.05f;
 constexpr float kMaxSensitivity = 2.0f;
 constexpr float kMinFieldOfView = 60.0f;
@@ -26,8 +94,10 @@ constexpr float kMaxFieldOfView = 110.0f;
 // milestone's behaviour unchanged.
 #if defined(SF_ENABLE_COMBAT)
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
+constexpr int kBotCount = 3;
 #else
 constexpr bool kCombatEnabled = true;
+constexpr int kBotCount = 3;
 #endif
 
 std::string formatFloat(float value, int decimals = 1) {
@@ -44,7 +114,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE - Milestone 3" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? "STRIKEFORCE - Milestone 4" : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync;
     config.msaaSamples = options.msaa;
     config.fullscreen = options.fullscreen;
@@ -79,6 +149,7 @@ bool GameApp::initialize(const AppOptions& options) {
 
     const SpawnPoint spawn = buildTestArena(m_scene, m_renderer.resources(), m_world,
                                             m_renderer.preset().anisotropy, &m_arenaHandles);
+    m_spawnPoint = spawn;
 
     if (kCombatEnabled) {
         if (!m_weaponDatabase.loadDefault(&error)) {
@@ -95,6 +166,12 @@ bool GameApp::initialize(const AppOptions& options) {
         if (!m_lines.init(&error)) {
             SF_ERROR("Line renderer initialisation failed: %s", error.c_str());
             return false;
+        }
+
+        if (!m_nav.build(m_world, 0.75f, m_player.capsule())) {
+            SF_WARN("Bots disabled: the navigation mesh could not be baked");
+        } else {
+            spawnBots(options.botCount > 0 ? options.botCount : kBotCount);
         }
     }
 
@@ -128,8 +205,8 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE Milestone 3 ready. Controls: WASD move, mouse look, Shift sprint, "
-            "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-5 weapon, Q/E cycle, "
+    SF_INFO("STRIKEFORCE Milestone 4 ready. Controls: WASD move, mouse look, Shift sprint, "
+            "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
 }
@@ -301,7 +378,40 @@ void GameApp::simulate(double stepSeconds) {
         const glm::vec3 muzzle =
             m_player.eyePosition() + right * muzzleOffset.x + glm::vec3(0.0f, muzzleOffset.y, 0.0f);
 
-        m_combat.resolveShot(shot, muzzle, forward, m_world, &m_lines);
+        const ShotOutcome outcome = m_combat.resolveShot(shot, muzzle, forward, m_world, &m_lines);
+
+        // Bots take hits on the same ray the practice targets use. Whichever is
+        // nearer wins, so a bot behind a target cannot be shot through it.
+        if (m_nav.valid()) {
+            float nearest = outcome.hitTarget ? glm::length(outcome.impactPoint - muzzle) : shot.range;
+            int nearestBot = -1;
+            for (size_t i = 0; i < m_bots.size(); ++i) {
+                if (!m_bots[i].alive()) continue;
+                float rayT = 0.0f;
+                const float distance = rayToCapsuleDistance(muzzle, forward, nearest, m_bots[i].feetPosition(),
+                                                            m_bots[i].capsule(), &rayT);
+                if (distance <= m_bots[i].capsule().radius && rayT < nearest) {
+                    nearest = rayT;
+                    nearestBot = static_cast<int>(i);
+                }
+            }
+            if (nearestBot >= 0) {
+                RayHit worldHit;
+                const bool blocked = m_world.raycast(muzzle, forward, nearest, &worldHit);
+                if (!blocked) {
+                    Bot& bot = m_bots[static_cast<size_t>(nearestBot)];
+                    const float damage = shot.damage;
+                    const bool killed = bot.applyDamage(damage);
+                    m_botHitTimer = 0.16f;
+                    m_combat.registerExternalHit(damage, killed, "BOT");
+                    if (killed) {
+                        ++m_botKills;
+                        SF_INFO("Bot down (health %.0f), %d bot kills", 0.0, m_botKills);
+                    }
+                }
+            }
+        }
+
         m_muzzleFlash = 0.055f;
         m_weaponKick = std::min(1.0f, m_weaponKick + 0.35f);
         // Recoil kicks the view up; the player brings it back down.
@@ -313,6 +423,24 @@ void GameApp::simulate(double stepSeconds) {
         m_arsenal.startReload();
     }
     m_combat.update(step, m_scene);
+
+    if (kCombatEnabled && m_nav.valid()) {
+        updateBots(step);
+        if (m_botHitTimer > 0.0f) m_botHitTimer -= step;
+        if (!m_playerAlive) {
+            m_playerRespawnTimer -= step;
+            if (m_playerRespawnTimer <= 0.0f) {
+                m_player.teleport(m_spawnPoint.feetPosition, m_spawnPoint.yawDegrees,
+                                  m_spawnPoint.pitchDegrees);
+                m_previousEyePosition = m_player.eyePosition();
+                m_previousYawDegrees = m_spawnPoint.yawDegrees;
+                m_previousPitchDegrees = m_spawnPoint.pitchDegrees;
+                m_playerHealth = 100.0f;
+                m_playerAlive = true;
+                SF_INFO("Player respawned");
+            }
+        }
+    }
 
     // Verification: the capsule must never end a step inside geometry.
     const float penetration = m_world.deepestPenetration(m_player.feetPosition(),
@@ -386,7 +514,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  MILESTONE 3"
+                               kCombatEnabled ? "STRIKEFORCE  MILESTONE 4"
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
@@ -450,6 +578,26 @@ void GameApp::buildOverlay() {
                   m_combat.shotsFired(), m_combat.hits(), m_combat.headshots(), m_combat.kills(),
                   m_combat.totalDamage(), m_combat.aliveTargetCount());
     m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
+    y += lineHeight;
+
+    int botsAlive = 0;
+    for (const Bot& bot : m_bots) {
+        if (bot.alive()) ++botsAlive;
+    }
+    std::snprintf(buffer, sizeof(buffer),
+                  "health %.0f %s   bots alive %d   bot kills %d   ai %.2f ms/frame (%.3f ms per bot)",
+                  m_playerHealth, m_playerAlive ? "" : "(down)", botsAlive, m_botKills,
+                  m_botUpdateMs, m_botUpdateMsPerBot);
+    m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
+    y += lineHeight;
+    for (size_t i = 0; i < m_bots.size() && i < 3; ++i) {
+        std::snprintf(buffer, sizeof(buffer), "bot %zu %s  hp %.0f  %s  %.1f m%s", i,
+                      botStateName(m_bots[i].state()), m_bots[i].health(),
+                      m_bots[i].canSeePlayer() ? "sees you" : "no sight",
+                      m_bots[i].distanceToPlayer(), m_bots[i].alive() ? "" : "  respawning");
+        m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
+        y += lineHeight;
+    }
 
     // Ammo block, bottom right.
     char ammo[64];
@@ -583,6 +731,121 @@ void GameApp::saveSettings() const {
     }
 }
 
+void GameApp::spawnBots(int count) {
+    static const glm::vec3 kBotSpawns[] = {
+        glm::vec3(16.0f, 0.0f, -14.0f), glm::vec3(-16.5f, 0.0f, -10.0f),
+        glm::vec3(17.0f, 0.0f, 12.5f),  glm::vec3(-6.0f, 0.0f, -16.0f),
+        glm::vec3(4.0f, 0.0f, 24.0f),   glm::vec3(-18.0f, 0.0f, 4.0f)};
+    const int available = static_cast<int>(sizeof(kBotSpawns) / sizeof(kBotSpawns[0]));
+    const int total = std::clamp(count, 0, available);
+
+    m_bots.clear();
+    m_botBodies.clear();
+    m_botHeads.clear();
+    for (int i = 0; i < total; ++i) {
+        Bot bot;
+        const glm::vec3 spot = m_nav.nearestWalkable(kBotSpawns[i]);
+        bot.spawn(spot, i % 2 == 0 ? 180.0f : 0.0f);
+        bot.setRepathPhase(0.07f * static_cast<float>(i));
+        m_bots.push_back(bot);
+
+        char name[64];
+        std::snprintf(name, sizeof(name), "bot-body-%d", i);
+        const EntityId body = m_scene.createEntity(name);
+        Entity& bodyEntity = m_scene.entity(body);
+        bodyEntity.transform.position = spot + glm::vec3(0.0f, 0.78f, 0.0f);
+        bodyEntity.transform.scale = glm::vec3(0.70f, 1.56f, 0.70f);
+        bodyEntity.worldBoundsCenter = bodyEntity.transform.position;
+        bodyEntity.worldBoundsRadius = 1.2f;
+        m_scene.setMesh(body, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial, true);
+
+        std::snprintf(name, sizeof(name), "bot-head-%d", i);
+        const EntityId head = m_scene.createEntity(name);
+        Entity& headEntity = m_scene.entity(head);
+        headEntity.transform.position = spot + glm::vec3(0.0f, 1.70f, 0.0f);
+        headEntity.transform.scale = glm::vec3(0.34f);
+        headEntity.worldBoundsCenter = headEntity.transform.position;
+        headEntity.worldBoundsRadius = 0.5f;
+        m_scene.setMesh(head, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial, true);
+
+        m_botBodies.push_back(body);
+        m_botHeads.push_back(head);
+    }
+    SF_INFO("Bots: %d spawned, navigation mesh %dx%d cells (%d walkable)", total, m_nav.width(),
+            m_nav.depth(), m_nav.walkableCellCount());
+}
+
+void GameApp::updateBots(float stepSeconds) {
+    const auto started = std::chrono::steady_clock::now();
+
+    BotWorldView view;
+    view.playerFeet = m_player.feetPosition();
+    view.playerEye = m_player.eyePosition();
+    view.playerAlive = m_playerAlive;
+    const glm::vec3 velocity = m_player.velocity();
+    const float speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+    // A shot or a sprint is something the bots can hear.
+    view.playerNoise = m_muzzleFlash > 0.0f || speed > 6.2f;
+    view.playerNoisePosition = view.playerFeet;
+
+    m_botShots.clear();
+    for (Bot& bot : m_bots) bot.update(stepSeconds, m_nav, m_world, view, &m_botShots);
+
+    const auto finished = std::chrono::steady_clock::now();
+    m_botUpdateMs = std::chrono::duration<double, std::milli>(finished - started).count();
+    m_botUpdateMsPerBot = m_bots.empty() ? 0.0 : m_botUpdateMs / static_cast<double>(m_bots.size());
+    m_botUpdateMsMax = std::max(m_botUpdateMsMax, m_botUpdateMs);
+
+    resolveBotShots(stepSeconds);
+    syncBotEntities();
+}
+
+void GameApp::resolveBotShots(float stepSeconds) {
+    (void)stepSeconds;
+    for (const BotShot& shot : m_botShots) {
+        float nearest = shot.range;
+        RayHit worldHit;
+        if (m_world.raycast(shot.origin, shot.direction, shot.range, &worldHit)) {
+            nearest = worldHit.distance;
+        }
+        float rayT = 0.0f;
+        const float distance = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
+                                                    m_player.feetPosition(), m_player.capsule(), &rayT);
+        if (m_playerAlive && distance <= m_player.capsule().radius && rayT <= nearest) {
+            damagePlayer(shot.damage, shot.origin);
+            nearest = rayT;
+        }
+        m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
+                        glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
+    }
+}
+
+void GameApp::damagePlayer(float amount, const glm::vec3& fromPosition) {
+    (void)fromPosition;
+    if (!m_playerAlive) return;
+    m_playerHealth -= amount;
+    if (m_playerHealth > 0.0f) return;
+    m_playerHealth = 0.0f;
+    m_playerAlive = false;
+    m_playerRespawnTimer = 2.5f;
+    SF_INFO("Player killed by a bot; respawning in 2.5 s");
+}
+
+void GameApp::syncBotEntities() {
+    for (size_t i = 0; i < m_bots.size() && i < m_botBodies.size(); ++i) {
+        const Bot& bot = m_bots[i];
+        const bool visible = bot.alive();
+        const glm::vec3 feet = visible ? bot.feetPosition() : glm::vec3(0.0f, -200.0f, 0.0f);
+        Entity& body = m_scene.entity(m_botBodies[i]);
+        body.transform.position = feet + glm::vec3(0.0f, 0.78f, 0.0f);
+        body.transform.rotationDegrees.y = bot.yawDegrees();
+        body.worldBoundsCenter = body.transform.position;
+        Entity& head = m_scene.entity(m_botHeads[i]);
+        head.transform.position = feet + glm::vec3(0.0f, 1.70f, 0.0f);
+        head.worldBoundsCenter = head.transform.position;
+    }
+}
+
 bool GameApp::captureScreenshot(const std::string& name) {
     char filename[256];
     std::snprintf(filename, sizeof(filename), "%s-%03d.png", name.c_str(), m_captureIndex++);
@@ -620,6 +883,22 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
         std::string error;
         if (!m_renderer.applyPreset(*preset, &error)) setOutput(error);
         saveSettings();
+        return true;
+    }
+    if (command == "bots") {
+        const int count = std::atoi(arguments.c_str());
+        if (count < 0 || count > 6) {
+            setOutput("bots <0-6>");
+            return true;
+        }
+        if (!m_nav.valid()) {
+            setOutput("bots: no navigation mesh");
+            return true;
+        }
+        spawnBots(count);
+        char buffer[96];
+        std::snprintf(buffer, sizeof(buffer), "bots %d", count);
+        setOutput(buffer);
         return true;
     }
     if (command == "settings") {
@@ -766,10 +1045,19 @@ int GameApp::run(const AppOptions& options) {
          glm::vec3(-14.6f, 0.0f, -9.0f)},
         {12.70, "12-wall-closeup", -1, 120.0f, -6.0f, false, false, true,
          glm::vec3(21.0f, 0.0f, -16.0f)},
+        {13.90, "13-bot-engagement", -1, 0.0f, -4.0f, false, false, true,
+         glm::vec3(11.0f, 0.0f, -14.0f), true},
+        // Two seconds later, with the bots having closed the distance, so the
+        // verification shot shows an enemy rather than a dot on the horizon.
+        {16.20, "14-bot-closing", -1, 0.0f, -4.0f, false, false, false, glm::vec3(0.0f), true},
     };
 
     while (m_running && !m_window.shouldClose()) {
         m_window.pollEvents();
+        // Tracers and impact marks live for exactly one frame. Without this the
+        // line batch grew without bound and every tracer ever fired stayed on
+        // screen.
+        if (kCombatEnabled) m_lines.beginFrame();
 
         const double now = nowSeconds();
         double frameDelta = now - m_lastFrameSeconds;
@@ -807,6 +1095,23 @@ int GameApp::run(const AppOptions& options) {
                     for (int settle = 0; settle < 60; ++settle) simulate(m_fixedClock.step());
                     m_previousEyePosition = m_player.eyePosition();
                 }
+                if (shot.aimAtNearestBot) {
+                    float best = 1e9f;
+                    glm::vec3 aim = m_player.eyePosition() + glm::vec3(0.0f, 0.0f, -1.0f);
+                    for (const Bot& bot : m_bots) {
+                        if (!bot.alive()) continue;
+                        const float distance = glm::length(bot.feetPosition() - m_player.feetPosition());
+                        if (distance < best) {
+                            best = distance;
+                            aim = bot.eyePosition();
+                        }
+                    }
+                    const glm::vec3 toBot = aim - m_player.eyePosition();
+                    shot.yawDegrees = std::atan2(toBot.z, toBot.x) * 180.0f / 3.14159265f;
+                    shot.pitchDegrees =
+                        std::asin(std::clamp(toBot.y / std::max(glm::length(toBot), 1e-3f), -1.0f, 1.0f)) *
+                        180.0f / 3.14159265f;
+                }
                 if (shot.yawDegrees < 9000.0f) {
                     m_player.setViewAngles(shot.yawDegrees, shot.pitchDegrees);
                     m_previousYawDegrees = shot.yawDegrees;
@@ -826,7 +1131,7 @@ int GameApp::run(const AppOptions& options) {
                 std::snprintf(statsLine, sizeof(statsLine),
                               "shot %s t=%.2fs: state %s grounded %s crouched %s feet %.2f %.2f "
                               "%.2f speed %.2f draws %d tris %d shadow draws %d preset %s "
-                              "penetration %.4f",
+                              "penetration %.4f ai avg %.3f ms max %.3f ms %.4f ms/bot",
                               shot.name, m_captureTime, playerStateName(m_player.state()),
                               m_player.grounded() ? "yes" : "no", m_player.crouched() ? "yes" : "no",
                               feet.x, feet.y, feet.z,
@@ -834,7 +1139,8 @@ int GameApp::run(const AppOptions& options) {
                                         m_player.velocity().z * m_player.velocity().z),
                               m_stats.drawCalls(), m_stats.triangles(), m_stats.shadowDrawCalls(),
                               m_renderer.preset().name.c_str(),
-                              m_world.deepestPenetration(feet, m_player.capsule()));
+                              m_world.deepestPenetration(feet, m_player.capsule()),
+                              m_botUpdateMs, m_botUpdateMsMax, m_botUpdateMsPerBot);
                 char combatLine[256];
                 std::snprintf(combatLine, sizeof(combatLine),
                               "  combat: shots %d hits %d headshots %d kills %d damage %.0f "
