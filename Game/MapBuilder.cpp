@@ -41,6 +41,66 @@ void addCollider(CollisionWorld& world, const glm::vec3& position, const glm::ve
     world.addBox(box);
 }
 
+/// Decoration only: creates the visible piece without a collider, so the
+/// building detail changes what the map looks like without moving a single
+/// wall, cover box or navigation cell.
+EntityId addDecor(Scene& scene, ArenaMeshes meshes, uint32_t material,
+                  const glm::vec3& position, const glm::vec3& scale, float yawDegrees = 0.0f,
+                  bool castsShadow = true, const char* name = "decor") {
+    const EntityId id = scene.createEntity(name);
+    Entity& entity = scene.entity(id);
+    entity.transform.position = position;
+    entity.transform.scale = scale;
+    entity.transform.rotationDegrees = glm::vec3(0.0f, yawDegrees, 0.0f);
+    scene.setMesh(id, meshes.box, material, castsShadow);
+    const float maxScale = std::max({std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)});
+    entity.worldBoundsCenter = position;
+    entity.worldBoundsRadius = maxScale * 0.8660254f + 0.01f;
+    return id;
+}
+
+/// Decoration cylinder, used for overhead pipe runs.
+EntityId addDecorCylinder(Scene& scene, ArenaMeshes meshes, uint32_t material,
+                          const glm::vec3& position, const glm::vec3& scale,
+                          bool castsShadow = true, const char* name = "pipe") {
+    const EntityId id = scene.createEntity(name);
+    Entity& entity = scene.entity(id);
+    entity.transform.position = position;
+    entity.transform.scale = scale;
+    scene.setMesh(id, meshes.cylinder, material, castsShadow);
+    const float maxScale = std::max({std::fabs(scale.x), std::fabs(scale.y), std::fabs(scale.z)});
+    entity.worldBoundsCenter = position;
+    entity.worldBoundsRadius = maxScale * 1.1f;
+    return id;
+}
+
+/// Skirting at the foot of a wall and a cornice at its head. These two bands
+/// are most of what makes a flat slab read as architecture at close range.
+void addWallBands(Scene& scene, ArenaMeshes meshes, const ArenaMaterials& materials,
+                  const glm::vec3& centre, const glm::vec3& span, float yawDegrees) {
+    addDecor(scene, meshes, materials.metal,
+             glm::vec3(centre.x, 0.16f, centre.z),
+             glm::vec3(span.x + 0.10f, 0.32f, span.z + 0.10f), yawDegrees, false, "skirting");
+    addDecor(scene, meshes, materials.metal,
+             glm::vec3(centre.x, 4.74f, centre.z),
+             glm::vec3(span.x + 0.14f, 0.40f, span.z + 0.14f), yawDegrees, true, "cornice");
+}
+
+/// A doorway with jambs and a lintel around an opening in a wall running along
+/// X. Purely visual: the opening stays exactly as wide as the collision gap.
+void addDoorFrame(Scene& scene, ArenaMeshes meshes, const ArenaMaterials& materials,
+                  float x0, float x1, float z, float wallHeight) {
+    const float jamb = 0.22f;
+    for (int side = 0; side < 2; ++side) {
+        const float x = (side == 0) ? x0 + jamb * 0.5f : x1 - jamb * 0.5f;
+        addDecor(scene, meshes, materials.hazard, glm::vec3(x, 1.65f, z),
+                 glm::vec3(jamb, 3.30f, 0.92f), 0.0f, true, "door-jamb");
+    }
+    addDecor(scene, meshes, materials.hazard,
+             glm::vec3((x0 + x1) * 0.5f, wallHeight - 0.72f, z),
+             glm::vec3(x1 - x0, 0.55f, 0.92f), 0.0f, true, "door-lintel");
+}
+
 EntityId addBox(Scene& scene, CollisionWorld& world, ArenaMeshes meshes, uint32_t material,
                 const glm::vec3& position, const glm::vec3& scale, float yawDegrees = 0.0f,
                 bool castsShadow = true, const char* name = "box") {
@@ -103,7 +163,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
 {
     Material floor;
     floor.albedoTexture = resources.addTexture(
-        textures::asphalt(1024, 1337u, glm::vec3(0.115f, 0.115f, 0.120f)), useAnisotropy);
+        textures::asphalt(1024, 1337u, glm::vec3(0.165f, 0.163f, 0.168f)), useAnisotropy);
     floor.roughness = 0.95f;
     floor.specular = 0.05f;
     floor.uvScale = 6.0f;
@@ -121,9 +181,9 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
 {
     Material metal;
     metal.albedoTexture = resources.addTexture(
-        textures::corrugatedMetal(512, 4242u, glm::vec3(0.34f, 0.36f, 0.38f)), useAnisotropy);
-    metal.roughness = 0.58f;
-    metal.specular = 0.26f;
+        textures::corrugatedMetal(512, 4242u, glm::vec3(0.20f, 0.215f, 0.235f)), useAnisotropy);
+    metal.roughness = 0.66f;
+    metal.specular = 0.14f;
     metal.uvScale = 1.2f;
     materials->metal = scene.addMaterial(metal);
 }
@@ -300,9 +360,11 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
         // Weapon and target materials.
         Material weapon;
         weapon.albedoTexture = resources.addTexture(
-            textures::paintedMetal(256, 31337u, glm::vec3(0.18f, 0.19f, 0.21f)), useAnisotropy);
-        weapon.roughness = 0.5f;
-        weapon.specular = 0.35f;
+            textures::gunmetal(512, 31337u), useAnisotropy);
+        weapon.roughness = 0.54f;
+        weapon.specular = 0.28f;
+        weapon.tint = glm::vec3(0.62f, 0.63f, 0.66f);
+        weapon.uvScale = 6.0f;
         const uint32_t weaponMaterial = scene.addMaterial(weapon);
 
         Material target;
@@ -471,10 +533,120 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     addCylinder(scene, world, meshes, materials.metal, glm::vec3(-25.0f, 0.65f, -3.0f),
                 glm::vec3(0.75f, 1.3f, 0.75f), true, "barrel");
 
+
+    // ---------------------------------------------------------------------
+    // The building itself. Everything below is decoration: ceilings, beams,
+    // skirting, cornices, door frames, pipe runs and sandbags. None of it adds
+    // a collider, so the walls, cover and navigation are exactly as they were.
+    // ---------------------------------------------------------------------
+    {
+        // Site rooms get a ceiling, so a site is a room rather than a patch of
+        // ground behind three walls.
+        for (int site = 0; site < 2; ++site) {
+            const float centreX = (site == 0) ? -18.0f : 18.0f;
+            addDecor(scene, meshes, materials.wall, glm::vec3(centreX, wallHeight + 0.18f, -13.6f),
+                     glm::vec3(9.7f, 0.36f, 11.2f), 0.0f, true, "site-ceiling");
+            // Ceiling beams across the room.
+            for (int beam = 0; beam < 5; ++beam) {
+                const float z = -18.4f + 2.3f * static_cast<float>(beam);
+                addDecor(scene, meshes, materials.metal, glm::vec3(centreX, wallHeight - 0.16f, z),
+                         glm::vec3(9.4f, 0.32f, 0.26f), 0.0f, true, "site-beam");
+            }
+            // Skirting and cornice on the three walls of the room.
+            addWallBands(scene, meshes, materials,
+                         glm::vec3(centreX, 0.0f, -18.5f), glm::vec3(9.0f, 0.0f, 0.7f), 0.0f);
+            for (int side = -1; side <= 1; side += 2) {
+                addWallBands(scene, meshes, materials,
+                             glm::vec3(centreX + 4.5f * static_cast<float>(side), 0.0f, -13.0f),
+                             glm::vec3(0.7f, 0.0f, 11.0f), 0.0f);
+            }
+            // Sandbag emplacement guarding the open side of the site.
+            for (int bag = 0; bag < 4; ++bag) {
+                const float x = centreX - 2.4f + 1.6f * static_cast<float>(bag);
+                addDecor(scene, meshes, materials.sandbag,
+                         glm::vec3(x, 0.30f, -8.4f), glm::vec3(1.55f, 0.60f, 0.85f), 0.0f, true,
+                         "sandbags");
+                if (bag < 3) {
+                    addDecor(scene, meshes, materials.sandbag,
+                             glm::vec3(x + 0.8f, 0.85f, -8.4f), glm::vec3(1.55f, 0.55f, 0.80f),
+                             0.0f, true, "sandbags");
+                }
+            }
+        }
+
+        // A soffit band around the inside of the perimeter, so the yard reads as
+        // the inside of a hall with a high roof rather than as open ground.
+        const float soffitY = wallHeight - 0.35f;
+        addDecor(scene, meshes, materials.wall, glm::vec3(0.0f, soffitY, -halfZ + 1.6f),
+                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, true, "soffit-north");
+        addDecor(scene, meshes, materials.wall, glm::vec3(0.0f, soffitY, halfZ - 1.6f),
+                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, true, "soffit-south");
+        addDecor(scene, meshes, materials.wall, glm::vec3(-halfX + 1.6f, soffitY, 0.0f),
+                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, true, "soffit-west");
+        addDecor(scene, meshes, materials.wall, glm::vec3(halfX - 1.6f, soffitY, 0.0f),
+                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, true, "soffit-east");
+
+        // Roof beams spanning the hall, high enough to walk under.
+        for (int beam = 0; beam < 6; ++beam) {
+            const float z = -17.0f + 7.0f * static_cast<float>(beam);
+            addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, wallHeight - 0.22f, z),
+                     glm::vec3(halfX * 2.0f, 0.34f, 0.30f), 0.0f, true, "roof-beam");
+        }
+
+        // Pipe runs along both sides and across the roof, with brackets.
+        for (int side = -1; side <= 1; side += 2) {
+            const float x = side * (halfX - 3.4f);
+            addDecorCylinder(scene, meshes, materials.metal, glm::vec3(x, wallHeight - 0.75f, 0.0f),
+                             glm::vec3(0.30f, halfZ * 1.85f, 0.30f), true, "pipe-run");
+            addDecorCylinder(scene, meshes, materials.hazard,
+                             glm::vec3(x + side * 0.42f, wallHeight - 1.15f, 0.0f),
+                             glm::vec3(0.16f, halfZ * 1.85f, 0.16f), true, "pipe-run");
+        }
+        for (int run = 0; run < 3; ++run) {
+            const float z = -14.0f + 14.0f * static_cast<float>(run);
+            addDecorCylinder(scene, meshes, materials.metal,
+                             glm::vec3(0.0f, wallHeight - 0.62f, z),
+                             glm::vec3(0.22f, halfX * 1.9f, 0.22f), true, "pipe-cross");
+        }
+
+        // Skirting and cornice along the perimeter and the mid wall.
+        addWallBands(scene, meshes, materials, glm::vec3(0.0f, 0.0f, -halfZ),
+                     glm::vec3(halfX * 2.0f, 0.0f, wallThickness), 0.0f);
+        addWallBands(scene, meshes, materials, glm::vec3(0.0f, 0.0f, halfZ),
+                     glm::vec3(halfX * 2.0f, 0.0f, wallThickness), 0.0f);
+        addWallBands(scene, meshes, materials, glm::vec3(-halfX, 0.0f, 0.0f),
+                     glm::vec3(wallThickness, 0.0f, halfZ * 2.0f), 0.0f);
+        addWallBands(scene, meshes, materials, glm::vec3(halfX, 0.0f, 0.0f),
+                     glm::vec3(wallThickness, 0.0f, halfZ * 2.0f), 0.0f);
+
+        // Door frames around the three mid wall openings.
+        addDoorFrame(scene, meshes, materials, -22.0f, -16.0f, 0.0f, wallHeight);
+        addDoorFrame(scene, meshes, materials, -8.0f, 8.0f, 0.0f, wallHeight);
+        addDoorFrame(scene, meshes, materials, 16.0f, 22.0f, 0.0f, wallHeight);
+
+        // Crates get banded edges, and the barrier walls a cap, so no surface is
+        // a bare slab.
+        for (const Cover& cover : covers) {
+            if (!cover.crate) {
+                addDecor(scene, meshes, materials.metal,
+                         cover.position + glm::vec3(0.0f, cover.scale.y * 0.5f + 0.03f, 0.0f),
+                         glm::vec3(cover.scale.x + 0.08f, 0.10f, cover.scale.z + 0.08f), 0.0f,
+                         true, "barrier-cap");
+            } else {
+                for (int band = -1; band <= 1; band += 2) {
+                    addDecor(scene, meshes, materials.metal,
+                             cover.position + glm::vec3(0.0f, band * cover.scale.y * 0.28f, 0.0f),
+                             glm::vec3(cover.scale.x + 0.04f, 0.09f, cover.scale.z + 0.04f),
+                             0.0f, true, "crate-band");
+                }
+            }
+        }
+    }
+
     // Lamps light the two sites and the mid.
     addLampPost(scene, world, meshes, materials, glm::vec3(-18.0f, 0.0f, -10.0f));
     addLampPost(scene, world, meshes, materials, glm::vec3(18.0f, 0.0f, -10.0f));
-    addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, 12.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(-4.6f, 0.0f, 12.0f));
     addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, -4.0f));
 
     SpawnPoint spawn;

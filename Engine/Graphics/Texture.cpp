@@ -281,7 +281,7 @@ TextureData brick(int size, uint32_t seed, const glm::vec3& baseColor) {
             const float mortarX = std::fabs(std::fmod(column, 1.0f) - 0.5f) * 2.0f;
             const float mortarY = std::fabs(std::fmod(row, 1.0f) - 0.5f) * 2.0f;
             const float mortar = std::max(mortarX, mortarY);
-            const float isMortar = std::clamp((mortar - 0.86f) / 0.14f, 0.0f, 1.0f);
+            const float isMortar = std::clamp((mortar - 0.80f) / 0.20f, 0.0f, 1.0f);
 
             const float grain = fbm(u * 90.0f, v * 90.0f, seed + 7u, 3);
             const float shade = 0.75f + grain * 0.35f;
@@ -289,7 +289,7 @@ TextureData brick(int size, uint32_t seed, const glm::vec3& baseColor) {
             const float brickVariation =
                 0.86f + 0.28f * hashCell(columnIndex, rowIndex, seed);
             glm::vec3 colour = baseColor * shade * brickVariation;
-            const glm::vec3 mortarColour(0.62f, 0.61f, 0.57f);
+            const glm::vec3 mortarColour(0.40f, 0.395f, 0.375f);
             colour = colour * (1.0f - isMortar) + mortarColour * (0.9f + grain * 0.2f) * isMortar;
 
             const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
@@ -377,7 +377,10 @@ TextureData asphalt(int size, uint32_t seed, const glm::vec3& baseColor) {
             const float u = static_cast<float>(x) / static_cast<float>(size);
             const float v = static_cast<float>(y) / static_cast<float>(size);
             // Aggregate: many tiny cells, each a slightly different stone.
-            const float cell = hashCell(x / 3, y / 3, seed);
+            // Aggregate from overlapping noise, not a grid of cells, so no
+            // repeating tile pattern shows on a large floor.
+            const float cell = fbm(u * 260.0f, v * 260.0f, seed, 2) * 0.6f +
+                               fbm(u * 90.0f, v * 90.0f, seed + 9u, 2) * 0.4f;
             const float speckle = hashCell(x, y, seed + 13u);
             const float patch = fbm(u * 5.0f, v * 5.0f, seed + 3u, 4);
             float shade = 0.68f + cell * 0.34f + patch * 0.22f;
@@ -410,6 +413,40 @@ TextureData sandbag(int size, uint32_t seed, const glm::vec3& baseColor) {
             const float dirt = fbm(u * 18.0f, v * 18.0f, seed, 3);
             const float shade = 0.72f + weave * 0.10f + bulge + dirt * 0.26f;
             const glm::vec3 colour = baseColor * shade;
+            const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
+                                  static_cast<size_t>(x)) * 4u;
+            data.pixels[index + 0] = toByte(colour.r);
+            data.pixels[index + 1] = toByte(colour.g);
+            data.pixels[index + 2] = toByte(colour.b);
+            data.pixels[index + 3] = 255;
+        }
+    }
+    return data;
+}
+
+
+TextureData gunmetal(int size, uint32_t seed) {
+    TextureData data;
+    data.width = size;
+    data.height = size;
+    data.pixels.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4u);
+    for (int y = 0; y < size; ++y) {
+        for (int x = 0; x < size; ++x) {
+            const float u = static_cast<float>(x) / static_cast<float>(size);
+            const float v = static_cast<float>(y) / static_cast<float>(size);
+            // Brushed streaks running along the part, plus blotches of wear.
+            const float brushed = fbm(u * 220.0f, v * 6.0f, seed, 3);
+            const float blotch = fbm(u * 9.0f, v * 9.0f, seed + 41u, 4);
+            const float pits = fbm(u * 70.0f, v * 70.0f, seed + 77u, 2);
+            // Steel is dark, and only the worn patches are bright.
+            float shade = 0.34f + brushed * 0.16f + blotch * 0.22f + pits * 0.10f;
+            const float worn = std::clamp((blotch - 0.58f) * 3.2f, 0.0f, 1.0f);
+            shade += worn * 0.62f;
+            // Faint warm grime in the pits, so it is not a flat grey.
+            glm::vec3 colour(0.148f, 0.152f, 0.163f);
+            colour *= shade;
+            const glm::vec3 grime(0.20f, 0.165f, 0.125f);
+            colour = colour * (1.0f - worn * 0.35f) + grime * (worn * 0.10f);
             const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
                                   static_cast<size_t>(x)) * 4u;
             data.pixels[index + 0] = toByte(colour.r);

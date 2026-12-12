@@ -37,6 +37,9 @@ TextureData corrugatedMetal(int size, uint32_t seed, const glm::vec3& baseColor)
 TextureData asphalt(int size, uint32_t seed, const glm::vec3& baseColor);
 /// Woven sandbag fabric.
 TextureData sandbag(int size, uint32_t seed, const glm::vec3& baseColor);
+/// Worn gunmetal: dark steel with brushed streaks, bright wear on the high
+/// points and grime in the recesses.
+TextureData gunmetal(int size, uint32_t seed);
 /// Painted hazard stripes, diagonal.
 TextureData hazardStripes(int size, const glm::vec3& first, const glm::vec3& second);
 } // namespace textures

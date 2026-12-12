@@ -86,8 +86,8 @@ private:
 
     glm::vec3 m_ambientColor{0.24f, 0.29f, 0.40f};
     float m_ambientIntensity = 0.46f;
-    glm::vec3 m_fogColor{0.58f, 0.63f, 0.70f};
-    float m_fogDensity = 0.0085f;
+    glm::vec3 m_fogColor{0.60f, 0.65f, 0.72f};
+    float m_fogDensity = 0.0032f;
     float m_gamma = 2.2f;
     int m_lastDrawCalls = 0;
     int m_viewportWidth = 1280;
