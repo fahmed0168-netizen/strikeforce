@@ -84,9 +84,9 @@ private:
     GLuint m_skyVao = 0;
     GLuint m_skyVbo = 0;
 
-    glm::vec3 m_ambientColor{0.24f, 0.29f, 0.40f};
-    float m_ambientIntensity = 0.46f;
-    glm::vec3 m_fogColor{0.60f, 0.65f, 0.72f};
+    glm::vec3 m_ambientColor{0.21f, 0.26f, 0.38f};
+    float m_ambientIntensity = 0.34f;
+    glm::vec3 m_fogColor{0.42f, 0.50f, 0.62f};
     float m_fogDensity = 0.0032f;
     float m_gamma = 2.2f;
     int m_lastDrawCalls = 0;

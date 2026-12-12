@@ -163,7 +163,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
 {
     Material floor;
     floor.albedoTexture = resources.addTexture(
-        textures::asphalt(1024, 1337u, glm::vec3(0.165f, 0.163f, 0.168f)), useAnisotropy);
+        textures::asphalt(1024, 1337u, glm::vec3(0.125f, 0.124f, 0.130f)), useAnisotropy);
     floor.roughness = 0.95f;
     floor.specular = 0.05f;
     floor.bumpStrength = 0.40f;
@@ -387,7 +387,7 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
     DirectionalLight& sun = scene.sun();
     sun.direction = glm::normalize(glm::vec3(-0.62f, -0.46f, -0.34f));
     sun.color = glm::vec3(1.0f, 0.93f, 0.80f);
-    sun.intensity = 1.70f;
+    sun.intensity = 2.00f;
 
     SpawnPoint spawn;
     spawn.feetPosition = glm::vec3(0.0f, 0.0f, 18.0f);
@@ -410,9 +410,20 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     ArenaMeshes meshes;
     ArenaMaterials materials;
     makeArenaAssets(scene, resources, useAnisotropy, &meshes, &materials);
+
+    // The held weapon gets its own worn gunmetal material, not the corrugated
+    // steel the map props use: the weapon is the surface closest to the eye.
+    Material heldWeaponMaterial;
+    heldWeaponMaterial.albedoTexture = resources.addTexture(textures::gunmetal(512, 31337u),
+                                                            useAnisotropy);
+    heldWeaponMaterial.roughness = 0.54f;
+    heldWeaponMaterial.specular = 0.28f;
+    heldWeaponMaterial.tint = glm::vec3(1.00f, 1.01f, 1.04f);
+    heldWeaponMaterial.uvScale = 6.0f;
+    heldWeaponMaterial.bumpStrength = 0.18f;
     if (handles) {
         handles->boxMesh = meshes.box;
-        handles->weaponMaterial = materials.metal;
+        handles->weaponMaterial = scene.addMaterial(heldWeaponMaterial);
         handles->targetMaterial = materials.crate;
     }
 

@@ -281,6 +281,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         m_litProgram.setFloat("u_specular", material.specular);
         m_litProgram.setFloat("u_uvScale", material.uvScale);
         m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
+        m_litProgram.setInt("u_viewModelLight", 0);
 
         const Texture& albedo = m_resources.texture(material.albedoTexture);
         albedo.bind(0);
@@ -328,6 +329,11 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_specular", weaponMaterial.specular);
     m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
     m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
+    m_litProgram.setInt("u_viewModelLight", 1);
+    // The key light is fixed in camera space, so it travels with the view.
+    m_litProgram.setVec3("u_viewKeyDirection",
+                         glm::normalize(glm::mat3(glm::inverse(view)) *
+                                        glm::vec3(-0.42f, 0.68f, 0.58f)));
     m_resources.texture(weaponMaterial.albedoTexture).bind(0);
     weaponMesh.draw();
 }

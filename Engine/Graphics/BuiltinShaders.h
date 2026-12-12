@@ -56,6 +56,12 @@ uniform float u_specular;
 uniform float u_uvScale;
 uniform float u_bumpStrength;
 
+// View model lighting: the held weapon gets its own key light anchored to the
+// camera, a fixed ambient floor and a rim on the upward edges, so it reads the
+// same in every corner of the map instead of taking the sun where it stands.
+uniform int u_viewModelLight;
+uniform vec3 u_viewKeyDirection;
+
 uniform vec3 u_cameraPosition;
 uniform vec3 u_sunDirection;
 uniform vec3 u_sunColor;
@@ -149,6 +155,21 @@ void main() {
     lighting += u_sunColor * u_sunIntensity * ndotl * shadow;
     lighting += u_sunColor * specular * shadow;
 
+    if (u_viewModelLight == 1) {
+        // Fixed key from over the player's left shoulder, a cool ambient floor
+        // so the shadowed side keeps its detail, and a rim along the top edges
+        // that separates the weapon from the background.
+        vec3 keyDirection = normalize(u_viewKeyDirection);
+        float key = max(dot(normal, keyDirection), 0.0);
+        float upness = clamp(normal.y, 0.0, 1.0);
+        float rim = pow(1.0 - clamp(dot(normal, viewDirection), 0.0, 1.0), 2.5) * upness;
+        vec3 viewLighting = vec3(0.150, 0.165, 0.200) * (0.70 + 0.30 * upness);
+        viewLighting += vec3(1.00, 0.95, 0.88) * key * 1.05;
+        viewLighting += vec3(0.42, 0.48, 0.58) * rim * 0.70;
+        viewLighting += vec3(1.00, 0.96, 0.90) * specular * key;
+        lighting = viewLighting;
+    }
+
     for (int i = 0; i < MAX_POINT_LIGHTS; ++i) {
         if (i >= u_pointLightCount) {
             break;
@@ -180,7 +201,7 @@ void main() {
 
     color = pow(max(color, vec3(0.0)), vec3(1.0 / u_gamma));
     // Gentle contrast curve keeps the scene from looking washed out.
-    color = clamp((color - 0.5) * 1.14 + 0.5, 0.0, 1.0);
+    color = clamp((color - 0.5) * 1.20 + 0.5, 0.0, 1.0);
     fragColor = vec4(color, 1.0);
 }
 )SF";

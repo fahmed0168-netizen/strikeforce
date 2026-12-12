@@ -1,6 +1,7 @@
 #include "Audio/Audio.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 
 #include "Core/FileSystem.h"
