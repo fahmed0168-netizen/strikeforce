@@ -8,7 +8,7 @@ import os
 import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-SHADERS = ["lit", "shadow", "sky", "hud", "hudtext", "line"]
+SHADERS = ["lit", "shadow", "sky", "hud", "hudtext", "line", "smoke"]
 
 def emit(name, text):
     text = text.replace(")SF", ")SF")  # no-op, keeps the delimiter unique

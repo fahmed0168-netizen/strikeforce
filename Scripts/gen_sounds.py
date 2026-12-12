@@ -118,6 +118,12 @@ def main():
     written.append(write_wav("round-win", sequence([523, 659, 784, 1046], 0.14, 5.0)))
     written.append(write_wav("round-lose", sequence([523, 440, 349, 262], 0.16, 5.0)))
     written.append(write_wav("purchase", sequence([880, 1320], 0.05, 16.0)))
+    # A canister landing and venting, then a flash going off: a crack with a
+    # ringing tail behind it.
+    written.append(write_wav("smoke-pop", mix(noise_burst(0.55, 3.0, 0.12, 0.25, seed=31),
+                                              tone(0.30, 180, 5.0, (1.0, 0.2)))))
+    written.append(write_wav("flash-bang", mix(noise_burst(0.30, 9.0, 0.30, 1.0, seed=32),
+                                              tone(1.10, 3100, 2.4, (1.0, 0.4, 0.2)))))
 
     print("wrote %d sounds to %s" % (len(written), OUT_DIR))
 

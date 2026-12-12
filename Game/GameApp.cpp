@@ -96,6 +96,19 @@ constexpr float kMaxFieldOfView = 110.0f;
 // milestone's behaviour unchanged.
 #if defined(SF_ENABLE_COMBAT)
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
+/// One place for the build's name, so the debug overlay cannot drift behind the
+/// release it ships in.
+constexpr const char* kVersionLabel = "STRIKEFORCE  v1.6.0";
+
+/// The direction the player is looking, from the player's own angles rather than
+/// the interpolated camera: a throw and a flash check both need where the eyes
+/// actually point this step.
+glm::vec3 viewForward(float yawDegrees, float pitchDegrees) {
+    const float yaw = radiansf(yawDegrees);
+    const float pitch = radiansf(pitchDegrees);
+    return glm::normalize(glm::vec3(std::cos(yaw) * std::cos(pitch), std::sin(pitch),
+                                    std::sin(yaw) * std::cos(pitch)));
+}
 constexpr int kBotCount = 9;
 constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
@@ -201,6 +214,11 @@ bool GameApp::initialize(const AppOptions& options) {
 
         if (!m_lines.init(&error)) {
             SF_ERROR("Line renderer initialisation failed: %s", error.c_str());
+            return false;
+        }
+
+        if (!m_smoke.init(&error)) {
+            SF_ERROR("Smoke renderer initialisation failed: %s", error.c_str());
             return false;
         }
 
@@ -333,7 +351,10 @@ bool GameApp::initialize(const AppOptions& options) {
 void GameApp::shutdown() {
     if (!m_options.benchmarkFiveVsFive) saveSettings();
     m_audio.shutdown();
-    if (kCombatEnabled) m_lines.shutdown();
+    if (kCombatEnabled) {
+        m_lines.shutdown();
+        m_smoke.shutdown();
+    }
     m_overlay.shutdown();
     m_renderer.shutdown();
     m_window.destroy();
@@ -652,6 +673,8 @@ void GameApp::processInput(double frameDelta) {
         if (input.keyPressed(Key::G) && m_playerAlive && m_bombCarrier == -1)
             dropBombAt(m_player.feetPosition());
         if (input.mousePressed(0) && !m_buyMenuOpen) m_triggerEdge = true;
+        if (input.keyPressed(Key::F)) m_smokeThrowEdge = true;
+        if (input.keyPressed(Key::V)) m_flashThrowEdge = true;
 
         // Buy menu: only during the buy phase, and it pauses nothing else.
         if (m_round.phase() == RoundPhase::Buy) {
@@ -685,7 +708,7 @@ void GameApp::processInput(double frameDelta) {
                     }
                 }
             }
-            for (int row = 0; row < 8; ++row) {
+            for (int row = 0; row < 9; ++row) {
                 const Key key = static_cast<Key>(static_cast<int>(Key::Digit1) + row);
                 if (!input.keyPressed(key)) continue;
                 if (row >= static_cast<int>(m_buyMenu.itemCount())) continue;
@@ -779,6 +802,16 @@ void GameApp::simulate(double stepSeconds) {
     m_arsenal.update(step);
     if (m_muzzleFlash > 0.0f) m_muzzleFlash = std::max(0.0f, m_muzzleFlash - step);
     m_weaponKick = std::max(0.0f, m_weaponKick - step * 6.0f);
+
+    if (m_smokeThrowEdge) {
+        m_smokeThrowEdge = false;
+        throwGrenade(GrenadeKind::Smoke);
+    }
+    if (m_flashThrowEdge) {
+        m_flashThrowEdge = false;
+        throwGrenade(GrenadeKind::Flash);
+    }
+    updateGrenades(step);
 
     const Input& rawInput = m_window.input();
     const bool triggerHeld = rawInput.mouseDown(0) && m_cursorCaptured && m_playerAlive;
@@ -980,8 +1013,7 @@ void GameApp::drawMenu() {
     m_menuHits.clear();
 
     if (m_screen == Screen::Controls) {
-        const float bindingsHeight = theme.px(330.0f);
-        drawBindings(theme, margin, top, w - margin * 2.0f);
+        const float bindingsHeight = drawBindings(theme, margin, top, w - margin * 2.0f);
         const float backY = top + bindingsHeight + theme.px(18.0f);
         const float rowHeight = uiRow(m_overlay, theme, margin, backY, listWidth, "BACK", "",
                                       UiState::Selected);
@@ -1143,7 +1175,7 @@ void GameApp::drawMenu() {
     uiText(m_overlay, theme, (w - hintWidth) * 0.5f, h - theme.px(52.0f), theme.textFaint, hint, 0.66f);
 }
 
-void GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) {
+float GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) {
     struct Binding {
         const char* key;
         const char* action;
@@ -1155,6 +1187,7 @@ void GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) 
     const Binding combat[] = {
         {"R", "RELOAD"},            {"1 - 7", "WEAPON SLOT"},   {"Q / E", "NEXT / PREVIOUS"},
         {"E", "PICK UP / PLANT / DEFUSE"},                     {"G", "DROP THE BOMB"},
+        {"F", "THROW SMOKE"},       {"V", "THROW FLASH"},
         {"B", "BUY MENU (BUY PHASE)"},
     };
     const Binding system[] = {
@@ -1164,10 +1197,13 @@ void GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) 
 
     const float gap = theme.px(18.0f);
     const float panelWidth = (width - gap * 2.0f) / 3.0f;
-    const float panelHeight = theme.px(46.0f) + 6.0f * theme.px(44.0f) + theme.px(16.0f);
     const Binding* groups[3] = {movement, combat, system};
-    const char* headers[3] = {"MOVEMENT", "WEAPONS AND BOMB", "SYSTEM"};
-    const int counts[3] = {6, 6, 6};
+    const char* headers[3] = {"MOVEMENT", "WEAPONS AND GRENADES", "SYSTEM"};
+    const int counts[3] = {6, 8, 6};
+    int tallest = 0;
+    for (int group = 0; group < 3; ++group) tallest = std::max(tallest, counts[group]);
+    const float panelHeight = theme.px(46.0f) + static_cast<float>(tallest) * theme.px(44.0f) +
+                              theme.px(16.0f);
 
     for (int group = 0; group < 3; ++group) {
         const float panelX = x + static_cast<float>(group) * (panelWidth + gap);
@@ -1190,10 +1226,32 @@ void GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) 
             rowY += theme.px(44.0f);
         }
     }
+    return panelHeight;
 }
 
 bool GameApp::buyItem(std::size_t index) {
     if (index >= m_buyMenu.itemCount()) return false;
+    const BuyItem& chosen = m_buyMenu.item(index);
+    if (chosen.isGrenade) {
+        const int max = chosen.grenadeKind == GrenadeKind::Smoke ? BuyMenu::kMaxSmoke
+                                                                 : BuyMenu::kMaxFlash;
+        int& carried = chosen.grenadeKind == GrenadeKind::Smoke ? m_smokeGrenades
+                                                                : m_flashGrenades;
+        if (carried >= max) {
+            SF_INFO("Buy refused: already carrying %d %s", carried,
+                    grenadeKindName(chosen.grenadeKind));
+            return false;
+        }
+        if (m_playerMoney < chosen.price) {
+            SF_INFO("Buy refused: %s", chosen.label.c_str());
+            return false;
+        }
+        m_playerMoney -= chosen.price;
+        ++carried;
+        m_audio.play(SoundId::Purchase, 0.6f);
+        SF_INFO("Bought %s, %d carried, $%d left", chosen.label.c_str(), carried, m_playerMoney);
+        return true;
+    }
     if (m_buyMenu.item(index).isArmour && m_playerArmour > 0.0f) {
         // Already wearing kevlar: buying it again would take his money for
         // nothing, and the card already says WORN.
@@ -1214,6 +1272,120 @@ bool GameApp::buyItem(std::size_t index) {
     m_audio.play(SoundId::Purchase, 0.6f);
     SF_INFO("Bought %s, $%d left", bought.c_str(), m_playerMoney);
     return true;
+}
+
+void GameApp::throwGrenade(GrenadeKind kind) {
+    if (!m_playerAlive || m_round.phase() != RoundPhase::Live) return;
+    int& carried = kind == GrenadeKind::Smoke ? m_smokeGrenades : m_flashGrenades;
+    if (carried <= 0) {
+        SF_INFO("No %s carried", grenadeKindName(kind));
+        return;
+    }
+    const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
+    const glm::vec3 origin = m_player.eyePosition() + forward * 0.45f;
+    // A throw leaves the hand with a little lift so it arcs instead of firing
+    // flat at the crosshair.
+    const glm::vec3 direction = forward + glm::vec3(0.0f, 0.10f, 0.0f);
+    if (!m_grenades.throwGrenade(kind, origin, direction, playerRole(), true)) return;
+    --carried;
+    m_audio.play(SoundId::KnifeSwing, 0.5f);
+    SF_INFO("%s thrown, %d left", grenadeKindName(kind), carried);
+}
+
+void GameApp::updateGrenades(float stepSeconds) {
+    m_grenades.update(stepSeconds, m_world);
+
+    // A flash that went off this step blinds whoever was looking at it. The
+    // player and the bots go through the same rule, so a bot is never blinded by
+    // a burst the player could not see.
+    for (const FlashBurst& burst : m_grenades.bursts()) {
+        m_flashVisuals.push_back({burst.position, 0.0f});
+        m_audio.play(SoundId::FlashBang, 0.9f);
+        const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
+        const float seconds = GrenadeSystem::flashSeconds(burst, m_player.eyePosition(), forward,
+                                                          m_world);
+        if (seconds > m_flashBlind) {
+            m_flashBlind = seconds;
+            m_flashPeak = std::max(m_flashPeak, seconds);
+        }
+        for (Bot& bot : m_bots) {
+            if (!bot.alive()) continue;
+            const float botSeconds = GrenadeSystem::flashSeconds(burst, bot.eyePosition(),
+                                                                 bot.forward(), m_world);
+            if (botSeconds > 0.0f) {
+                bot.applyFlash(botSeconds);
+                SF_INFO("Flash blinded bot for %.2fs", botSeconds);
+            }
+        }
+    }
+    m_grenades.clearBursts();
+
+    // A smoke canister landing starts venting: the sound plays where it pops.
+    const std::size_t cloudsBefore = m_grenades.clouds().size();
+    if (cloudsBefore > m_cloudsSeen) {
+        m_audio.play(SoundId::SmokePop, 0.7f);
+        SF_INFO("Smoke cloud up at %.1f %.1f %.1f", m_grenades.clouds().back().center.x,
+                m_grenades.clouds().back().center.y, m_grenades.clouds().back().center.z);
+    }
+    m_cloudsSeen = cloudsBefore;
+
+    if (m_flashBlind > 0.0f) m_flashBlind = std::max(0.0f, m_flashBlind - stepSeconds);
+    if (m_flashBlind <= 0.0f) m_flashPeak = 0.0f;
+    for (FlashVisual& visual : m_flashVisuals) visual.age += stepSeconds;
+    m_flashVisuals.erase(std::remove_if(m_flashVisuals.begin(), m_flashVisuals.end(),
+                                        [](const FlashVisual& visual) { return visual.age > 0.35f; }),
+                         m_flashVisuals.end());
+}
+
+void GameApp::drawSmoke() {
+    m_smoke.beginFrame();
+    // Each cloud is a stack of puffs on a fixed spiral, so it reads as a volume
+    // with a lit side and a soft edge instead of one flat card.
+    constexpr int kPuffsPerCloud = 44;
+    for (const SmokeCloud& cloud : m_grenades.clouds()) {
+        const float radius = cloud.currentRadius();
+        if (radius <= 0.05f) continue;
+        const float fullness = cloud.fullness();
+        for (int index = 0; index < kPuffsPerCloud; ++index) {
+            const float t = (static_cast<float>(index) + 0.5f) / static_cast<float>(kPuffsPerCloud);
+            const float height = 1.0f - 2.0f * t;
+            const float ring = std::sqrt(std::max(0.0f, 1.0f - height * height));
+            const float angle = static_cast<float>(index) * 2.39996f;
+            const glm::vec3 direction(std::cos(angle) * ring, height, std::sin(angle) * ring);
+            // Filled through the volume, not laid on its surface: a line of sight
+            // then crosses a dozen puffs instead of two, which is what makes the
+            // middle of the cloud actually hide what is behind it.
+            const float spread = std::cbrt(t) * 0.85f;
+            const glm::vec3 center = cloud.center + direction * (radius * spread);
+            const float size = radius * (0.62f + 0.16f * std::sin(angle * 1.7f));
+            // Puffs low in the cloud are a shade darker, which is what gives the
+            // volume a top and a bottom instead of reading as one flat sheet.
+            const float shade = 0.60f + 0.22f * (0.5f + 0.5f * height);
+            const float alpha = 0.36f * fullness;
+            m_smoke.addPuff(center, size, glm::vec4(shade, shade + 0.01f, shade + 0.04f, alpha));
+        }
+        // A dense core so the middle of the cloud is properly blind.
+        for (int core = 0; core < 4; ++core) {
+            const float angle = static_cast<float>(core) * 1.7f;
+            const glm::vec3 offset(std::cos(angle) * radius * 0.18f, 0.15f * radius,
+                                   std::sin(angle) * radius * 0.18f);
+            m_smoke.addPuff(cloud.center + offset, radius * 1.15f,
+                            glm::vec4(0.74f, 0.75f, 0.79f, 0.30f * fullness));
+        }
+        // A wider, flatter skirt where the canister vented, so the cloud meets
+        // the ground instead of floating.
+        m_smoke.addPuff(cloud.center + glm::vec3(0.0f, 0.15f, 0.0f), radius * 1.45f,
+                        glm::vec4(0.60f, 0.61f, 0.65f, 0.16f * fullness));
+    }
+
+    for (const FlashVisual& visual : m_flashVisuals) {
+        const float t = std::clamp(visual.age / 0.35f, 0.0f, 1.0f);
+        const float alpha = (1.0f - t) * 0.95f;
+        const float size = 1.2f + 3.4f * t;
+        m_smoke.addPuff(visual.position, size, glm::vec4(1.0f, 0.97f, 0.88f, alpha));
+        m_smoke.addPuff(visual.position, size * 1.6f, glm::vec4(1.0f, 0.92f, 0.75f, alpha * 0.45f));
+    }
+    m_smoke.render(m_camera);
 }
 
 void GameApp::drawBuyMenu() {
@@ -1272,7 +1444,18 @@ void GameApp::drawBuyMenu() {
         const bool affordable = m_playerMoney >= item.price;
         // Already his: the equipped weapon, or kevlar he is wearing. Neither
         // row may talk about money, and buying it again must not spend any.
-        const bool owned = item.isArmour ? m_playerArmour > 0.0f : item.id == m_arsenal.current().id;
+        int carriedGrenades = 0;
+        int maxGrenades = 0;
+        if (item.isGrenade) {
+            carriedGrenades = item.grenadeKind == GrenadeKind::Smoke ? m_smokeGrenades
+                                                                     : m_flashGrenades;
+            maxGrenades = item.grenadeKind == GrenadeKind::Smoke ? BuyMenu::kMaxSmoke
+                                                                 : BuyMenu::kMaxFlash;
+        }
+        const bool owned = item.isGrenade
+                               ? carriedGrenades >= maxGrenades
+                               : (item.isArmour ? m_playerArmour > 0.0f
+                                                : item.id == m_arsenal.current().id);
 
         m_overlay.drawRect(cardX, cardY, cardWidth, cardHeight,
                            selected ? glm::vec4(0.10f, 0.12f, 0.15f, 0.98f) : theme.panelDeep);
@@ -1302,7 +1485,12 @@ void GameApp::drawBuyMenu() {
         // The state sits on the price row, where the eye already is.
         std::string state;
         glm::vec4 stateColour = theme.textFaint;
-        if (owned) {
+        if (item.isGrenade) {
+            char carried[16];
+            std::snprintf(carried, sizeof(carried), "%d / %d", carriedGrenades, maxGrenades);
+            state = owned ? "FULL" : carried;
+            stateColour = owned ? theme.good : theme.textDim;
+        } else if (owned) {
             state = item.isArmour ? "WORN" : "IN HAND";
             stateColour = theme.good;
         } else if (!affordable) {
@@ -1325,11 +1513,27 @@ void GameApp::drawBuyMenu() {
         const BuyItem& item = m_buyMenu.item(m_buyIndex);
         std::string name = item.label;
         for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        const bool owned = item.isArmour ? m_playerArmour > 0.0f : item.id == m_arsenal.current().id;
+        int carriedGrenades = 0;
+        int maxGrenades = 0;
+        if (item.isGrenade) {
+            carriedGrenades = item.grenadeKind == GrenadeKind::Smoke ? m_smokeGrenades
+                                                                     : m_flashGrenades;
+            maxGrenades = item.grenadeKind == GrenadeKind::Smoke ? BuyMenu::kMaxSmoke
+                                                                 : BuyMenu::kMaxFlash;
+        }
+        const bool full = item.isGrenade && carriedGrenades >= maxGrenades;
+        const bool owned = item.isGrenade
+                               ? full
+                               : (item.isArmour ? m_playerArmour > 0.0f
+                                                : item.id == m_arsenal.current().id);
         std::snprintf(buffer, sizeof(buffer), "%s   %s", name.c_str(),
-                      owned ? "ALREADY EQUIPPED"
-                            : (m_playerMoney >= item.price ? "ENTER OR CLICK TO BUY"
-                                                           : "NOT ENOUGH MONEY"));
+                      item.isGrenade
+                          ? (full ? "FULL"
+                                  : (m_playerMoney >= item.price ? "ENTER OR CLICK TO BUY"
+                                                                 : "NOT ENOUGH MONEY"))
+                          : (owned ? "ALREADY EQUIPPED"
+                                   : (m_playerMoney >= item.price ? "ENTER OR CLICK TO BUY"
+                                                                  : "NOT ENOUGH MONEY")));
         uiText(m_overlay, theme, x + theme.px(18.0f), footerY + theme.px(6.0f),
                owned ? theme.good : (m_playerMoney >= item.price ? theme.text : theme.textDim),
                buffer, 0.70f);
@@ -1485,6 +1689,18 @@ void GameApp::buildOverlay() {
         m_overlay.drawTextShadowed(static_cast<float>(width) - ammoWidth - 20.0f,
                                    static_cast<float>(height) - 62.0f,
                                    glm::vec4(0.78f, 0.80f, 0.84f, 1.0f), reserve, 0.62f);
+        // What is left in the kit, on the same side as the ammo so the eye finds
+        // it without hunting.
+        char grenades[64];
+        std::snprintf(grenades, sizeof(grenades), "SMOKE %d    FLASH %d", m_smokeGrenades,
+                      m_flashGrenades);
+        const float grenadeWidth = m_overlay.measureTextWidth(grenades, 0.62f);
+        m_overlay.drawTextShadowed(static_cast<float>(width) - grenadeWidth - 24.0f,
+                                   static_cast<float>(height) - 126.0f,
+                                   m_smokeGrenades > 0 || m_flashGrenades > 0
+                                       ? glm::vec4(0.80f, 0.84f, 0.88f, 1.0f)
+                                       : glm::vec4(0.62f, 0.66f, 0.70f, 1.0f),
+                                   grenades, 0.62f);
         if (m_arsenal.reloading()) {
             const float barWidth = 120.0f;
             m_overlay.drawRect(static_cast<float>(width) - barWidth - 24.0f,
@@ -1527,6 +1743,15 @@ void GameApp::buildOverlay() {
         }
     }
 
+    if (m_flashBlind > 0.0f && m_flashPeak > 0.0f) {
+        // A flash whites the view out hard and then lets it back slowly, which
+        // is what makes it a blind and not a tint.
+        const float strength = std::clamp(m_flashBlind / m_flashPeak, 0.0f, 1.0f);
+        const float wash = strength * strength * 0.97f;
+        m_overlay.drawRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height),
+                           glm::vec4(1.0f, 0.99f, 0.96f, wash));
+    }
+
     if (!m_showDebugOverlay) {
         m_console.draw(m_overlay, width, height);
         return;
@@ -1541,7 +1766,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  v1.4.0"
+                               kCombatEnabled ? kVersionLabel
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
@@ -1660,6 +1885,10 @@ void GameApp::drawFrame() {
     // Tracers are a debugging aid, not part of the clean HUD: they follow the
     // same setting as the rest of the overlay.
     if (m_showDebugOverlay) m_lines.render(m_camera);
+
+    // Smoke and flash bursts sit in the world with the depth buffer still live,
+    // so a cloud reads as a volume in the level and still hides behind walls.
+    drawSmoke();
 
     // Held weapon, built from parts in view space after the depth buffer is
     // cleared so it never clips into the world. The proportions come from the
@@ -2069,6 +2298,7 @@ void GameApp::updateBots(float stepSeconds) {
 
     m_botShots.clear();
     const bool roundLive = m_round.phase() == RoundPhase::Live;
+    for (Bot& bot : m_bots) bot.setSmokeField(&m_grenades.clouds());
     for (size_t i = 0; i < m_bots.size(); ++i) {
         std::vector<BotShot>* shots = roundLive ? &m_botShots : nullptr;
         m_bots[i].update(stepSeconds, m_nav, m_world, m_actors, static_cast<int>(i) + 1, shots);
@@ -2254,6 +2484,13 @@ void GameApp::beginRoundSpawns() {
     m_previousPitchDegrees = m_player.pitch();
     m_playerHealth = 100;
     m_playerAlive = true;
+    // Grenades are bought per round like the rest of the kit.
+    m_smokeGrenades = 0;
+    m_flashGrenades = 0;
+    m_grenades.clear();
+    m_flashVisuals.clear();
+    m_flashBlind = 0.0f;
+    m_flashPeak = 0.0f;
     m_bombCarrier = swapped ? (static_cast<std::size_t>(m_allyCount) < m_bots.size() ? m_allyCount : -2) : -1;
     m_dropper = -2;
     m_pickupCooldown = 0;
@@ -3022,6 +3259,228 @@ int GameApp::runBombFlow(double maxSeconds) {
     return failures;
 }
 
+int GameApp::runGrenadeFlow(double maxSeconds) {
+    // The real simulation, no drawing: buy the grenades in the buy phase, throw
+    // them for real, and let the real bots react.
+    m_cursorCaptured = true;
+    setScreen(Screen::Playing);
+    const double step = m_fixedClock.step();
+    Input& input = m_window.input();
+    int failures = 0;
+    const auto check = [&](const char* what, bool ok) {
+        SF_INFO("GRENADEFLOW %s: %s", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+    const auto tick = [&](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            processInput(step);
+            simulate(step);
+        }
+    };
+
+    int smokeIndex = -1;
+    int flashIndex = -1;
+    for (std::size_t i = 0; i < m_buyMenu.itemCount(); ++i) {
+        if (m_buyMenu.item(i).id == "smoke") smokeIndex = static_cast<int>(i);
+        if (m_buyMenu.item(i).id == "flash") flashIndex = static_cast<int>(i);
+    }
+    check("the buy menu sells a smoke and a flash", smokeIndex >= 0 && flashIndex >= 0);
+
+    enum class Stage { Buy, Live, Look, Smoke, SmokeSight, Flash, FlashBlind, Expire, Done };
+    Stage stage = Stage::Buy;
+    double stageTime = 0.0;
+    double elapsed = 0.0;
+    bool sawPlayerBefore = false;
+    bool smokeThrown = false;
+    bool blindSeen = false;
+    float blindSeconds = 0.0f;
+    glm::vec3 cloudCentre(0.0f);
+    glm::vec3 botFeet(0.0f);
+
+    while (m_running && elapsed < maxSeconds && stage != Stage::Done) {
+        m_playerHealth = 100.0f;
+        m_playerAlive = true;
+        input.injectKey(Key::F, false);
+        input.injectKey(Key::V, false);
+        stageTime += step;
+        elapsed += step;
+
+        switch (stage) {
+            case Stage::Buy: {
+                if (m_round.phase() != RoundPhase::Buy) break;
+                const int moneyBefore = m_playerMoney;
+                if (smokeIndex >= 0) buyItem(static_cast<std::size_t>(smokeIndex));
+                if (flashIndex >= 0) buyItem(static_cast<std::size_t>(flashIndex));
+                check("buying a smoke and a flash takes their two prices",
+                      m_playerMoney == moneyBefore - BuyMenu::kSmokePrice - BuyMenu::kFlashPrice);
+                check("the smoke and the flash are carried", m_smokeGrenades == 1 && m_flashGrenades == 1);
+                // Buying the same smoke twice must be refused, not charged.
+                const int moneyAfter = m_playerMoney;
+                if (smokeIndex >= 0) buyItem(static_cast<std::size_t>(smokeIndex));
+                check("a second smoke is refused and costs nothing",
+                      m_playerMoney == moneyAfter && m_smokeGrenades == 1);
+                stage = Stage::Live;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::Live: {
+                if (m_round.phase() != RoundPhase::Live) {
+                    tick(1);
+                    break;
+                }
+                // Stand in the open at site A, put one defender straight ahead
+                // and let the real bot perception decide what it can see.
+                const glm::vec3 stand = m_bombSites.siteA + glm::vec3(0.6f, 0.0f, 0.6f);
+                // Pick a facing with a clear 14 m of walkable floor in front of
+                // the player, so the test measures smoke and not a wall.
+                float chosenYaw = 225.0f;
+                glm::vec3 chosenFeet = stand;
+                bool found = false;
+                for (int attempt = 0; attempt < 8 && !found; ++attempt) {
+                    const float yaw = 225.0f + static_cast<float>(attempt) * 45.0f;
+                    const glm::vec3 forward = viewForward(yaw, -4.0f);
+                    const glm::vec3 probe = stand + glm::vec3(0.0f, 1.62f, 0.0f) + forward * 14.0f;
+                    const glm::vec3 snapped =
+                        m_nav.nearestWalkable(glm::vec3(probe.x, stand.y, probe.z));
+                    if (glm::length(snapped - glm::vec3(probe.x, stand.y, probe.z)) > 1.5f) continue;
+                    const glm::vec3 eye = stand + glm::vec3(0.0f, 1.62f, 0.0f);
+                    const glm::vec3 target = snapped + glm::vec3(0.0f, 1.62f, 0.0f);
+                    const glm::vec3 toTarget = target - eye;
+                    const float distance = glm::length(toTarget);
+                    RayHit hit;
+                    if (m_world.raycast(eye, toTarget / distance, distance, &hit) && hit.hit) continue;
+                    chosenYaw = yaw;
+                    chosenFeet = snapped;
+                    found = true;
+                }
+                SF_INFO("GRENADEFLOW stand %.1f %.1f %.1f yaw %.0f bot at %.1f %.1f %.1f clear=%d",
+                        stand.x, stand.y, stand.z, chosenYaw, chosenFeet.x, chosenFeet.y,
+                        chosenFeet.z, found ? 1 : 0);
+                m_player.teleport(stand, chosenYaw, -4.0f);
+                m_previousEyePosition = m_player.eyePosition();
+                m_previousYawDegrees = m_player.yaw();
+                m_previousPitchDegrees = m_player.pitch();
+                botFeet = chosenFeet;
+                if (!m_bots.empty()) {
+                    m_bots[0].setTeam(RoundManager::kDefendingTeam);
+                    const glm::vec3 toPlayer = m_player.feetPosition() - botFeet;
+                    const float yaw = degreesf(std::atan2(toPlayer.z, toPlayer.x));
+                    m_bots[0].spawn(botFeet, yaw);
+                }
+                stage = Stage::Look;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::Look: {
+                tick(30);
+                sawPlayerBefore = !m_bots.empty() && m_bots[0].canSeeTarget();
+                check("the bot can see the player with clear air between them", sawPlayerBefore);
+                if (!sawPlayerBefore) {
+                    stage = Stage::Done;
+                    break;
+                }
+                stage = Stage::Smoke;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::Smoke: {
+                if (stageTime < step * 1.5) {
+                    input.injectKey(Key::F, true);
+                    processInput(step);
+                    simulate(step);
+                    input.injectKey(Key::F, false);
+                    break;
+                }
+                if (!smokeThrown) {
+                    smokeThrown = true;
+                    check("the smoke leaves the hand and is taken off the count",
+                          m_smokeGrenades == 0);
+                }
+                tick(1);
+                if (!m_grenades.clouds().empty()) {
+                    cloudCentre = m_grenades.clouds().front().center;
+                    const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
+                    const float distance = glm::length(cloudCentre - m_player.eyePosition());
+                    const float side = glm::dot(cloudCentre - m_player.eyePosition(), forward);
+                    SF_INFO("GRENADEFLOW smoke cloud %.1fm away, %.1fm along the view", distance,
+                            side);
+                    check("the smoke cloud lands in front of the player and short of the bot",
+                          side > 2.0f && side < glm::length(botFeet - m_player.feetPosition()));
+                    stage = Stage::SmokeSight;
+                    stageTime = 0.0;
+                    break;
+                }
+                if (stageTime > 8.0) {
+                    check("the smoke cloud went up", false);
+                    stage = Stage::Done;
+                }
+                break;
+            }
+            case Stage::SmokeSight: {
+                // Let the cloud fill out, then give the bot a few steps to lose
+                // the player behind it.
+                if (stageTime < 2.0) {
+                    tick(1);
+                    break;
+                }
+                tick(20);
+                const bool stillSees = !m_bots.empty() && m_bots[0].canSeeTarget();
+                const float coverage = smokeCoverage(m_grenades.clouds(), m_player.eyePosition(),
+                                                     m_bots.empty() ? m_player.eyePosition()
+                                                                    : m_bots[0].eyePosition());
+                SF_INFO("GRENADEFLOW smoke covers %.0f%% of the sight line", coverage * 100.0f);
+                check("the bot loses the player through the smoke", !stillSees);
+                check("the smoke covers a real slice of the sight line", coverage > 0.35f);
+                stage = Stage::Flash;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::Flash: {
+                if (stageTime < step * 1.5) {
+                    input.injectKey(Key::V, true);
+                    processInput(step);
+                    simulate(step);
+                    input.injectKey(Key::V, false);
+                    break;
+                }
+                check("the flash leaves the hand and is taken off the count", m_flashGrenades == 0);
+                stage = Stage::FlashBlind;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::FlashBlind: {
+                tick(1);
+                if (!m_bots.empty() && m_bots[0].blindTimer() > 0.0f) {
+                    blindSeen = true;
+                    blindSeconds = m_bots[0].blindTimer();
+                }
+                if (blindSeen || stageTime > 4.0) {
+                    SF_INFO("GRENADEFLOW bot blind for %.2fs, player blind for %.2fs", blindSeconds,
+                            m_flashBlind);
+                    check("the flash blinds the bot", blindSeen);
+                    check("the flash blinds the player too", m_flashBlind > 0.0f);
+                    stage = Stage::Expire;
+                    stageTime = 0.0;
+                }
+                break;
+            }
+            case Stage::Expire: {
+                tick(1);
+                if (stageTime > m_grenades.spec().smokeLife + 4.0) {
+                    check("the smoke is gone once its life is up", m_grenades.clouds().empty());
+                    stage = Stage::Done;
+                }
+                break;
+            }
+            case Stage::Done:
+                break;
+        }
+    }
+    if (stage != Stage::Done) check("the grenade flow finished inside the time limit", false);
+    SF_INFO("GRENADEFLOW_RESULT failures=%d elapsed=%.1f", failures, elapsed);
+    return failures;
+}
+
 void GameApp::applyScriptedInput(double simulatedTime) {
     Input& input = m_window.input();
 
@@ -3318,6 +3777,54 @@ int GameApp::run(const AppOptions& options) {
             setScreen(Screen::Playing);
             m_buyMenuOpen = true;
             m_buyIndex = 1;
+        } else if (options.screenshotScreen == "smoke" ||
+                   options.screenshotScreen == "flash") {
+            // A real canister, thrown by the real throw path and captured once it
+            // has gone off, so the frame is the game and not a mock-up.
+            setScreen(Screen::Playing);
+            m_cursorCaptured = true;
+            const bool wantFlash = options.screenshotScreen == "flash";
+            m_smokeGrenades = wantFlash ? 0 : 1;
+            m_flashGrenades = wantFlash ? 1 : 0;
+            const double step = m_fixedClock.step();
+            double elapsed = 0.0;
+            while (m_running && elapsed < 20.0 && m_round.phase() != RoundPhase::Live) {
+                processInput(step);
+                simulate(step);
+                elapsed += step;
+            }
+            // Face the open lane from the spawn, so the frame shows the grenade
+            // going off in the open instead of behind a corner.
+            {
+                const glm::vec3 stand = m_player.feetPosition();
+                for (int attempt = 0; attempt < 12; ++attempt) {
+                    const float yaw = static_cast<float>(attempt) * 30.0f;
+                    const glm::vec3 forward = viewForward(yaw, -6.0f);
+                    const glm::vec3 probe = stand + glm::vec3(0.0f, 1.62f, 0.0f) + forward * 11.0f;
+                    const glm::vec3 snapped =
+                        m_nav.nearestWalkable(glm::vec3(probe.x, stand.y, probe.z));
+                    if (glm::length(snapped - glm::vec3(probe.x, stand.y, probe.z)) > 1.2f) continue;
+                    const glm::vec3 eye = stand + glm::vec3(0.0f, 1.62f, 0.0f);
+                    const glm::vec3 target = snapped + glm::vec3(0.0f, 1.2f, 0.0f);
+                    const glm::vec3 toTarget = target - eye;
+                    const float distance = glm::length(toTarget);
+                    RayHit hit;
+                    if (m_world.raycast(eye, toTarget / distance, distance, &hit) && hit.hit) continue;
+                    m_player.teleport(stand, yaw, -6.0f);
+                    m_previousEyePosition = m_player.eyePosition();
+                    m_previousYawDegrees = m_player.yaw();
+                    m_previousPitchDegrees = m_player.pitch();
+                    break;
+                }
+            }
+            throwGrenade(wantFlash ? GrenadeKind::Flash : GrenadeKind::Smoke);
+            // The flash frame is taken just after the burst goes off, which is
+            // the moment the screen whites out.
+            const double settle = wantFlash ? 2.02 : 3.9;
+            for (double t = 0.0; t < settle; t += step) {
+                processInput(step);
+                simulate(step);
+            }
         } else if (options.screenshotScreen == "matchover") {
             // A finished match, not an empty one: the panel shows the score, the
             // outcome and the rounds played, so play the match out first.
@@ -3344,6 +3851,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.checkKeys) {
         const int failures = runKeyChecks();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.grenadeFlow) {
+        const int failures = runGrenadeFlow(400.0);
         shutdown();
         return failures == 0 ? 0 : 1;
     }

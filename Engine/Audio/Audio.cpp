@@ -20,7 +20,7 @@ const char* const kSoundNames[] = {
     "machinegun-shot", "knife-swing", "dry-fire",  "reload",       "hit-marker",
     "kill-marker", "footstep",     "jump",        "land",         "bomb-beep",
     "bomb-planted", "bomb-defused", "round-start", "round-win",   "round-lose",
-    "purchase"};
+    "purchase",     "smoke-pop",   "flash-bang"};
 
 ma_device g_device;
 bool g_deviceReady = false;

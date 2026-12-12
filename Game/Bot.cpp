@@ -124,7 +124,11 @@ void Bot::updatePerception(const NavMesh& nav, const CollisionWorld& world,
 
     int bestIndex = -1;
     float bestDistance = 0.0f;
-    for (size_t i = 0; i < actors.size(); ++i) {
+    // A flash leaves nothing to see: the sight loop is skipped entirely while
+    // the bot is blind, but its ears still work, so it can still be led by a
+    // noise it heard before the burst.
+    const bool canLook = m_blindTimer <= 0.0f;
+    for (size_t i = 0; canLook && i < actors.size(); ++i) {
         if (static_cast<int>(i) == selfIndex) continue;
         const ActorView& actor = actors[i];
         if (!actor.alive) continue;
@@ -140,6 +144,12 @@ void Bot::updatePerception(const NavMesh& nav, const CollisionWorld& world,
         RayHit hit;
         if (eyeDistance > 1e-4f &&
             world.raycast(origin, toEye / eyeDistance, eyeDistance, &hit)) {
+            continue;
+        }
+        // Smoke between the two is sight lost, not a wall: the bot keeps the
+        // last place it saw the target and searches there.
+        if (m_smokeField != nullptr && !m_smokeField->empty() &&
+            smokeBlocksSight(*m_smokeField, origin, actor.eye)) {
             continue;
         }
         if (bestIndex < 0 || distance < bestDistance) {
@@ -429,6 +439,7 @@ void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
 void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
                  const std::vector<ActorView>& actors, int selfIndex,
                  std::vector<BotShot>* shots) {
+    if (m_blindTimer > 0.0f) m_blindTimer = std::max(0.0f, m_blindTimer - deltaSeconds);
     updatePerception(nav, world, actors, selfIndex);
     updateState(deltaSeconds, nav, world, actors);
     if (m_state == BotState::Dead) {

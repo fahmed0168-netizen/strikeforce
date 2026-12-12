@@ -9,7 +9,7 @@ missing. The nine stages below are the plan we are working through; a stage is o
 | # | Stage | State | Evidence |
 | --- | --- | --- | --- |
 | 1 | Bomb pickup/drop and halftime side switch | done | `--bomb-flow` check: 16/16 checks, `Tests/test_engine.cpp` round tests |
-| 2 | Smoke and flash effects, bots that react | not started | - |
+| 2 | Smoke and flash effects, bots that react | built | smoke blocks bot sight, flash blinds player and bots |
 | 3 | Positional audio for footsteps, gunfire, reloads | not started | audio is mono, distance-attenuated only |
 | 4 | Ground weapon pickup and drop | not started | - |
 | 5 | Selectable bot difficulty | not started | bots use one fixed `BotConfig` |

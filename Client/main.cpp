@@ -80,6 +80,8 @@ int main(int argc, char** argv) {
             options.simulateMatchSeconds = std::atof(value);
         } else if (argument == "--bomb-flow") {
             options.bombFlow = true;
+        } else if (argument == "--grenade-flow") {
+            options.grenadeFlow = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

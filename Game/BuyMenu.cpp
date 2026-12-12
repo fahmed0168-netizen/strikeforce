@@ -20,6 +20,22 @@ void BuyMenu::build(const WeaponDatabase& database) {
     armour.price = kArmourPrice;
     armour.isArmour = true;
     m_items.push_back(armour);
+
+    BuyItem smoke;
+    smoke.id = "smoke";
+    smoke.label = "SMOKE";
+    smoke.price = kSmokePrice;
+    smoke.isGrenade = true;
+    smoke.grenadeKind = GrenadeKind::Smoke;
+    m_items.push_back(smoke);
+
+    BuyItem flash;
+    flash.id = "flash";
+    flash.label = "FLASHBANG";
+    flash.price = kFlashPrice;
+    flash.isGrenade = true;
+    flash.grenadeKind = GrenadeKind::Flash;
+    m_items.push_back(flash);
 }
 
 std::string BuyMenu::purchase(size_t index, int* money) const {

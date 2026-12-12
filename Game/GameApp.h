@@ -9,6 +9,7 @@
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
 #include "Game/Economy.h"
+#include "Game/Grenades.h"
 #include "Audio/Audio.h"
 #include "Game/BuyMenu.h"
 #include "Game/CharacterModel.h"
@@ -27,6 +28,7 @@
 #include "Renderer/DebugOverlay.h"
 #include "Renderer/Ui.h"
 #include "Renderer/LineRenderer.h"
+#include "Renderer/SmokeRenderer.h"
 #include "Renderer/Renderer.h"
 #include "Scene/Scene.h"
 
@@ -61,6 +63,7 @@ struct AppOptions {
     bool captureWeapons = false;
     /// Runs the bomb and halftime acceptance check without drawing.
     bool bombFlow = false;
+    bool grenadeFlow = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -109,7 +112,9 @@ private:
     void updateMenuInput();
     void drawMenu();
     void drawBuyMenu();
-    void drawBindings(const UiTheme& theme, float x, float y, float width);
+    /// Draws the key panels and returns the height they need, so the row under
+    /// them never lands on top of one.
+    float drawBindings(const UiTheme& theme, float x, float y, float width);
     bool buyItem(std::size_t index);
     /// Screen-space rectangles of the last frame's rows and cards, so the mouse
     /// hit tests the same layout that was drawn.
@@ -147,6 +152,12 @@ private:
     int playerRole() const { return m_round.playerRole(); }
     /// Headless check of the bomb flow and the halftime switch.
     int runBombFlow(double maxSeconds);
+    /// Headless check of the grenades: smoke breaks a bot's line of sight, a
+    /// flash blinds it, and both wear off.
+    int runGrenadeFlow(double maxSeconds);
+    void throwGrenade(GrenadeKind kind);
+    void updateGrenades(float stepSeconds);
+    void drawSmoke();
     void updateRound(float stepSeconds);
     bool playerAtBombSite() const;
     bool playerAtBomb() const;
@@ -223,6 +234,23 @@ private:
     int m_allyCount = 2;
     float m_playerArmour = 0.0f;
     LineRenderer m_lines;
+    SmokeRenderer m_smoke;
+    GrenadeSystem m_grenades;
+    /// Grenades carried into the round, bought in the buy phase.
+    int m_smokeGrenades = 0;
+    int m_flashGrenades = 0;
+    /// How much of a flash is still in the player's eyes, in seconds.
+    float m_flashBlind = 0.0f;
+    float m_flashPeak = 0.0f;
+    bool m_smokeThrowEdge = false;
+    bool m_flashThrowEdge = false;
+    struct FlashVisual {
+        glm::vec3 position{0.0f};
+        float age = 0.0f;
+    };
+    std::vector<FlashVisual> m_flashVisuals;
+    /// Clouds alive last step, so the pop sound fires once per canister.
+    std::size_t m_cloudsSeen = 0;
     ArenaHandles m_arenaHandles;
 
     /// One held-weapon mesh per weapon in the database, built once at start up

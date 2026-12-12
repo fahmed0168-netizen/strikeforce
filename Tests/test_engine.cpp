@@ -15,6 +15,8 @@
 #include "Core/Time.h"
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
+#include "Game/Grenades.h"
+#include "Game/SmokeField.h"
 #include "Game/CombatSystem.h"
 #include "Game/Economy.h"
 #include "Game/Round.h"
@@ -945,8 +947,24 @@ void testBuyMenuPricesAndRefusals() {
 
     sf::BuyMenu menu;
     menu.build(database);
-    // Six weapons are for sale plus armour; the knife is carried, not bought.
-    CHECK(menu.itemCount() == 7);
+    // Six weapons, armour, a smoke and a flash; the knife is carried, not bought.
+    CHECK(menu.itemCount() == 9);
+
+    std::size_t armourIndex = 0;
+    std::size_t smokeIndex = 0;
+    std::size_t flashIndex = 0;
+    for (std::size_t i = 0; i < menu.itemCount(); ++i) {
+        if (menu.item(i).id == "armour") armourIndex = i;
+        if (menu.item(i).id == "smoke") smokeIndex = i;
+        if (menu.item(i).id == "flash") flashIndex = i;
+    }
+    CHECK(menu.item(armourIndex).isArmour);
+    CHECK(menu.item(smokeIndex).isGrenade);
+    CHECK(menu.item(smokeIndex).grenadeKind == sf::GrenadeKind::Smoke);
+    CHECK(menu.item(smokeIndex).price == sf::BuyMenu::kSmokePrice);
+    CHECK(menu.item(flashIndex).isGrenade);
+    CHECK(menu.item(flashIndex).grenadeKind == sf::GrenadeKind::Flash);
+    CHECK(menu.item(flashIndex).price == sf::BuyMenu::kFlashPrice);
 
     int money = 2700;
     CHECK(menu.purchase(1, &money) == "rifle");
@@ -956,15 +974,21 @@ void testBuyMenuPricesAndRefusals() {
     CHECK(menu.purchase(1, &money).empty());
     CHECK(money == 0);
 
-    // Armour is the last row and costs what it says.
+    // Armour costs what it says.
     money = 700;
-    CHECK(menu.purchase(menu.itemCount() - 1, &money) == "armour");
+    CHECK(menu.purchase(armourIndex, &money) == "armour");
     CHECK(money == 700 - sf::BuyMenu::kArmourPrice);
 
     // A wallet of 649 cannot buy armour.
     money = sf::BuyMenu::kArmourPrice - 1;
-    CHECK(menu.purchase(menu.itemCount() - 1, &money).empty());
+    CHECK(menu.purchase(armourIndex, &money).empty());
     CHECK(money == sf::BuyMenu::kArmourPrice - 1);
+
+    // The grenades are bought the same way as anything else.
+    money = 800;
+    CHECK(menu.purchase(smokeIndex, &money) == "smoke");
+    CHECK(menu.purchase(flashIndex, &money) == "flash");
+    CHECK(money == 800 - sf::BuyMenu::kSmokePrice - sf::BuyMenu::kFlashPrice);
 
     // Out of range and a null wallet are refused rather than crashing.
     money = 5000;
@@ -1599,6 +1623,181 @@ void testBombDropPickupAndHalftime() {
     CHECK(round.matchWinner() == round.playerRole());
 }
 
+void testSmokeCloudCoversTheSightLine() {
+    std::vector<sf::SmokeCloud> clouds;
+    const glm::vec3 eye(0.0f, 1.6f, 0.0f);
+    const glm::vec3 target(0.0f, 1.6f, 20.0f);
+    CHECK(sf::smokeCoverage(clouds, eye, target) == 0.0f);
+    CHECK(!sf::smokeBlocksSight(clouds, eye, target));
+
+    sf::SmokeCloud cloud;
+    cloud.center = glm::vec3(0.0f, 1.2f, 10.0f);
+    cloud.radius = 4.0f;
+    cloud.age = 2.0f;   // past the grow time, so it is at full size
+    clouds.push_back(cloud);
+    const float through = sf::smokeCoverage(clouds, eye, target);
+    CHECK(through > 0.3f);
+    CHECK(sf::smokeBlocksSight(clouds, eye, target));
+
+    // A cloud well to the side of the line covers nothing.
+    clouds.clear();
+    cloud.center = glm::vec3(30.0f, 1.2f, 10.0f);
+    clouds.push_back(cloud);
+    CHECK(sf::smokeCoverage(clouds, eye, target) == 0.0f);
+    CHECK(!sf::smokeBlocksSight(clouds, eye, target));
+
+    // A cloud still popping covers less than a full one, and it thins out at the
+    // end of its life instead of vanishing in one frame.
+    clouds.clear();
+    cloud.center = glm::vec3(0.0f, 1.2f, 10.0f);
+    cloud.age = 0.05f;
+    clouds.push_back(cloud);
+    const float early = sf::smokeCoverage(clouds, eye, target);
+    cloud.age = 2.0f;
+    clouds.clear();
+    clouds.push_back(cloud);
+    const float full = sf::smokeCoverage(clouds, eye, target);
+    CHECK(early < full);
+    cloud.age = cloud.lifetime - 0.2f;
+    clouds.clear();
+    clouds.push_back(cloud);
+    CHECK(sf::smokeCoverage(clouds, eye, target) < full);
+}
+
+void testGrenadeFliesPopsAndExpires() {
+    sf::CollisionWorld world = makeTestRoom();
+    sf::GrenadeSystem grenades;
+    CHECK(grenades.clouds().empty());
+    CHECK(grenades.throwGrenade(sf::GrenadeKind::Smoke, glm::vec3(0.0f, 1.6f, 0.0f),
+                                glm::vec3(0.0f, 0.2f, 1.0f), 0, true));
+    CHECK(grenades.grenades().size() == 1);
+    CHECK(grenades.smokeCount() == 1);
+
+    // Nothing happens before the fuse burns down.
+    for (int i = 0; i < 60; ++i) grenades.update(1.0f / 120.0f, world);
+    CHECK(grenades.clouds().empty());
+
+    // Then the cloud is there, on the ground, inside the room.
+    for (int i = 0; i < 400 && grenades.clouds().empty(); ++i)
+        grenades.update(1.0f / 120.0f, world);
+    CHECK(grenades.clouds().size() == 1);
+    CHECK(grenades.grenades().empty());
+    if (!grenades.clouds().empty()) {
+        const sf::SmokeCloud& cloud = grenades.clouds().front();
+        CHECK(cloud.center.y >= 0.0f && cloud.center.y < 1.0f);
+        CHECK(std::fabs(cloud.center.x) < 10.0f && std::fabs(cloud.center.z) < 10.0f);
+        CHECK(cloud.fullness() > 0.0f);
+    }
+
+    // The smoke is gone once its life runs out.
+    for (int i = 0; i < 120 * 25 && !grenades.clouds().empty(); ++i)
+        grenades.update(1.0f / 120.0f, world);
+    CHECK(grenades.clouds().empty());
+}
+
+void testGrenadeBouncesOffAWall() {
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-5.0f, -1.0f, -5.0f, 5.0f, 0.0f, 5.0f));   // floor
+    world.addBox(makeBox(-5.0f, 0.0f, 3.6f, 5.0f, 4.0f, 4.0f));     // wall at z = 3.6
+    sf::GrenadeSystem grenades;
+    grenades.throwGrenade(sf::GrenadeKind::Flash, glm::vec3(0.0f, 1.0f, 0.0f),
+                          glm::vec3(0.0f, 0.0f, 1.0f), 0, true);
+    float furthest = -100.0f;
+    for (int i = 0; i < 60; ++i) {
+        grenades.update(1.0f / 120.0f, world);
+        if (!grenades.grenades().empty())
+            furthest = std::max(furthest, grenades.grenades().front().position.z);
+    }
+    // It reached the wall but never passed through it.
+    CHECK(furthest > 2.0f);
+    CHECK(furthest < 3.6f);
+}
+
+void testFlashBlindsWhatItFaces() {
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-20.0f, -1.0f, -20.0f, 20.0f, 0.0f, 20.0f));
+    sf::FlashBurst burst;
+    burst.position = glm::vec3(0.0f, 1.5f, 8.0f);
+    burst.radius = 16.0f;
+    burst.peakSeconds = 3.4f;
+
+    const glm::vec3 eye(0.0f, 1.6f, 0.0f);
+    const float looking =
+        sf::GrenadeSystem::flashSeconds(burst, eye, glm::vec3(0.0f, 0.0f, 1.0f), world);
+    const float away =
+        sf::GrenadeSystem::flashSeconds(burst, eye, glm::vec3(0.0f, 0.0f, -1.0f), world);
+    CHECK(looking > 1.0f);
+    CHECK(looking > away);
+    CHECK(away > 0.0f);   // a burst beside you still takes your sight
+
+    // Out of range is nothing at all.
+    burst.position = glm::vec3(0.0f, 1.5f, 40.0f);
+    CHECK(sf::GrenadeSystem::flashSeconds(burst, eye, glm::vec3(0.0f, 0.0f, 1.0f), world) == 0.0f);
+
+    // And a wall between the burst and the eye blocks it.
+    burst.position = glm::vec3(0.0f, 1.5f, 8.0f);
+    world.addBox(makeBox(-5.0f, 0.0f, 3.6f, 5.0f, 4.0f, 4.0f));
+    CHECK(sf::GrenadeSystem::flashSeconds(burst, eye, glm::vec3(0.0f, 0.0f, 1.0f), world) == 0.0f);
+}
+
+void testBotCannotSeeThroughSmokeAndGoesBlind() {
+    sf::CollisionWorld world = makeTestRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+
+    sf::Bot bot;
+    bot.setTeam(1);
+    std::vector<sf::ActorView> actors(2);
+    actors[0].feet = glm::vec3(0.0f, 0.0f, -6.0f);
+    actors[0].eye = actors[0].feet + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[0].team = 0;
+    actors[0].isPlayer = true;
+    actors[0].alive = true;
+
+    const float step = 1.0f / 120.0f;
+    std::vector<sf::BotShot> shots;
+    const auto runSteps = [&](int count) {
+        for (int i = 0; i < count; ++i) {
+            shots.clear();
+            actors[1].feet = bot.feetPosition();
+            actors[1].eye = bot.eyePosition();
+            bot.update(step, nav, world, actors, 1, &shots);
+        }
+    };
+
+    // Bot at z = 6 facing -Z, so it looks straight at the player.
+    bot.spawn(glm::vec3(0.0f, 0.0f, 6.0f), 180.0f);
+    runSteps(20);
+    CHECK(bot.canSeeTarget());
+
+    // A cloud on the line between them takes that sight away.
+    std::vector<sf::SmokeCloud> clouds;
+    sf::SmokeCloud cloud;
+    cloud.center = glm::vec3(0.0f, 1.0f, 0.0f);
+    cloud.radius = 4.5f;
+    cloud.age = 2.0f;
+    clouds.push_back(cloud);
+    bot.setSmokeField(&clouds);
+    runSteps(20);
+    CHECK(!bot.canSeeTarget());
+
+    // Clear the air again and the sight comes back.
+    clouds.clear();
+    runSteps(20);
+    CHECK(bot.canSeeTarget());
+
+    // A flash takes the sight for a while, and it comes back on its own.
+    bot.applyFlash(0.5f);
+    CHECK(bot.blinded());
+    runSteps(10);
+    CHECK(!bot.canSeeTarget());
+    runSteps(120);
+    CHECK(!bot.blinded());
+    CHECK(bot.canSeeTarget());
+    bot.setSmokeField(nullptr);
+}
+
 int main() {
     sf::Log::setEchoToConsole(false);
     testTransform();
@@ -1641,6 +1840,11 @@ int main() {
     testRoundMatchEndsAndRestarts();
     testRoundAndEconomyAgree();
     testBombDropPickupAndHalftime();
+    testSmokeCloudCoversTheSightLine();
+    testGrenadeFliesPopsAndExpires();
+    testGrenadeBouncesOffAWall();
+    testFlashBlindsWhatItFaces();
+    testBotCannotSeeThroughSmokeAndGoesBlind();
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();

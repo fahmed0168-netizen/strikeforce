@@ -22,6 +22,7 @@ SOUND_ORDER = [
     "machinegun-shot", "knife-swing", "dry-fire", "reload", "hit-marker",
     "kill-marker", "footstep", "jump", "land", "bomb-beep", "bomb-planted",
     "bomb-defused", "round-start", "round-win", "round-lose", "purchase",
+    "smoke-pop", "flash-bang",
 ]
 
 

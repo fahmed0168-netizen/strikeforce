@@ -36,6 +36,8 @@ enum class SoundId {
     RoundWin,
     RoundLose,
     Purchase,
+    SmokePop,
+    FlashBang,
     Count
 };
 

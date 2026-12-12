@@ -431,6 +431,43 @@ void main() {
 }
 )SF";
 
+inline const char* kSmokeVertexSource = R"SF(#version 330 core
+// Camera-facing puffs for smoke clouds and flash bursts. The quads are built on
+// the CPU from the camera's right and up vectors, so the billboard costs nothing
+// on a card as small as a GT 210.
+layout(location = 0) in vec3 a_position;
+layout(location = 1) in vec2 a_uv;
+layout(location = 2) in vec4 a_color;
+
+uniform mat4 u_viewProj;
+
+out vec2 v_uv;
+out vec4 v_color;
+
+void main() {
+    v_uv = a_uv;
+    v_color = a_color;
+    gl_Position = u_viewProj * vec4(a_position, 1.0);
+}
+)SF";
+
+inline const char* kSmokeFragmentSource = R"SF(#version 330 core
+// A soft puff: the texture carries the shape, the vertex colour carries the
+// cloud's tint and how much of it is left.
+in vec2 v_uv;
+in vec4 v_color;
+out vec4 fragColor;
+
+uniform sampler2D u_texture;
+
+void main() {
+    float shape = texture(u_texture, v_uv).r;
+    float alpha = shape * v_color.a;
+    if (alpha < 0.004) discard;
+    fragColor = vec4(v_color.rgb, alpha);
+}
+)SF";
+
 inline const BuiltinShaderSource* builtinShaderSource(const char* name) {
     static const BuiltinShaderSource sources[] = {
         {"lit", kLitVertexSource, kLitFragmentSource},
@@ -439,6 +476,7 @@ inline const BuiltinShaderSource* builtinShaderSource(const char* name) {
         {"hud", kHudVertexSource, kHudFragmentSource},
         {"hudtext", kHudtextVertexSource, kHudtextFragmentSource},
         {"line", kLineVertexSource, kLineFragmentSource},
+        {"smoke", kSmokeVertexSource, kSmokeFragmentSource},
     };
     for (const BuiltinShaderSource& source : sources) {
         const char* a = source.name;

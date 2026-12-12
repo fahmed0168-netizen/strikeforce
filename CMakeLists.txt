@@ -85,7 +85,10 @@ set(SF_ENGINE_SOURCES
     Game/Economy.cpp
     Game/Round.cpp
     Game/BuyMenu.cpp
+    Game/SmokeField.cpp
+    Game/Grenades.cpp
     Engine/Renderer/LineRenderer.cpp
+    Engine/Renderer/SmokeRenderer.cpp
     Engine/Debug/FrameStats.cpp
 )
 

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
 #include <glm/glm.hpp>
 
 #include "AI/NavMesh.h"
+#include "Game/SmokeField.h"
 #include "Physics/Collision.h"
 
 namespace sf {
@@ -92,6 +94,16 @@ public:
                 const std::vector<ActorView>& actors, int selfIndex,
                 std::vector<BotShot>* shots);
 
+    /// The smoke that is in the air this step. The bot cannot see through it,
+    /// so a cloud dropped between it and the player breaks its line of sight
+    /// the same way a wall does.
+    void setSmokeField(const std::vector<SmokeCloud>* clouds) { m_smokeField = clouds; }
+
+    /// A flash went off in this bot's face: it is blind for this many seconds.
+    void applyFlash(float seconds) { m_blindTimer = std::max(m_blindTimer, seconds); }
+    float blindTimer() const { return m_blindTimer; }
+    bool blinded() const { return m_blindTimer > 0.0f; }
+
     /// Returns true when the damage killed the bot.
     bool applyDamage(float amount);
 
@@ -143,6 +155,8 @@ private:
     float m_pitchDegrees = 0.0f;
     float m_health = 100.0f;
     bool m_grounded = false;
+    float m_blindTimer = 0.0f;
+    const std::vector<SmokeCloud>* m_smokeField = nullptr;
 
     int m_team = 1;
     bool m_canSeeTarget = false;

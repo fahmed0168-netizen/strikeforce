@@ -3,6 +3,7 @@
 #include <string>
 #include <vector>
 
+#include "Game/Grenades.h"
 #include "Game/Weapons.h"
 
 namespace sf {
@@ -13,6 +14,8 @@ struct BuyItem {
     std::string label;
     int price = 0;
     bool isArmour = false;
+    bool isGrenade = false;
+    GrenadeKind grenadeKind = GrenadeKind::Smoke;
 };
 
 /// The buy menu: what is for sale, at what price, and whether a wallet can
@@ -21,6 +24,11 @@ struct BuyItem {
 class BuyMenu {
 public:
     static constexpr int kArmourPrice = 650;
+    static constexpr int kSmokePrice = 300;
+    static constexpr int kFlashPrice = 200;
+    /// How many of each grenade one player may carry into a round.
+    static constexpr int kMaxSmoke = 1;
+    static constexpr int kMaxFlash = 2;
 
     void build(const WeaponDatabase& database);
 
