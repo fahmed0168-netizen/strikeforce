@@ -251,6 +251,8 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     }
 
     m_litProgram.setInt("u_albedo", 0);
+    m_litProgram.setInt("u_normalMap", 1);
+    m_litProgram.setInt("u_roughnessMap", 2);
     m_litProgram.setInt("u_shadowMap", 1);
 
     if (m_shadowTexture) {
@@ -282,6 +284,11 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         m_litProgram.setFloat("u_uvScale", material.uvScale);
         m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
         m_litProgram.setInt("u_viewModelLight", 0);
+        m_litProgram.setInt("u_hasNormalMap", material.normalTexture != 0 ? 1 : 0);
+        m_litProgram.setInt("u_hasRoughnessMap", material.roughnessTexture != 0 ? 1 : 0);
+        m_litProgram.setFloat("u_normalStrength", material.normalStrength);
+        m_resources.texture(material.normalTexture).bind(1);
+        m_resources.texture(material.roughnessTexture).bind(2);
 
         const Texture& albedo = m_resources.texture(material.albedoTexture);
         albedo.bind(0);
@@ -330,6 +337,11 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
     m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
     m_litProgram.setInt("u_viewModelLight", 1);
+    m_litProgram.setInt("u_hasNormalMap", weaponMaterial.normalTexture != 0 ? 1 : 0);
+    m_litProgram.setInt("u_hasRoughnessMap", weaponMaterial.roughnessTexture != 0 ? 1 : 0);
+    m_litProgram.setFloat("u_normalStrength", weaponMaterial.normalStrength);
+    m_resources.texture(weaponMaterial.normalTexture).bind(1);
+    m_resources.texture(weaponMaterial.roughnessTexture).bind(2);
     // The key light is fixed in camera space, so it travels with the view.
     m_litProgram.setVec3("u_viewKeyDirection",
                          glm::normalize(glm::mat3(glm::inverse(view)) *

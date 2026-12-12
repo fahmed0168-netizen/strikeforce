@@ -1,5 +1,8 @@
 #include "Graphics/Texture.h"
 
+#include "Core/FileSystem.h"
+#include "Resources/BuiltinAssets.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -200,6 +203,38 @@ TextureData loadTextureFile(const std::string& path) {
     data.pixels.assign(pixels, pixels + static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
     stbi_image_free(pixels);
     return data;
+}
+
+TextureData loadTextureFromMemory(const void* data, int size) {
+    TextureData texture;
+    int width = 0, height = 0, channels = 0;
+    stbi_set_flip_vertically_on_load(0);
+    unsigned char* pixels = stbi_load_from_memory(static_cast<const stbi_uc*>(data), size, &width,
+                                                  &height, &channels, 4);
+    if (!pixels) {
+        SF_WARN("Could not decode a baked texture: %s", stbi_failure_reason());
+        return texture;
+    }
+    texture.width = width;
+    texture.height = height;
+    texture.pixels.assign(pixels,
+                          pixels + static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
+    stbi_image_free(pixels);
+    return texture;
+}
+
+TextureData loadTextureAsset(const std::string& name) {
+    const std::string path = fsutil::joinPath(
+        fsutil::joinPath(fsutil::assetRoot(), "Textures"), name + ".jpg");
+    TextureData texture = loadTextureFile(path);
+    if (texture.valid()) return texture;
+
+    for (int index = 0; index < builtin::textureCount(); ++index) {
+        const char* baked = builtin::textureName(index);
+        if (baked == nullptr || name != baked) continue;
+        return loadTextureFromMemory(builtin::textureData(index), builtin::textureSize(index));
+    }
+    return texture;
 }
 
 Texture::~Texture() { destroy(); }

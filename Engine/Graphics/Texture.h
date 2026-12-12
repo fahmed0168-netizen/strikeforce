@@ -47,6 +47,14 @@ TextureData hazardStripes(int size, const glm::vec3& first, const glm::vec3& sec
 /// Loads an image from disk (PNG/JPG/TGA) through stb_image.
 TextureData loadTextureFile(const std::string& path);
 
+/// Decodes an in-memory JPEG or PNG, used for the copies baked into the exe.
+TextureData loadTextureFromMemory(const void* data, int size);
+
+/// Loads `name` (no extension) from the asset root's Textures folder, falling
+/// back to the copy baked into the executable. Returns an empty TextureData
+/// only when neither exists, so a caller can keep a procedural fallback.
+TextureData loadTextureAsset(const std::string& name);
+
 /// GPU texture with mipmaps.
 class Texture {
 public:

@@ -29,6 +29,11 @@ struct MeshRenderer {
 
 struct Material {
     uint32_t albedoTexture = 0;
+    /// Tangent-space normal map (OpenGL convention, +Y up). 0 means none.
+    uint32_t normalTexture = 0;
+    /// Roughness map, sampled in the red channel. 0 means use the scalar.
+    uint32_t roughnessTexture = 0;
+    float normalStrength = 1.0f;
     glm::vec3 tint{1.0f};
     float roughness = 0.65f;
     float specular = 0.25f;

@@ -101,6 +101,33 @@ void addDoorFrame(Scene& scene, ArenaMeshes meshes, const ArenaMaterials& materi
              glm::vec3(x1 - x0, 0.55f, 0.92f), 0.0f, true, "door-lintel");
 }
 
+/// Loads a real texture set: the colour map plus its matching normal and
+/// roughness maps from the same source. Falls back to the procedural surface
+/// only when none of the files or baked copies are available.
+struct SurfaceSet {
+    uint32_t albedo = 0;
+    uint32_t normal = 0;
+    uint32_t roughness = 0;
+    bool usedRealTextures = false;
+};
+
+SurfaceSet loadSurface(GpuResources& resources, const std::string& name, bool useAnisotropy,
+                       const TextureData& proceduralAlbedo) {
+    SurfaceSet set;
+    const TextureData albedo = loadTextureAsset(name + "_diff");
+    if (albedo.valid()) {
+        set.albedo = resources.addTexture(albedo, useAnisotropy);
+        const TextureData normal = loadTextureAsset(name + "_nor");
+        if (normal.valid()) set.normal = resources.addTexture(normal, useAnisotropy);
+        const TextureData roughness = loadTextureAsset(name + "_rough");
+        if (roughness.valid()) set.roughness = resources.addTexture(roughness, useAnisotropy);
+        set.usedRealTextures = true;
+    } else {
+        set.albedo = resources.addTexture(proceduralAlbedo, useAnisotropy);
+    }
+    return set;
+}
+
 EntityId addBox(Scene& scene, CollisionWorld& world, ArenaMeshes meshes, uint32_t material,
                 const glm::vec3& position, const glm::vec3& scale, float yawDegrees = 0.0f,
                 bool castsShadow = true, const char* name = "box") {
@@ -162,41 +189,67 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
 
 {
     Material floor;
-    floor.albedoTexture = resources.addTexture(
-        textures::asphalt(1024, 1337u, glm::vec3(0.125f, 0.124f, 0.130f)), useAnisotropy);
-    floor.roughness = 0.95f;
-    floor.specular = 0.05f;
-    floor.bumpStrength = 0.40f;
-    floor.uvScale = 6.0f;
+    {
+        const SurfaceSet surface = loadSurface(
+            resources, "asphalt_02", useAnisotropy,
+            textures::asphalt(1024, 1337u, glm::vec3(0.125f, 0.124f, 0.130f)));
+        floor.albedoTexture = surface.albedo;
+        floor.normalTexture = surface.normal;
+        floor.roughnessTexture = surface.roughness;
+        floor.normalStrength = 0.85f;
+    }
+    floor.tint = glm::vec3(0.60f, 0.61f, 0.64f);
+    floor.roughness = 0.96f;
+    floor.specular = 0.015f;
+    floor.uvScale = 8.0f;
     materials->floor = scene.addMaterial(floor);
 }
 {
     Material wall;
-    wall.albedoTexture = resources.addTexture(
-        textures::brick(1024, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)), useAnisotropy);
-    wall.roughness = 0.90f;
+    {
+        const SurfaceSet surface = loadSurface(
+            resources, "brick_4", useAnisotropy,
+            textures::brick(1024, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)));
+        wall.albedoTexture = surface.albedo;
+        wall.normalTexture = surface.normal;
+        wall.roughnessTexture = surface.roughness;
+        wall.normalStrength = 1.0f;
+    }
+    wall.roughness = 0.88f;
     wall.specular = 0.08f;
-    wall.bumpStrength = 0.22f;
-    wall.uvScale = 7.0f;
+    wall.uvScale = 2.2f;
     materials->wall = scene.addMaterial(wall);
 }
 {
     Material metal;
-    metal.albedoTexture = resources.addTexture(
-        textures::corrugatedMetal(512, 4242u, glm::vec3(0.20f, 0.215f, 0.235f)), useAnisotropy);
-    metal.roughness = 0.66f;
-    metal.specular = 0.14f;
-    metal.uvScale = 1.2f;
+    {
+        const SurfaceSet surface = loadSurface(
+            resources, "corrugated_iron_02", useAnisotropy,
+            textures::corrugatedMetal(512, 4242u, glm::vec3(0.20f, 0.215f, 0.235f)));
+        metal.albedoTexture = surface.albedo;
+        metal.normalTexture = surface.normal;
+        metal.roughnessTexture = surface.roughness;
+        metal.normalStrength = 1.0f;
+    }
+    metal.roughness = 0.62f;
+    metal.specular = 0.16f;
+    metal.uvScale = 1.4f;
     materials->metal = scene.addMaterial(metal);
 }
 {
     Material crate;
-    crate.albedoTexture =
-        resources.addTexture(textures::planks(512, 777u, glm::vec3(0.46f, 0.31f, 0.17f)),
-                             useAnisotropy);
-    crate.roughness = 0.78f;
-    crate.specular = 0.12f;
-    crate.uvScale = 1.0f;
+    {
+        const SurfaceSet surface = loadSurface(
+            resources, "wood_planks_dirt", useAnisotropy,
+            textures::planks(512, 777u, glm::vec3(0.46f, 0.31f, 0.17f)));
+        crate.albedoTexture = surface.albedo;
+        crate.normalTexture = surface.normal;
+        crate.roughnessTexture = surface.roughness;
+        crate.normalStrength = 1.0f;
+    }
+    crate.roughness = 0.80f;
+    crate.specular = 0.10f;
+    crate.uvScale = 1.2f;
     materials->crate = scene.addMaterial(crate);
 }
 {
@@ -387,7 +440,7 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
     DirectionalLight& sun = scene.sun();
     sun.direction = glm::normalize(glm::vec3(-0.62f, -0.46f, -0.34f));
     sun.color = glm::vec3(1.0f, 0.93f, 0.80f);
-    sun.intensity = 2.00f;
+    sun.intensity = 1.80f;
 
     SpawnPoint spawn;
     spawn.feetPosition = glm::vec3(0.0f, 0.0f, 18.0f);
@@ -416,6 +469,7 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     Material heldWeaponMaterial;
     heldWeaponMaterial.albedoTexture = resources.addTexture(textures::gunmetal(512, 31337u),
                                                             useAnisotropy);
+    heldWeaponMaterial.bumpStrength = 0.18f;
     heldWeaponMaterial.roughness = 0.54f;
     heldWeaponMaterial.specular = 0.28f;
     heldWeaponMaterial.tint = glm::vec3(1.00f, 1.01f, 1.04f);

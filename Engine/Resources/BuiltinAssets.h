@@ -14,5 +14,12 @@ const char* soundName(int index);
 const void* soundData(int index);
 int soundSize(int index);
 
+/// Textures baked into the executable, so the map keeps its real surfaces even
+/// when the Assets folder is missing.
+int textureCount();
+const char* textureName(int index);
+const void* textureData(int index);
+int textureSize(int index);
+
 } // namespace builtin
 } // namespace sf

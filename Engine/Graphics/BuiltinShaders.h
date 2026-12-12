@@ -51,6 +51,11 @@ uniform sampler2D u_shadowMap;
 
 uniform vec3 u_tint;
 uniform vec3 u_emissive;
+uniform sampler2D u_normalMap;
+uniform sampler2D u_roughnessMap;
+uniform int u_hasNormalMap;
+uniform int u_hasRoughnessMap;
+uniform float u_normalStrength;
 uniform float u_roughness;
 uniform float u_specular;
 uniform float u_uvScale;
@@ -110,6 +115,25 @@ void main() {
     vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb * u_tint;
     vec3 normal = normalize(v_normal);
 
+    // Tangent frame derived from the surface itself, so a normal map works
+    // without a tangent attribute on the mesh.
+    if (u_hasNormalMap == 1) {
+        vec3 dp1 = dFdx(v_worldPosition);
+        vec3 dp2 = dFdy(v_worldPosition);
+        vec2 duv1 = dFdx(v_uv * u_uvScale);
+        vec2 duv2 = dFdy(v_uv * u_uvScale);
+        vec3 dp2perp = cross(dp2, normal);
+        vec3 dp1perp = cross(normal, dp1);
+        vec3 tangent = dp2perp * duv1.x + dp1perp * duv2.x;
+        vec3 bitangent = dp2perp * duv1.y + dp1perp * duv2.y;
+        float scale = inversesqrt(max(dot(tangent, tangent), dot(bitangent, bitangent)));
+        scale = max(scale, 1e-8);
+        mat3 tbn = mat3(tangent * scale, bitangent * scale, normal);
+        vec3 sampled = texture(u_normalMap, v_uv * u_uvScale).xyz * 2.0 - 1.0;
+        sampled.xy *= u_normalStrength;
+        normal = normalize(tbn * sampled);
+    }
+
     // Relief from the albedo's own detail: the height is the luminance, and the
     // screen space derivatives of the surface give a tangent frame, so no
     // tangent attribute and no second texture are needed.
@@ -132,8 +156,12 @@ void main() {
         shadow = sampleShadow(v_lightSpacePosition, ndotl);
     }
 
+    float roughness = u_roughness;
+    if (u_hasRoughnessMap == 1) {
+        roughness = texture(u_roughnessMap, v_uv * u_uvScale).r;
+    }
     vec3 halfVector = normalize(viewDirection - u_sunDirection);
-    float specularPower = mix(96.0, 6.0, clamp(u_roughness, 0.0, 1.0));
+    float specularPower = mix(96.0, 6.0, clamp(roughness, 0.0, 1.0));
     float specular = pow(max(dot(normal, halfVector), 0.0), specularPower) * u_specular;
 
     // Hemisphere ambient: sky above, bounce light from below, plus a small
