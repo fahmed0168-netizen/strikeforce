@@ -1255,7 +1255,7 @@ void GameApp::buildHeldWeapons() {
     // as more gunmetal.
     Material gloves;
     gloves.albedoTexture = resources.addTexture(
-        textures::sandbag(256, 4801u, glm::vec3(0.095f, 0.090f, 0.085f)), useAnisotropy);
+        textures::sandbag(256, 4801u, glm::vec3(0.30f, 0.285f, 0.27f)), useAnisotropy);
     gloves.roughness = 0.95f;
     gloves.specular = 0.04f;
     gloves.uvScale = 2.0f;

@@ -194,7 +194,6 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "asphalt_02", useAnisotropy,
             textures::asphalt(1024, 1337u, glm::vec3(0.125f, 0.124f, 0.130f)));
         floor.albedoTexture = surface.albedo;
-        floor.albedoSrgb = surface.usedRealTextures;
         floor.normalTexture = surface.normal;
         floor.roughnessTexture = surface.roughness;
         floor.normalStrength = 0.85f;
@@ -212,7 +211,6 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "brick_4", useAnisotropy,
             textures::brick(1024, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)));
         wall.albedoTexture = surface.albedo;
-        wall.albedoSrgb = surface.usedRealTextures;
         wall.normalTexture = surface.normal;
         wall.roughnessTexture = surface.roughness;
         wall.normalStrength = 1.0f;
@@ -229,7 +227,6 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "corrugated_iron_02", useAnisotropy,
             textures::corrugatedMetal(512, 4242u, glm::vec3(0.20f, 0.215f, 0.235f)));
         metal.albedoTexture = surface.albedo;
-        metal.albedoSrgb = surface.usedRealTextures;
         metal.normalTexture = surface.normal;
         metal.roughnessTexture = surface.roughness;
         metal.normalStrength = 1.0f;
@@ -246,7 +243,6 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
             resources, "wood_planks_dirt", useAnisotropy,
             textures::planks(512, 777u, glm::vec3(0.46f, 0.31f, 0.17f)));
         crate.albedoTexture = surface.albedo;
-        crate.albedoSrgb = surface.usedRealTextures;
         crate.normalTexture = surface.normal;
         crate.roughnessTexture = surface.roughness;
         crate.normalStrength = 1.0f;

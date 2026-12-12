@@ -14,7 +14,6 @@ uniform sampler2D u_shadowMap;
 uniform vec3 u_tint;
 uniform vec3 u_emissive;
 uniform sampler2D u_normalMap;
-uniform int u_hasAlbedoSrgb;
 uniform sampler2D u_roughnessMap;
 uniform int u_hasNormalMap;
 uniform int u_hasRoughnessMap;
@@ -78,12 +77,11 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
 }
 
 void main() {
-    // A photo albedo is sRGB and decodes to linear before lighting, so dark
-    // asphalt stays dark asphalt. Procedural textures are authored in display
-    // space and are used as they are.
-    vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb;
-    if (u_hasAlbedoSrgb == 1) albedo = pow(albedo, vec3(2.2));
-    albedo *= u_tint;
+    // Every albedo is a colour somebody looked at, so it is sRGB and decodes to
+    // linear before lighting. Without this a dark asphalt is lit as if it were
+    // mid grey, and the held weapon (whose texture is authored by the same eye)
+    // comes out brighter than the world it stands in.
+    vec3 albedo = pow(texture(u_albedo, v_uv * u_uvScale).rgb, vec3(2.2)) * u_tint;
     vec3 normal = normalize(v_normal);
 
     // Tangent frame derived from the surface itself, so a normal map works
@@ -162,9 +160,11 @@ void main() {
         float key = max(dot(normal, keyDirection), 0.0);
         float upness = clamp(normal.y, 0.0, 1.0);
         float rim = pow(1.0 - clamp(dot(normal, viewDirection), 0.0, 1.0), 2.5) * upness;
-        vec3 viewLighting = vec3(0.150, 0.165, 0.200) * (0.70 + 0.30 * upness);
-        viewLighting += vec3(1.00, 0.95, 0.88) * key * 1.05;
-        viewLighting += vec3(0.42, 0.48, 0.58) * rim * 0.70;
+        // A low ambient floor and a strong key: the weapon has to show its own
+        // facets, or it reads as a flat cut-out pasted over the world.
+        vec3 viewLighting = vec3(0.062, 0.070, 0.088) * (0.70 + 0.30 * upness);
+        viewLighting += vec3(1.00, 0.95, 0.88) * key * 1.45;
+        viewLighting += vec3(0.42, 0.48, 0.58) * rim * 0.95;
         viewLighting += vec3(1.00, 0.96, 0.90) * specular * key;
         lighting = viewLighting;
     }

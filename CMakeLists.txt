@@ -19,6 +19,9 @@ endif()
 option(SF_BUILD_TESTS "Build the engine unit tests" ON)
 option(SF_ENABLE_COMBAT "Compile in the Milestone 3 combat systems" ON)
 option(SF_STRICT_WARNINGS "Enable strict compiler warnings" ON)
+# Shader text on disk may only override the embedded copy in a development
+# build. A release binary has no code path that reads a shader file at all.
+option(SF_ALLOW_DISK_SHADERS "Allow loading shader text from Assets/Shaders (development only)" OFF)
 
 # --- Third party ------------------------------------------------------------
 add_library(sf_glad STATIC third_party/glad/src/gl.c)
@@ -90,6 +93,9 @@ if(SF_ENABLE_COMBAT)
     target_compile_definitions(sf_engine PUBLIC SF_ENABLE_COMBAT=1)
 else()
     target_compile_definitions(sf_engine PUBLIC SF_ENABLE_COMBAT=0)
+endif()
+if(SF_ALLOW_DISK_SHADERS)
+    target_compile_definitions(sf_engine PUBLIC SF_ALLOW_DISK_SHADERS=1)
 endif()
 target_include_directories(sf_engine PUBLIC Engine third_party ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(sf_engine PUBLIC sf_glad sf_glm sf_stb ${SF_PLATFORM_LIBS})

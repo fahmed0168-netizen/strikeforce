@@ -473,14 +473,17 @@ TextureData gunmetal(int size, uint32_t seed) {
             const float brushed = fbm(u * 220.0f, v * 6.0f, seed, 3);
             const float blotch = fbm(u * 9.0f, v * 9.0f, seed + 41u, 4);
             const float pits = fbm(u * 70.0f, v * 70.0f, seed + 77u, 2);
-            // Steel is dark, and only the worn patches are bright.
-            float shade = 0.22f + brushed * 0.12f + blotch * 0.16f + pits * 0.08f;
+            // Steel is dark, and only the worn patches are bright. These values
+            // are sRGB, and the renderer decodes them to linear before lighting:
+            // a base of 0.46 lands near 0.09 linear, which is a dark steel that
+            // still reads as a solid object under the weapon's key light.
+            float shade = 0.70f + brushed * 0.10f + blotch * 0.13f + pits * 0.06f;
             const float worn = std::clamp((blotch - 0.58f) * 3.2f, 0.0f, 1.0f);
-            shade += worn * 0.34f;
+            shade += worn * 0.26f;
             // Faint warm grime in the pits, so it is not a flat grey.
-            glm::vec3 colour(0.105f, 0.110f, 0.122f);
+            glm::vec3 colour(0.46f, 0.47f, 0.50f);
             colour *= shade;
-            const glm::vec3 grime(0.20f, 0.165f, 0.125f);
+            const glm::vec3 grime(0.52f, 0.44f, 0.36f);
             colour = colour * (1.0f - worn * 0.35f) + grime * (worn * 0.10f);
             const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +
                                   static_cast<size_t>(x)) * 4u;

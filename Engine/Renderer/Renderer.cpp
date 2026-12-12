@@ -288,7 +288,6 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         m_litProgram.setFloat("u_uvScale", material.uvScale);
         m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
         m_litProgram.setInt("u_viewModelLight", 0);
-        m_litProgram.setInt("u_hasAlbedoSrgb", material.albedoSrgb ? 1 : 0);
         m_litProgram.setInt("u_hasNormalMap", material.normalTexture != 0 ? 1 : 0);
         m_litProgram.setInt("u_hasRoughnessMap", material.roughnessTexture != 0 ? 1 : 0);
         m_litProgram.setFloat("u_normalStrength", material.normalStrength);
@@ -342,7 +341,6 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
     m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
     m_litProgram.setInt("u_viewModelLight", 1);
-    m_litProgram.setInt("u_hasAlbedoSrgb", weaponMaterial.albedoSrgb ? 1 : 0);
     m_litProgram.setInt("u_hasNormalMap", weaponMaterial.normalTexture != 0 ? 1 : 0);
     m_litProgram.setInt("u_hasRoughnessMap", weaponMaterial.roughnessTexture != 0 ? 1 : 0);
     m_litProgram.setFloat("u_normalStrength", weaponMaterial.normalStrength);
