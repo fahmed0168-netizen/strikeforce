@@ -121,7 +121,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE v1.0.1" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? "STRIKEFORCE v1.1.0" : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync;
     config.msaaSamples = options.msaa;
     config.fullscreen = options.fullscreen;
@@ -278,7 +278,7 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE v1.0.1 ready. Controls: WASD move, mouse look, Shift sprint, "
+    SF_INFO("STRIKEFORCE v1.1.0 ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
@@ -1050,7 +1050,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  v1.0.1"
+                               kCombatEnabled ? "STRIKEFORCE  v1.1.0"
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
