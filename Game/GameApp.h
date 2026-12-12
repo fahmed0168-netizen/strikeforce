@@ -253,6 +253,10 @@ private:
         float age = 0.0f;
     };
     std::vector<FlashVisual> m_flashVisuals;
+    /// Per-bot footstep timing and reload watch, so a bot walking or reloading
+    /// is heard where it stands.
+    std::vector<float> m_botStepTimers;
+    std::vector<bool> m_botReloading;
     /// Clouds alive last step, so the pop sound fires once per canister.
     std::size_t m_cloudsSeen = 0;
     ArenaHandles m_arenaHandles;

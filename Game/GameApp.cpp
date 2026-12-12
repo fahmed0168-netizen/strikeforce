@@ -2332,6 +2332,40 @@ void GameApp::updateBots(float stepSeconds) {
     m_botShots.clear();
     const bool roundLive = m_round.phase() == RoundPhase::Live;
     for (Bot& bot : m_bots) bot.setSmokeField(&m_grenades.clouds());
+
+    // Footsteps and reloads placed at the bot that made them: this is what lets
+    // a player hear someone coming round a corner, and from which side.
+    if (m_botStepTimers.size() != m_bots.size()) {
+        m_botStepTimers.assign(m_bots.size(), 0.0f);
+        m_botReloading.assign(m_bots.size(), false);
+    }
+    for (std::size_t i = 0; i < m_bots.size(); ++i) {
+        Bot& bot = m_bots[i];
+        if (!bot.alive()) {
+            m_botStepTimers[i] = 0.0f;
+            m_botReloading[i] = false;
+            continue;
+        }
+        const glm::vec3 velocity = bot.velocity();
+        const float speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+        if (speed > 0.6f) {
+            m_botStepTimers[i] += stepSeconds;
+            // Faster movement, quicker steps: a sprinting bot gives itself away.
+            const float interval = std::clamp(1.9f / std::max(speed, 1.0f), 0.30f, 0.60f);
+            if (m_botStepTimers[i] >= interval) {
+                m_botStepTimers[i] = 0.0f;
+                m_audio.playAt(SoundId::Footstep, bot.feetPosition(), 0.55f,
+                               0.92f + 0.12f * static_cast<float>((i * 37u) % 5u) / 5.0f);
+            }
+        } else {
+            m_botStepTimers[i] = 0.0f;
+        }
+        const bool reloading = bot.state() == BotState::Reload;
+        if (reloading && !m_botReloading[i]) {
+            m_audio.playAt(SoundId::Reload, bot.feetPosition(), 0.55f);
+        }
+        m_botReloading[i] = reloading;
+    }
     for (size_t i = 0; i < m_bots.size(); ++i) {
         std::vector<BotShot>* shots = roundLive ? &m_botShots : nullptr;
         m_bots[i].update(stepSeconds, m_nav, m_world, m_actors, static_cast<int>(i) + 1, shots);
@@ -3402,6 +3436,37 @@ int GameApp::runAudioProbe() {
             behindListener.attenuation);
     check("a sound behind the player is quieter than the same sound in front",
           behindListener.attenuation < inFront.attenuation * 0.85f);
+
+    // What the mixer costs on this machine, and what happens when a firefight
+    // wants more voices than there are.
+    float mixMs = 0.0f;
+    const double load = m_audio.benchmarkMix(Audio::kMaxVoices, 512, &mixMs);
+    SF_INFO("AUDIOPROBE %d voices, 512 frames: %.3f ms of mixer work, %.1f%% of the 10.67 ms buffer",
+            Audio::kMaxVoices, mixMs, load);
+    check("a full 24-voice buffer costs well under the time it has", load < 50.0);
+
+    for (int i = 0; i < Audio::kMaxVoices; ++i) {
+        m_audio.play(SoundId::RifleShot, 0.2f);
+    }
+    const int busy = m_audio.activeVoices();
+    m_audio.playAt(SoundId::SniperShot, listener + glm::vec3(1.0f, 0.0f, 1.0f), 1.0f);
+    const int afterSteal = m_audio.activeVoices();
+    SF_INFO("AUDIOPROBE voices busy %d, after a louder sound arrives %d", busy, afterSteal);
+    check("a loud sound still gets a voice when every voice is busy",
+          busy == Audio::kMaxVoices && afterSteal == Audio::kMaxVoices);
+
+    // The volume setting has to reach the mix, not just the label in Settings.
+    float loudPeak = 0.0f;
+    float quietPeak = 0.0f;
+    m_audio.setMasterVolume(0.8f);
+    m_audio.benchmarkMix(4, 512, nullptr, &loudPeak);
+    m_audio.setMasterVolume(0.2f);
+    m_audio.benchmarkMix(4, 512, nullptr, &quietPeak);
+    m_audio.setMasterVolume(0.8f);
+    const float ratio = quietPeak > 1e-5f ? loudPeak / quietPeak : 0.0f;
+    SF_INFO("AUDIOPROBE volume 0.8 peaks %.4f, volume 0.2 peaks %.4f, ratio %.2f", loudPeak,
+            quietPeak, ratio);
+    check("turning the volume down really turns the mix down", ratio > 3.4f && ratio < 4.6f);
 
     // Mix the same shot from the left and from the right, through the same gains
     // the mixer uses, into two files.

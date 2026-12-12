@@ -1,6 +1,7 @@
 #include "Audio/Audio.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include <glm/glm.hpp>
 #include <mutex>
@@ -27,7 +28,7 @@ const char* const kSoundNames[] = {
 ma_device g_device;
 bool g_deviceReady = false;
 std::mutex g_voiceMutex;
-constexpr int kMaxVoices = 24;
+constexpr int kMaxVoices = Audio::kMaxVoices;
 
 struct Voice {
     const Sound* sound = nullptr;
@@ -202,7 +203,22 @@ void Audio::play(SoundId id, float volume, float pitch) {
             break;
         }
     }
-    if (!slot) return;  // every voice is busy: drop the sound rather than stutter
+    if (!slot) {
+        // Every voice is busy. Take the quietest one instead of throwing the new
+        // sound away: the quietest voice is the one he is least likely to miss,
+        // and a firefight then keeps the sounds near him instead of the ones
+        // that happened to start first.
+        float quietest = -1.0f;
+        for (Voice& voice : g_voices) {
+            const float loudness = voice.volume * std::max(voice.gainLeft, voice.gainRight);
+            if (quietest < 0.0f || loudness < quietest) {
+                quietest = loudness;
+                slot = &voice;
+            }
+        }
+        const float incoming = std::clamp(volume, 0.0f, 1.0f);
+        if (!slot || quietest > incoming) return;
+    }
     slot->sound = &sound;
     slot->cursor = 0;
     slot->volume = std::clamp(volume, 0.0f, 1.0f);
@@ -289,7 +305,20 @@ void Audio::playAt(SoundId id, const glm::vec3& position, float volume, float pi
             break;
         }
     }
-    if (!slot) return;
+    if (!slot) {
+        // Same policy as play: steal the quietest voice rather than drop a sound
+        // that is closer and louder than what is already playing.
+        float quietest = -1.0f;
+        for (Voice& voice : g_voices) {
+            const float loudness = voice.volume * std::max(voice.gainLeft, voice.gainRight);
+            if (quietest < 0.0f || loudness < quietest) {
+                quietest = loudness;
+                slot = &voice;
+            }
+        }
+        const float incoming = std::clamp(volume, 0.0f, 1.0f) * std::max(gains.left, gains.right);
+        if (!slot || quietest > incoming) return;
+    }
     slot->sound = &clip;
     slot->cursor = 0;
     slot->volume = std::clamp(volume, 0.0f, 1.0f);
@@ -298,6 +327,57 @@ void Audio::playAt(SoundId id, const glm::vec3& position, float volume, float pi
     slot->gainRight = gains.right;
     slot->active = true;
     ++m_playsStarted;
+}
+
+int Audio::activeVoices() const {
+    int count = 0;
+    for (const Voice& voice : g_voices) {
+        if (voice.active) ++count;
+    }
+    return count;
+}
+
+double Audio::benchmarkMix(int voices, int frames, float* outMilliseconds, float* outPeak) {
+    if (!m_initialised || m_sounds.empty() || frames <= 0) return 0.0;
+    // Point every voice at the rifle shot and run the real mixer over a scratch
+    // buffer, so the number is the mixer's own cost and not an estimate.
+    const Sound& shot = m_sounds[static_cast<std::size_t>(SoundId::RifleShot)];
+    if (shot.samples.empty()) return 0.0;
+    const int count = std::clamp(voices, 1, kMaxVoices);
+    {
+        const std::lock_guard<std::mutex> lock(g_voiceMutex);
+        for (int i = 0; i < kMaxVoices; ++i) {
+            Voice& voice = g_voices[i];
+            voice.sound = i < count ? &shot : nullptr;
+            voice.cursor = 0.0;
+            voice.volume = 0.5f;
+            voice.rate = 1.0;
+            voice.gainLeft = 0.6f;
+            voice.gainRight = 0.6f;
+            voice.active = i < count;
+        }
+    }
+    std::vector<float> buffer(static_cast<std::size_t>(frames) * 2, 0.0f);
+    const auto started = std::chrono::steady_clock::now();
+    const int passes = 20;
+    for (int pass = 0; pass < passes; ++pass) {
+        const std::lock_guard<std::mutex> lock(g_voiceMutex);
+        for (Voice& voice : g_voices) {
+            if (voice.active) voice.cursor = 0.0;
+        }
+        mixInto(buffer.data(), static_cast<ma_uint32>(frames), 2);
+    }
+    const auto finished = std::chrono::steady_clock::now();
+    const double totalMs =
+        std::chrono::duration<double, std::milli>(finished - started).count() / passes;
+    if (outMilliseconds) *outMilliseconds = static_cast<float>(totalMs);
+    if (outPeak) {
+        float peak = 0.0f;
+        for (float sample : buffer) peak = std::max(peak, std::fabs(sample));
+        *outPeak = peak;
+    }
+    const double bufferMs = static_cast<double>(frames) / 48.0;   // 48 kHz
+    return totalMs / bufferMs * 100.0;
 }
 
 const Sound& Audio::sound(SoundId id) const {

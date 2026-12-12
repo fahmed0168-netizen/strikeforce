@@ -81,6 +81,15 @@ public:
     /// the panning and the distance falloff.
     const Sound& sound(SoundId id) const;
 
+    int activeVoices() const;
+    static constexpr int kMaxVoices = 24;
+
+    /// Fills every voice with a sound and times mixing `frames` of audio through
+    /// the real mixer. Used to report what the audio costs on the target machine
+    /// instead of guessing.
+    double benchmarkMix(int voices, int frames, float* outMilliseconds,
+                        float* outPeak = nullptr);
+
     void setMasterVolume(float volume);
     float masterVolume() const { return m_masterVolume; }
     bool enabled() const { return m_initialised; }
