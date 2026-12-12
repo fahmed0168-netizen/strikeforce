@@ -1204,9 +1204,9 @@ void GameApp::drawFrame() {
         const glm::vec3 proceduralBase(0.135f + bob,
                                        -0.165f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
                                        -0.68f + kick + reload * 0.06f);
-        const glm::vec3 importedBase(0.165f + bob,
-                                     -0.125f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
-                                     -0.34f + kick + reload * 0.06f);
+        const glm::vec3 importedBase(0.240f + bob,
+                                     -0.200f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
+                                     -0.26f + kick + reload * 0.06f);
         const glm::vec3 base = glm::mix(proceduralBase, importedBase, importedWeapon);
         const float tilt = reload * 28.0f;
 
@@ -1216,7 +1216,7 @@ void GameApp::drawFrame() {
             model = glm::rotate(model, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
             model = glm::rotate(model, glm::radians(-5.0f + importedWeapon * 3.0f),
                                 glm::vec3(1.0f, 0.0f, 0.0f));
-            model = glm::rotate(model, glm::radians(11.0f - importedWeapon * 14.0f),
+            model = glm::rotate(model, glm::radians(11.0f - importedWeapon * 9.0f),
                                 glm::vec3(0.0f, 1.0f, 0.0f));
             model = glm::scale(model, glm::vec3(0.82f));
             const uint32_t bodyMaterial =
@@ -1269,7 +1269,7 @@ void GameApp::buildHeldWeapons() {
     ImportedWeapon imported;
     std::string importError;
     if (fsutil::fileExists(importedPath)) {
-        if (loadImportedWeapon(resources, m_scene, importedPath, 0.78f, useAnisotropy, &imported,
+        if (loadImportedWeapon(resources, m_scene, importedPath, 0.85f, useAnisotropy, &imported,
                                &importError)) {
             for (HeldWeapon& held : m_heldWeapons) {
                 if (held.id == "rifle") {
@@ -1284,6 +1284,10 @@ void GameApp::buildHeldWeapons() {
             SF_INFO("Imported weapon '%s': %zu triangles, long axis %s, source length %.3f",
                     importedPath.c_str(), imported.triangles, imported.sourceAxis.c_str(),
                     imported.sourceLength);
+            SF_INFO("Imported weapon bore %.2f %.2f %.2f, muzzle %.2f %.2f %.2f, stock %.2f %.2f %.2f",
+                    imported.boreDirection.x, imported.boreDirection.y, imported.boreDirection.z,
+                    imported.muzzlePoint.x, imported.muzzlePoint.y, imported.muzzlePoint.z,
+                    imported.stockPoint.x, imported.stockPoint.y, imported.stockPoint.z);
         } else {
             SF_WARN("Imported weapon '%s' not used: %s", importedPath.c_str(), importError.c_str());
         }

@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <string>
 
+#include <glm/glm.hpp>
+
 namespace sf {
 
 class GpuResources;
@@ -16,6 +18,11 @@ struct ImportedWeapon {
     /// Longest axis of the source model before scaling, in its own units.
     float sourceLength = 0.0f;
     std::string sourceAxis;
+    /// End points and bore direction after the fit, in the mesh's own space.
+    /// The view-model transform is applied on top of these at draw time.
+    glm::vec3 muzzlePoint{0.0f};
+    glm::vec3 stockPoint{0.0f};
+    glm::vec3 boreDirection{0.0f, 0.0f, -1.0f};
 };
 
 /// Loads a glTF weapon and fits it to the held-weapon slot: centred on the

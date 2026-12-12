@@ -97,6 +97,7 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
     }
 
     std::string axis;
+    const glm::vec3 size = maximum - minimum;
     const glm::mat4 fit = fitTransform(minimum, maximum, targetLength, &axis);
     const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(fit)));
 
@@ -117,6 +118,11 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
     mesh.boundsCenter = glm::vec3(0.0f);
     mesh.boundsRadius = targetLength;
 
+    // Report where the two ends landed so the pose can be checked by numbers
+    // instead of by eye: the bore must be close to (0, 0, -1) here.
+    out->muzzlePoint = glm::vec3(fit * glm::vec4(minimum + glm::vec3(0.0f, 0.0f, size.z), 1.0f));
+    out->stockPoint = glm::vec3(fit * glm::vec4(minimum, 1.0f));
+    out->boreDirection = glm::normalize(out->muzzlePoint - out->stockPoint);
     out->mesh = resources.addMesh(mesh);
     out->triangles = mesh.indices.size() / 3;
     out->sourceLength = std::max(maximum.x - minimum.x,
