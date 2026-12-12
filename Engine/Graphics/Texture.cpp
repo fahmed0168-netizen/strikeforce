@@ -481,7 +481,7 @@ TextureData gunmetal(int size, uint32_t seed) {
             const float worn = std::clamp((blotch - 0.58f) * 3.2f, 0.0f, 1.0f);
             shade += worn * 0.26f;
             // Faint warm grime in the pits, so it is not a flat grey.
-            glm::vec3 colour(0.46f, 0.47f, 0.50f);
+            glm::vec3 colour(0.27f, 0.275f, 0.29f);
             colour *= shade;
             const glm::vec3 grime(0.52f, 0.44f, 0.36f);
             colour = colour * (1.0f - worn * 0.35f) + grime * (worn * 0.10f);
