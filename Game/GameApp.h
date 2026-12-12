@@ -285,6 +285,11 @@ private:
     std::vector<std::string> m_botWeaponIds;
     std::vector<GroundWeapon> m_groundWeapons;
     Difficulty m_difficulty = Difficulty::Regular;
+    /// Counters for the difficulty table: every shot the bots fired, every one
+    /// that landed on the player, and the damage it did.
+    int m_botShotsFired = 0;
+    int m_botShotsOnPlayer = 0;
+    float m_botDamageToPlayer = 0.0f;
     float m_pickupPulse = 0.0f;
     /// Clouds alive last step, so the pop sound fires once per canister.
     std::size_t m_cloudsSeen = 0;

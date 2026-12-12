@@ -1003,26 +1003,9 @@ void GameApp::drawMenu() {
     }
     uiTitle(m_overlay, theme, margin, theme.px(58.0f), title, subtitle);
 
-    if (m_screen == Screen::Settings) {
-        // Tabs, not a caption: the group the highlighted row belongs to is lit.
-        const char* tabs[4] = {"MOUSE", "AUDIO", "VIDEO", "GAME"};
-        const int tabOfRow[9] = {0, 0, 1, 2, 3, 3, 2, 3, -1};
-        const int activeTab = (m_menuIndex >= 0 && m_menuIndex < 9) ? tabOfRow[m_menuIndex] : -1;
-        float tabX = margin;
-        const float tabY = theme.px(122.0f);
-        for (int tab = 0; tab < 4; ++tab) {
-            const bool active = tab == activeTab;
-            const glm::vec4 colour = active ? theme.accent : theme.textFaint;
-            m_overlay.drawTextShadowed(tabX, tabY, colour, tabs[tab], theme.px(0.75f));
-            const float width = m_overlay.measureTextWidth(tabs[tab], theme.px(0.75f));
-            if (active) {
-                m_overlay.drawRect(tabX, tabY + theme.px(22.0f), width, theme.px(2.0f),
-                                   theme.accent);
-            }
-            tabX += width + theme.px(22.0f);
-        }
-    }
-
+    // The tab row that used to sit here grouped rows the list never filtered, so
+    // clicking a tab did nothing. It comes back when the list is filtered by
+    // group; until then the settings page is one honest list.
     const float listWidth = std::min(theme.px(420.0f), w * 0.42f);
     const float columnGap = theme.px(18.0f);
     const float sideX = margin + listWidth + columnGap;
@@ -1150,6 +1133,7 @@ void GameApp::drawMenu() {
         stat("VOLUME", current);
         stat("QUALITY", m_renderer.preset().name);
         stat("BOTS", std::to_string(m_bots.size()));
+        stat("BOT DIFFICULTY", difficultyName(m_difficulty));
         stat("DEBUG OVERLAY", m_showDebugOverlay ? "ON" : "OFF");
         stat("V-SYNC", m_window.vsyncEnabled() ? "ON" : "OFF");
     } else if (m_screen == Screen::Paused) {
@@ -2565,6 +2549,7 @@ void GameApp::updateBots(float stepSeconds) {
 void GameApp::resolveBotShots(float stepSeconds) {
     (void)stepSeconds;
     for (const BotShot& shot : m_botShots) {
+        ++m_botShotsFired;
         float nearest = shot.range;
         RayHit worldHit;
         if (m_world.raycast(shot.origin, shot.direction, shot.range, &worldHit)) {
@@ -2579,6 +2564,8 @@ void GameApp::resolveBotShots(float stepSeconds) {
                                                         &rayT);
             if (distance <= m_player.capsule().radius && rayT <= nearest) {
                 nearest = rayT;
+                ++m_botShotsOnPlayer;
+                m_botDamageToPlayer += shot.damage;
                 damagePlayer(shot.damage, shot.origin);
             }
         }
@@ -4472,6 +4459,10 @@ int GameApp::run(const AppOptions& options) {
             }
             lastPhase = m_round.phase();
         }
+        SF_INFO("BOTFIRE difficulty=%s shots=%d onPlayer=%d damageToPlayer=%.0f accuracy=%.1f%%",
+                difficultyName(m_difficulty), m_botShotsFired, m_botShotsOnPlayer,
+                m_botDamageToPlayer,
+                m_botShotsFired > 0 ? 100.0f * m_botShotsOnPlayer / m_botShotsFired : 0.0f);
         SF_INFO("MATCH_CHECK_OK simulated=%.1fs rounds=%d score=%d-%d phase=%s last_reason=%s wallet=%d "
                 "player_alive=%d max_penetration=%.5f sounds_played=%d",
                 elapsed, roundsSeen, m_round.playerScore(), m_round.opponentScore(),
