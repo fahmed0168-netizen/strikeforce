@@ -255,8 +255,8 @@ void MeshBuilder::addCylinder(const glm::mat4& transform, float radiusBack, floa
         const int next = (i + 1) % count;
         const float u0 = static_cast<float>(i) / static_cast<float>(count) * circumference;
         const float u1 = static_cast<float>(i + 1) / static_cast<float>(count) * circumference;
-        addQuad(backRing[i], backRing[next], frontRing[next], frontRing[i], {u0, 0.0f},
-                {u1, 0.0f}, {u1, height}, {u0, height});
+        addQuad(backRing[i], frontRing[i], frontRing[next], backRing[next], {u0, 0.0f},
+                {u0, height}, {u1, height}, {u1, 0.0f});
     }
     // Caps, as fans from the centre.
     const glm::vec3 backCentre(transform * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));

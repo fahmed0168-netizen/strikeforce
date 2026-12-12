@@ -499,6 +499,29 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     const float wallHeight = 5.0f;
     const float wallThickness = 0.6f;
 
+    Material concrete = scene.material(materials.floor);
+    concrete.albedoTexture = resources.addTexture(
+        textures::concrete(512, 9017u, glm::vec3(0.53f, 0.55f, 0.57f), 2.0f, 0.24f), useAnisotropy);
+    concrete.normalTexture = concrete.roughnessTexture = 0;
+    concrete.tint = glm::vec3(1.0f);
+    concrete.bumpStrength = 0.12f;
+    concrete.uvScale = 1.1f;
+    const uint32_t concreteId = scene.addMaterial(concrete);
+    Material paint = concrete;
+    paint.albedoTexture = resources.addTexture(
+        textures::concrete(512, 1736u, glm::vec3(0.37f, 0.51f, 0.47f), 1.0f, 0.04f), useAnisotropy);
+    paint.uvScale = 0.72f;
+    const uint32_t paintId = scene.addMaterial(paint);
+    Material steel = scene.material(materials.metal);
+    steel.tint = glm::vec3(0.72f, 0.83f, 1.0f);
+    const uint32_t steelId = scene.addMaterial(steel);
+
+    // Floor patches share the wall concrete texture. No additional collision
+    // or shadow passes: the walkable plane still defines the whole yard.
+    addDecor(scene, meshes, concreteId, {0.0f, 0.001f, 5.0f}, {9.3f, 0.012f, 12.9f}, 0.0f, false, "mid-floor");
+    addDecor(scene, meshes, concreteId, {-18.5f, 0.001f, -13.3f}, {9.0f, 0.012f, 10.2f}, 0.0f, false, "loading-floor");
+    addDecor(scene, meshes, paintId, {17.0f, 0.001f, 5.1f}, {10.0f, 0.012f, 10.0f}, 0.0f, false, "office-floor");
+
     // ---------------------------------------------------------------------
     // Yard: the layout from Docs/MAP_DESIGN.md. Walls are axis aligned runs in
     // world metres; a run becomes one box and one collider. The gaps between
@@ -582,7 +605,13 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
             else vertex.uv = {worldPos.x, worldPos.z};
             vertex.uv *= 0.23f;
         }
-        scene.setMesh(id, resources.addMesh(wallMesh), materials.wall, true);
+        const std::string name(run.name);
+        uint32_t surface = materials.wall;
+        if (name.rfind("mid-", 0) == 0) surface = concreteId;
+        if (name.rfind("a-", 0) == 0) surface = paintId;
+        if (name.rfind("b-wall-", 0) == 0 || name.rfind("b-long-", 0) == 0) surface = steelId;
+        if (name.rfind("b-tunnel-", 0) == 0 || name == "returns-wall") surface = concreteId;
+        scene.setMesh(id, resources.addMesh(wallMesh), surface, true);
         addCollider(world, pos, size, 0.0f);
     }
 
@@ -675,6 +704,21 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
                glm::vec3(x, catwalkTop * 0.5f, z), glm::vec3(0.30f, catwalkTop, 0.30f), 0.0f, false,
                "catwalk-leg");
     }
+
+    // High overhead dressing stays clear of both the walkable ground and
+    // the catwalk. These roofs do not change the baked ground routes.
+    addDecor(scene, meshes, steelId, {0.0f, 5.13f, 4.0f}, {10.6f, 0.24f, 15.0f}, 0.0f, false, "mid-roof");
+    addDecor(scene, meshes, steelId, {-10.4f, 5.12f, -6.6f}, {4.9f, 0.24f, 16.0f}, 0.0f, false, "tunnel-roof");
+    addDecor(scene, meshes, steelId, {8.1f, 5.12f, 0.6f}, {6.4f, 0.24f, 4.0f}, 0.0f, false, "connector-roof");
+    addDecor(scene, meshes, steelId, {-18.0f, 5.12f, -14.0f}, {12.0f, 0.24f, 12.0f}, 0.0f, false, "loading-roof");
+    addDecor(scene, meshes, concreteId, {16.9f, 5.12f, 1.4f}, {12.1f, 0.24f, 4.8f}, 0.0f, false, "office-canopy");
+    addDoorFrame(scene, meshes, materials, -2.0f, 2.0f, 11.7f, 5.0f);
+    addDoorFrame(scene, meshes, materials, -19.6f, -16.4f, -7.7f, 5.0f);
+    addDoorFrame(scene, meshes, materials, 16.0f, 19.4f, -0.7f, 5.0f);
+    addDecor(scene, meshes, materials.metal, {-4.78f, 3.45f, 6.7f}, {0.16f, 0.19f, 9.0f}, 0.0f, false, "mid-conduit");
+    addDecor(scene, meshes, materials.lamp, {0.0f, 4.89f, 4.0f}, {2.2f, 0.06f, 0.18f}, 0.0f, false, "mid-fixture");
+    addDecor(scene, meshes, materials.lamp, {-10.4f, 4.89f, -7.0f}, {0.18f, 0.06f, 2.0f}, 0.0f, false, "tunnel-fixture");
+    addDecor(scene, meshes, materials.crate, {-18.0f, 3.94f, -19.38f}, {11.5f, 0.65f, 0.08f}, 0.0f, false, "loading-timber-band");
 
     // Lamps light the two sites and the mid.
     addLampPost(scene, world, meshes, materials, glm::vec3(-22.8f, 0.0f, -10.0f));

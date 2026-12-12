@@ -1,6 +1,7 @@
 #include "Audio/Audio.h"
 
 #include <algorithm>
+#include <mutex>
 #include <cmath>
 #include <cstring>
 
@@ -23,12 +24,12 @@ const char* const kSoundNames[] = {
 
 ma_device g_device;
 bool g_deviceReady = false;
-Audio* g_activeAudio = nullptr;
+std::mutex g_voiceMutex;
 constexpr int kMaxVoices = 24;
 
 struct Voice {
     const Sound* sound = nullptr;
-    std::size_t cursor = 0;
+    double cursor = 0.0;
     float volume = 1.0f;
     double rate = 1.0;
     bool active = false;
@@ -44,23 +45,22 @@ void mixInto(float* output, ma_uint32 frames, ma_uint32 channels) {
         for (Voice& voice : g_voices) {
             if (!voice.active || !voice.sound) continue;
             const Sound& sound = *voice.sound;
-            const std::size_t count = sound.samples.size();
-            if (voice.cursor >= count || sound.channels == 0) {
-                voice.active = false;
-                continue;
-            }
-            const float sample = sound.samples[voice.cursor] * voice.volume * g_masterVolume;
-            if (sound.channels >= 2) {
-                left += sample;
-                right += sound.samples[voice.cursor + 1 < count ? voice.cursor + 1 : voice.cursor] *
-                        voice.volume * g_masterVolume;
-            } else {
-                left += sample;
-                right += sample;
-            }
-            const double advance = voice.rate * static_cast<double>(sound.sampleRate) / 48000.0;
-            voice.cursor += static_cast<std::size_t>(sound.channels * std::max(1.0, advance));
-            if (voice.cursor >= count) voice.active = false;
+            if (sound.channels == 0) { voice.active = false; continue; }
+            const std::size_t count = sound.samples.size() / sound.channels;
+            const std::size_t frameIndex = static_cast<std::size_t>(voice.cursor);
+            if (frameIndex >= count) { voice.active = false; continue; }
+            const std::size_t nextFrame = std::min(frameIndex + 1, count - 1);
+            const float t = static_cast<float>(voice.cursor - static_cast<double>(frameIndex));
+            const float gain = voice.volume * g_masterVolume;
+            const auto sample = [&](std::size_t channel) {
+                const float a = sound.samples[frameIndex * sound.channels + channel];
+                const float b = sound.samples[nextFrame * sound.channels + channel];
+                return (a + (b - a) * t) * gain;
+            };
+            left += sample(0);
+            right += sample(sound.channels >= 2 ? 1u : 0u);
+            voice.cursor += voice.rate * static_cast<double>(sound.sampleRate) / 48000.0;
+            if (voice.cursor >= static_cast<double>(count)) voice.active = false;
         }
         output[frame * channels + 0] = std::clamp(left, -1.0f, 1.0f);
         if (channels > 1) output[frame * channels + 1] = std::clamp(right, -1.0f, 1.0f);
@@ -75,7 +75,8 @@ void dataCallback(ma_device* device, void* output, const void* input, ma_uint32 
     if (!output) return;
     std::memset(output, 0, static_cast<std::size_t>(frameCount) * device->playback.channels *
                               sizeof(float));
-    mixInto(static_cast<float*>(output), frameCount, device->playback.channels);
+    const std::unique_lock<std::mutex> lock(g_voiceMutex, std::try_to_lock);
+    if (lock.owns_lock()) mixInto(static_cast<float*>(output), frameCount, device->playback.channels);
 }
 
 } // namespace
@@ -110,6 +111,7 @@ void Audio::shutdown() {
         g_deviceReady = false;
     }
     m_initialised = false;
+    for (Voice& voice : g_voices) voice = {};
     m_sounds.clear();
 }
 
@@ -163,6 +165,7 @@ void Audio::loadFromDirectory(const std::string& directory) {
 
 void Audio::setMasterVolume(float volume) {
     m_masterVolume = std::clamp(volume, 0.0f, 1.0f);
+    const std::lock_guard<std::mutex> lock(g_voiceMutex);
     g_masterVolume = m_masterVolume;
 }
 
@@ -181,6 +184,7 @@ void Audio::play(SoundId id, float volume, float pitch) {
     const Sound& sound = m_sounds[index];
     if (sound.samples.empty()) return;
 
+    const std::lock_guard<std::mutex> lock(g_voiceMutex);
     Voice* slot = nullptr;
     for (Voice& voice : g_voices) {
         if (!voice.active) {

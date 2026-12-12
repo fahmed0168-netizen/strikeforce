@@ -141,6 +141,8 @@ private:
     std::vector<glm::vec3> m_botSpawnFeet;
     std::vector<Bot> m_bots;
     std::vector<CharacterRig> m_botRigs;
+    CharacterMeshes m_characterMeshes;
+    uint32_t m_uniforms[3]{};
     std::vector<float> m_botWalkPhase;
     std::vector<float> m_botFall;
     std::vector<glm::vec3> m_botLastFeet;

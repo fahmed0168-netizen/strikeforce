@@ -352,17 +352,20 @@ MeshData buildImportedRifleHands() {
     // Right hand round the wrist of the stock behind the trigger, left hand under
     // the fore-end, forearms running back and down out of frame. The imported
     // mesh has its stock at z = 0, its muzzle at z = -0.85, bore along y = 0.
-    const glm::vec3 rightHand(0.0f, -0.030f, -0.115f);
-    builder.addTaperedBox(at(rightHand, 16.0f), glm::vec3(0.044f, 0.052f, 0.056f),
-                          glm::vec3(0.040f, 0.048f, 0.052f));
-    builder.addTaperedBox(at(rightHand + glm::vec3(0.010f, -0.050f, 0.075f), 24.0f, -14.0f),
-                          glm::vec3(0.048f, 0.050f, 0.115f), glm::vec3(0.054f, 0.054f, 0.130f));
-
-    const glm::vec3 leftHand(0.0f, -0.026f, -0.430f);
-    builder.addTaperedBox(at(leftHand, 0.0f), glm::vec3(0.050f, 0.044f, 0.078f),
-                          glm::vec3(0.046f, 0.040f, 0.074f));
-    builder.addTaperedBox(at(leftHand + glm::vec3(-0.026f, -0.044f, 0.086f), 22.0f, 18.0f),
-                          glm::vec3(0.050f, 0.048f, 0.120f), glm::vec3(0.054f, 0.052f, 0.130f));
+    const auto sleeve = [&](const glm::vec3& wrist, const glm::vec3& elbow, float wristRadius, float elbowRadius) {
+        const glm::vec3 toward = wrist - elbow;
+        const glm::vec3 z = -glm::normalize(toward);
+        const glm::vec3 x = glm::normalize(glm::cross(glm::vec3(0, 1, 0), z));
+        const glm::vec3 y = glm::cross(z, x);
+        const glm::mat4 basis(glm::vec4(x, 0), glm::vec4(y, 0), glm::vec4(z, 0), glm::vec4(elbow, 1));
+        builder.addCylinder(basis, elbowRadius, wristRadius, glm::length(toward), 8);
+    };
+    const glm::vec3 rightHand(0.012f, -0.028f, -0.115f);
+    const glm::vec3 leftHand(-0.005f, 0.004f, -0.430f);
+    sleeve(rightHand, {0.15f, -0.225f, 0.17f}, 0.025f, 0.045f);
+    sleeve(leftHand, {-0.19f, -0.25f, 0.04f}, 0.023f, 0.047f);
+    builder.addCylinder(at(rightHand + glm::vec3(0, 0.012f, 0.032f), 20), 0.026f, 0.022f, 0.061f, 8);
+    builder.addCylinder(at(leftHand + glm::vec3(0, 0.016f, 0.037f), -13), 0.025f, 0.021f, 0.070f, 8);
     return builder.build();
 }
 

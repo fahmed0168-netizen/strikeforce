@@ -107,7 +107,7 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
     for (int x = -1; x <= 1; ++x) {
         for (int y = -1; y <= 1; ++y) {
             float depth = texture(u_shadowMap,
-                                  projected.xy + vec2(float(x), float(y)) * u_shadowTexelSize).r;
+                                  projected.xy + vec2(float(x), float(y)) * u_shadowTexelSize * 1.55).r;
             shadow += (projected.z - bias) > depth ? 0.0 : 1.0;
         }
     }
@@ -178,7 +178,8 @@ void main() {
     float hemisphere = 0.55 + 0.45 * normal.y;
     // Ambient that falls away inside the sun's shadow gives contact darkening
     // in corners and under cover without any extra geometry.
-    float ambientShadow = 0.74 + 0.26 * shadow;
+    float ambientShadow = 0.90 + 0.10 * shadow;
+    float sunVisibility = mix(0.38, 1.0, shadow);
     vec3 lighting = u_ambientColor * u_ambientIntensity * hemisphere * ambientShadow;
     // A second, weaker fill from the side opposite the sun, plus a flat sky
     // bounce, so a surface in shadow still shows its material instead of
@@ -187,8 +188,8 @@ void main() {
     lighting += vec3(0.105f, 0.115f, 0.140f) * max(dot(normal, fillDirection), 0.0);
     lighting += vec3(0.060f, 0.070f, 0.095f) * max(dot(normal, -fillDirection), 0.0);
     lighting += vec3(0.018f, 0.020f, 0.026f);
-    lighting += u_sunColor * u_sunIntensity * ndotl * shadow;
-    lighting += u_sunColor * specular * shadow;
+    lighting += u_sunColor * u_sunIntensity * ndotl * sunVisibility;
+    lighting += u_sunColor * specular * sunVisibility;
 
     if (u_viewModelLight == 1) {
         // Fixed key from over the player's left shoulder, a cool ambient floor
@@ -303,6 +304,17 @@ void main() {
     sky += vec3(1.0, 0.86, 0.66) * pow(sunDot, 6.0) * 0.45;
     sky += vec3(1.0, 0.94, 0.82) * pow(sunDot, 900.0) * 2.4;
 
+    // Distant low-contrast industrial skyline; no geometry or draw calls.
+    float bearing = (atan(direction.z, direction.x) + 3.14159265) * 5.092958;
+    float block = floor(bearing);
+    float local = fract(bearing);
+    float roof = 0.07 + fract(block * 0.618034) * 0.10;
+    float shed = (1.0 - smoothstep(roof - 0.002, roof + 0.002, height)) *
+                 smoothstep(0.07, 0.09, local) * (1.0 - smoothstep(0.82, 0.84, local));
+    float tower = (1.0 - smoothstep(roof + 0.060, roof + 0.064, height)) *
+                  smoothstep(0.64, 0.65, local) * (1.0 - smoothstep(0.70, 0.71, local)) *
+                  step(0.74, fract(block * 0.414214));
+    sky = mix(sky, sky * vec3(0.57, 0.65, 0.73), max(shed, tower) * smoothstep(-0.04, 0.02, height));
     sky = pow(max(sky, vec3(0.0)), vec3(1.0 / u_gamma));
     fragColor = vec4(sky, 1.0);
 }

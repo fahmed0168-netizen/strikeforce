@@ -183,7 +183,7 @@ void Renderer::renderShadowPass(const Scene& scene, FrameStats& stats) {
 void Renderer::renderSkyPass(const Camera& camera) {
     glDisable(GL_DEPTH_TEST);
     glDepthMask(GL_FALSE);
-    glCullFace(GL_FRONT);
+    glDisable(GL_CULL_FACE);
 
     m_skyProgram.use();
     const glm::mat4 viewProj = camera.projectionMatrix() * camera.viewMatrix();
@@ -199,6 +199,7 @@ void Renderer::renderSkyPass(const Camera& camera) {
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glBindVertexArray(0);
 
+    glEnable(GL_CULL_FACE);
     glCullFace(GL_BACK);
     glDepthMask(GL_TRUE);
     glEnable(GL_DEPTH_TEST);

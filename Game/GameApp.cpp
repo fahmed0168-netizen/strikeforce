@@ -122,7 +122,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE v1.1.1" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? "STRIKEFORCE v1.2.0" : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync;
     config.msaaSamples = options.msaa;
     config.fullscreen = options.fullscreen;
@@ -173,6 +173,16 @@ bool GameApp::initialize(const AppOptions& options) {
         m_arsenal.equipById("rifle");
         m_buyMenu.build(m_weaponDatabase);
         buildHeldWeapons();
+        m_characterMeshes = CharacterModel::makeMeshes(m_renderer.resources());
+        const glm::vec3 colours[] = {{0.30f, 0.36f, 0.34f}, {0.49f, 0.42f, 0.32f}, {0.19f, 0.21f, 0.23f}};
+        for (std::size_t i = 0; i < 3; ++i) {
+            Material uniform;
+            uniform.albedoTexture = m_renderer.resources().addTexture(
+                textures::sandbag(128, 299u, colours[i]), false);
+            uniform.roughness = 0.97f;
+            uniform.specular = 0.08f;
+            m_uniforms[i] = m_scene.addMaterial(uniform);
+        }
 
         m_combat.buildTargets(m_scene, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial,
                               {glm::vec3(-9.0f, 0.0f, 12.0f), glm::vec3(-12.0f, 0.0f, 14.0f),
@@ -246,7 +256,8 @@ bool GameApp::initialize(const AppOptions& options) {
             m_audio.loadFromDirectory(fsutil::assetPath("Sounds"));
             m_audio.setMasterVolume(m_volume);
         } else {
-            SF_WARN("Audio disabled: %s", audioError.c_str());
+            SF_WARN("Audio playback disabled: %s", audioError.c_str());
+            m_audio.loadFromDirectory(fsutil::assetPath("Sounds"));
         }
     }
 
@@ -279,7 +290,7 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE v1.1.1 ready. Controls: WASD move, mouse look, Shift sprint, "
+    SF_INFO("STRIKEFORCE v1.2.0 ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
@@ -770,7 +781,9 @@ void GameApp::simulate(double stepSeconds) {
         }
 
         m_muzzleFlash = 0.055f;
-        m_audio.play(m_lastWeaponSound, 0.9f, 0.96f + 0.08f * Arsenal::nextRandom(&m_randomState));
+        const float shotVolume = 0.80f + 0.11f * Arsenal::nextRandom(&m_randomState);
+        const float shotPitch = 0.94f + 0.12f * Arsenal::nextRandom(&m_randomState);
+        m_audio.play(m_lastWeaponSound, shotVolume, shotPitch);
         m_weaponKick = std::min(1.0f, m_weaponKick + 0.35f);
         // Recoil kicks the view up; the player brings it back down.
         m_player.setViewAngles(
@@ -800,7 +813,7 @@ void GameApp::simulate(double stepSeconds) {
         if (grounded && speed > 1.2f) {
             m_footstepTimer -= step;
             if (m_footstepTimer <= 0.0f) {
-                m_audio.play(SoundId::Footstep, 0.28f, 0.92f + 0.16f * static_cast<float>(m_randomState % 7) / 7.0f);
+                m_audio.play(SoundId::Footstep, 0.28f, 0.93f + 0.14f * Arsenal::nextRandom(&m_randomState));
                 m_footstepTimer = speed > 6.0f ? 0.30f : 0.44f;
             }
         } else {
@@ -1060,7 +1073,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  v1.1.1"
+                               kCombatEnabled ? "STRIKEFORCE  v1.2.0"
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
@@ -1442,6 +1455,13 @@ void GameApp::spawnBots(int count) {
     const int allies = std::min(kAllyCount, std::max(0, total - 1));
     m_allyCount = allies;
 
+    for (const CharacterRig& rig : m_botRigs) {
+        for (EntityId id : {rig.head, rig.torso, rig.hips, rig.upperArmLeft, rig.upperArmRight,
+                            rig.foreArmLeft, rig.foreArmRight, rig.thighLeft, rig.thighRight,
+                            rig.shinLeft, rig.shinRight}) {
+            if (id != kInvalidEntity) m_scene.entity(id).renderer.visible = false;
+        }
+    }
     m_bots.clear();
     m_botSpawnFeet.clear();
     m_botRigs.clear();
@@ -1463,10 +1483,8 @@ void GameApp::spawnBots(int count) {
         char prefix[32];
         std::snprintf(prefix, sizeof(prefix), "bot-%d", i);
         CharacterRig rig;
-        CharacterModel::build(m_scene, m_arenaHandles.boxMesh,
-                              bot.team() == kPlayerTeam ? m_arenaHandles.weaponMaterial
-                                                        : m_arenaHandles.targetMaterial,
-                              prefix, &rig);
+        CharacterModel::build(m_scene, m_characterMeshes,
+                              m_uniforms[bot.team() == kPlayerTeam ? 0 : 1], m_uniforms[2], prefix, &rig);
         m_botRigs.push_back(rig);
         m_botWalkPhase.push_back(0.0f);
         m_botFall.push_back(0.0f);

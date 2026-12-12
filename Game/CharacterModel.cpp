@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "Core/Math.h"
 
@@ -14,10 +15,10 @@ constexpr float kThighLength = 0.42f;
 constexpr float kShinLength = 0.42f;
 constexpr float kTorsoHeight = 0.52f;
 constexpr float kShoulderHeight = 1.44f;
-constexpr float kShoulderWidth = 0.20f;
+constexpr float kShoulderWidth = 0.254f;
 constexpr float kUpperArmLength = 0.28f;
 constexpr float kForeArmLength = 0.28f;
-constexpr float kHeadSize = 0.24f;
+constexpr float kHeadSize = 0.215f;
 
 struct Placement {
     glm::vec3 position{0.0f};
@@ -77,28 +78,48 @@ EntityId addBox(Scene& scene, uint32_t mesh, uint32_t material, const std::strin
 
 } // namespace
 
-void CharacterModel::build(Scene& scene, uint32_t mesh, uint32_t material,
+CharacterMeshes CharacterModel::makeMeshes(GpuResources& resources) {
+    auto axial = [](glm::vec3 centre, glm::vec3 scale = glm::vec3(1.0f)) {
+        return glm::scale(glm::translate(glm::mat4(1.0f), centre), scale);
+    };
+    auto upright = [&](glm::vec3 centre, glm::vec3 scale = glm::vec3(1.0f)) {
+        return glm::rotate(axial(centre, scale), glm::radians(-90.0f), glm::vec3(1, 0, 0));
+    };
+    MeshBuilder helmet, vest, hips, limb, boot;
+    helmet.addCylinder(upright({0, -0.42f, 0}), 0.36f, 0.43f, 0.72f, 8);
+    helmet.addCylinder(upright({0, -0.04f, 0}), 0.54f, 0.42f, 0.55f, 10);
+    vest.addCylinder(upright({0, -0.5f, 0}, {1.25f, 1, 1.28f}), 0.37f, 0.49f, 1.0f, 8);
+    vest.addTaperedBox(axial({0, 0.02f, 0.28f}), {0.76f, 0.70f, 0.50f}, {0.87f, 0.80f, 0.50f});
+    hips.addCylinder(upright({0, -0.50f, 0}, {1.15f, 1, 1.10f}), 0.39f, 0.46f, 1.0f, 8);
+    limb.addCylinder(upright({0, -0.51f, 0}), 0.42f, 0.57f, 1.04f, 7);
+    boot.addCylinder(upright({0, -0.49f, 0}), 0.43f, 0.51f, 1.0f, 7);
+    boot.addTaperedBox(axial({0, -0.46f, 0.22f}), {0.84f, 0.25f, 1.03f}, {0.70f, 0.19f, 1.03f});
+    return {resources.addMesh(helmet.build()), resources.addMesh(vest.build()), resources.addMesh(hips.build()),
+            resources.addMesh(limb.build()), resources.addMesh(boot.build())};
+}
+
+void CharacterModel::build(Scene& scene, const CharacterMeshes& mesh, uint32_t material, uint32_t gear,
                            const std::string& prefix, CharacterRig* rig) {
     if (!rig) return;
-    rig->head = addBox(scene, mesh, material, prefix + "-head", glm::vec3(kHeadSize), true);
-    rig->torso = addBox(scene, mesh, material, prefix + "-torso",
-                        glm::vec3(0.42f, kTorsoHeight, 0.26f), true);
-    rig->hips = addBox(scene, mesh, material, prefix + "-hips", glm::vec3(0.36f, 0.22f, 0.24f), true);
-    rig->upperArmLeft = addBoxNoShadow(scene, mesh, material, prefix + "-upperarm-l",
+    rig->head = addBox(scene, mesh.helmet, gear, prefix + "-head", glm::vec3(kHeadSize), true);
+    rig->torso = addBox(scene, mesh.vest, material, prefix + "-torso",
+                        glm::vec3(0.38f, kTorsoHeight, 0.25f), true);
+    rig->hips = addBox(scene, mesh.hips, gear, prefix + "-hips", glm::vec3(0.36f, 0.22f, 0.24f), true);
+    rig->upperArmLeft = addBoxNoShadow(scene, mesh.limb, material, prefix + "-upperarm-l",
                                glm::vec3(0.12f, kUpperArmLength, 0.13f));
-    rig->upperArmRight = addBoxNoShadow(scene, mesh, material, prefix + "-upperarm-r",
+    rig->upperArmRight = addBoxNoShadow(scene, mesh.limb, material, prefix + "-upperarm-r",
                                 glm::vec3(0.12f, kUpperArmLength, 0.13f));
-    rig->foreArmLeft = addBoxNoShadow(scene, mesh, material, prefix + "-forearm-l",
+    rig->foreArmLeft = addBoxNoShadow(scene, mesh.limb, gear, prefix + "-forearm-l",
                               glm::vec3(0.11f, kForeArmLength, 0.12f));
-    rig->foreArmRight = addBoxNoShadow(scene, mesh, material, prefix + "-forearm-r",
+    rig->foreArmRight = addBoxNoShadow(scene, mesh.limb, gear, prefix + "-forearm-r",
                                glm::vec3(0.11f, kForeArmLength, 0.12f));
-    rig->thighLeft = addBox(scene, mesh, material, prefix + "-thigh-l",
+    rig->thighLeft = addBox(scene, mesh.limb, material, prefix + "-thigh-l",
                             glm::vec3(0.16f, kThighLength, 0.18f), true);
-    rig->thighRight = addBox(scene, mesh, material, prefix + "-thigh-r",
+    rig->thighRight = addBox(scene, mesh.limb, material, prefix + "-thigh-r",
                              glm::vec3(0.16f, kThighLength, 0.18f), true);
-    rig->shinLeft = addBoxNoShadow(scene, mesh, material, prefix + "-shin-l",
+    rig->shinLeft = addBoxNoShadow(scene, mesh.boot, gear, prefix + "-shin-l",
                            glm::vec3(0.14f, kShinLength, 0.16f));
-    rig->shinRight = addBoxNoShadow(scene, mesh, material, prefix + "-shin-r",
+    rig->shinRight = addBoxNoShadow(scene, mesh.boot, gear, prefix + "-shin-r",
                             glm::vec3(0.14f, kShinLength, 0.16f));
 }
 
@@ -140,7 +161,7 @@ void CharacterModel::pose(Scene& scene, const CharacterRig& rig, const glm::vec3
     setEntity(scene, rig.torso,
               place(feet, yawDegrees, fall,
                     glm::vec3(0.0f, kHipHeight + 0.06f + kTorsoHeight * 0.5f, 0.0f),
-                    glm::vec3(0.42f, kTorsoHeight, 0.26f)));
+                    glm::vec3(0.38f, kTorsoHeight, 0.25f)));
     setEntity(scene, rig.head,
               place(feet, yawDegrees, fall,
                     glm::vec3(0.0f, kShoulderHeight + 0.19f, 0.0f), glm::vec3(kHeadSize)));
