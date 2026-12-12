@@ -120,7 +120,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE - Milestone 5" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? "STRIKEFORCE v1.0.1" : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync;
     config.msaaSamples = options.msaa;
     config.fullscreen = options.fullscreen;
@@ -266,7 +266,7 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE Milestone 5 ready. Controls: WASD move, mouse look, Shift sprint, "
+    SF_INFO("STRIKEFORCE v1.0.1 ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
@@ -1038,7 +1038,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  MILESTONE 5"
+                               kCombatEnabled ? "STRIKEFORCE  v1.0.1"
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
@@ -1860,6 +1860,12 @@ int GameApp::runKeyChecks() {
     const std::string presetBefore = m_renderer.preset().name;
     adjustMenuItem(3, 1);
     report("settings change the quality preset", m_renderer.preset().name != presetBefore);
+    // Put the preset and the wallet back so a check run does not leave the
+    // machine on a different preset than the one it ships with.
+    if (const QualityPreset* preset = qualityPresetByName(presetBefore)) {
+        std::string presetError;
+        m_renderer.applyPreset(*preset, &presetError);
+    }
     activateMenuItem(menuItemCount() - 1);
     report("settings go back to the main menu", m_screen == Screen::MainMenu);
     m_menuIndex = 2;

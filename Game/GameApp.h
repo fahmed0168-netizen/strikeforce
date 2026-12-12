@@ -34,7 +34,7 @@ struct AppOptions {
     int msaa = 4;
     bool vsync = true;
     bool fullscreen = false;
-    std::string qualityPreset = "MEDIUM";
+    std::string qualityPreset = "HIGH";
     /// Number of bots to spawn. Negative means use the milestone default.
     int botCount = -1;
     std::string screenshotDirectory;
