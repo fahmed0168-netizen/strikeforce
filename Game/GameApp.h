@@ -64,6 +64,7 @@ struct AppOptions {
     /// Runs the bomb and halftime acceptance check without drawing.
     bool bombFlow = false;
     bool grenadeFlow = false;
+    bool audioProbe = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -155,6 +156,9 @@ private:
     /// Headless check of the grenades: smoke breaks a bot's line of sight, a
     /// flash blinds it, and both wear off.
     int runGrenadeFlow(double maxSeconds);
+    /// Headless audio check: the per-ear gains for a sound at known points, and
+    /// two offline mixes written as WAV files.
+    int runAudioProbe();
     void throwGrenade(GrenadeKind kind);
     void updateGrenades(float stepSeconds);
     void drawSmoke();

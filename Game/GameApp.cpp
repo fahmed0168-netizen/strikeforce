@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstdint>
 
 #include <glad/gl.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -799,6 +800,8 @@ void GameApp::simulate(double stepSeconds) {
         m_combat.update(step, m_scene);
         return;
     }
+    m_audio.setListener(m_player.eyePosition(), viewForward(m_player.yaw(), m_player.pitch()),
+                        glm::vec3(0.0f, 1.0f, 0.0f));
     m_arsenal.update(step);
     if (m_muzzleFlash > 0.0f) m_muzzleFlash = std::max(0.0f, m_muzzleFlash - step);
     m_weaponKick = std::max(0.0f, m_weaponKick - step * 6.0f);
@@ -1300,7 +1303,7 @@ void GameApp::updateGrenades(float stepSeconds) {
     // a burst the player could not see.
     for (const FlashBurst& burst : m_grenades.bursts()) {
         m_flashVisuals.push_back({burst.position, 0.0f});
-        m_audio.play(SoundId::FlashBang, 0.9f);
+        m_audio.playAt(SoundId::FlashBang, burst.position, 0.95f);
         const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
         const float seconds = GrenadeSystem::flashSeconds(burst, m_player.eyePosition(), forward,
                                                           m_world);
@@ -1323,7 +1326,7 @@ void GameApp::updateGrenades(float stepSeconds) {
     // A smoke canister landing starts venting: the sound plays where it pops.
     const std::size_t cloudsBefore = m_grenades.clouds().size();
     if (cloudsBefore > m_cloudsSeen) {
-        m_audio.play(SoundId::SmokePop, 0.7f);
+        m_audio.playAt(SoundId::SmokePop, m_grenades.clouds().back().center, 0.8f);
         SF_INFO("Smoke cloud up at %.1f %.1f %.1f", m_grenades.clouds().back().center.x,
                 m_grenades.clouds().back().center.y, m_grenades.clouds().back().center.z);
     }
@@ -2380,9 +2383,12 @@ void GameApp::resolveBotShots(float stepSeconds) {
             }
         }
 
-        const float distance = glm::length(shot.origin - m_player.eyePosition());
-        m_audio.play(SoundId::RifleShot, std::clamp(0.55f - distance * 0.006f, 0.05f, 0.55f),
-                     0.92f + 0.1f * static_cast<float>(m_randomState % 5) / 5.0f);
+        // The shot comes from the bot's muzzle, so it is quieter and panned to
+        // the side it was fired from.
+        m_audio.playAt(SoundId::RifleShot, shot.origin,
+                       std::clamp(0.85f - glm::length(shot.origin - m_player.eyePosition()) * 0.008f,
+                                  0.08f, 0.85f),
+                       0.92f + 0.1f * static_cast<float>(m_randomState % 5) / 5.0f);
 
         if (m_showDebugOverlay) {
             m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
@@ -2631,7 +2637,7 @@ void GameApp::updateRound(float stepSeconds) {
         m_bombBeepTimer -= stepSeconds;
         if (m_bombBeepTimer <= 0.0f) {
             const float fuse = std::max(0.05f, m_round.bombTimeRemaining() / m_round.config().bombFuseSeconds);
-            m_audio.play(SoundId::BombBeep, 0.5f, 0.9f + 0.6f * (1.0f - fuse));
+            m_audio.playAt(SoundId::BombBeep, m_bombPosition, 0.7f, 0.9f + 0.6f * (1.0f - fuse));
             m_bombBeepTimer = std::max(0.12f, 1.0f * fuse);
         }
     }
@@ -3289,6 +3295,126 @@ int GameApp::runBombFlow(double maxSeconds) {
     return failures;
 }
 
+namespace {
+
+/// 16-bit stereo WAV, so the probe's mix can be listened to outside the game.
+bool writeWavStereo(const std::string& path, const std::vector<float>& interleaved,
+                    unsigned int sampleRate) {
+    std::FILE* file = std::fopen(path.c_str(), "wb");
+    if (!file) return false;
+    const std::uint32_t frames = static_cast<std::uint32_t>(interleaved.size() / 2);
+    const std::uint32_t dataBytes = frames * 4;
+    auto write32 = [file](std::uint32_t value) { std::fwrite(&value, 4, 1, file); };
+    auto write16 = [file](std::uint16_t value) { std::fwrite(&value, 2, 1, file); };
+    std::fwrite("RIFF", 1, 4, file);
+    write32(36 + dataBytes);
+    std::fwrite("WAVEfmt ", 1, 8, file);
+    write32(16);
+    write16(1);
+    write16(2);
+    write32(sampleRate);
+    write32(sampleRate * 4);
+    write16(4);
+    write16(16);
+    std::fwrite("data", 1, 4, file);
+    write32(dataBytes);
+    for (float value : interleaved) {
+        const float clamped = std::clamp(value, -1.0f, 1.0f);
+        const auto sample = static_cast<std::int16_t>(clamped * 32767.0f);
+        std::fwrite(&sample, 2, 1, file);
+    }
+    std::fclose(file);
+    return true;
+}
+
+} // namespace
+
+int GameApp::runAudioProbe() {
+    // Places one shot at eight points around the listener, prints the per-ear
+    // gains the mixer would use, and mixes two of them to a file so the panning
+    // and the distance falloff can be heard and not only read.
+    int failures = 0;
+    const auto check = [&](const char* what, bool ok) {
+        SF_INFO("AUDIOPROBE %s: %s", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+    const glm::vec3 listener(0.0f, 1.6f, 0.0f);
+    const glm::vec3 right(1.0f, 0.0f, 0.0f);
+    const glm::vec3 forward(0.0f, 0.0f, 1.0f);
+
+    struct Probe {
+        const char* name;
+        glm::vec3 offset;
+    };
+    const Probe probes[] = {
+        {"in front, 3 m", glm::vec3(0.0f, 0.0f, 3.0f)},
+        {"to the right, 3 m", glm::vec3(3.0f, 0.0f, 0.0f)},
+        {"to the left, 3 m", glm::vec3(-3.0f, 0.0f, 0.0f)},
+        {"behind, 3 m", glm::vec3(0.0f, 0.0f, -3.0f)},
+        {"right, 10 m", glm::vec3(10.0f, 0.0f, 0.0f)},
+        {"left, 10 m", glm::vec3(-10.0f, 0.0f, 0.0f)},
+        {"right, 30 m", glm::vec3(30.0f, 0.0f, 0.0f)},
+        {"right, 60 m", glm::vec3(60.0f, 0.0f, 0.0f)},
+    };
+    float frontLeft = 0.0f;
+    float frontRight = 0.0f;
+    float rightLeft = 0.0f;
+    float rightRight = 0.0f;
+    float nearAttenuation = 0.0f;
+    float farAttenuation = 1.0f;
+    for (const Probe& probe : probes) {
+        const Audio::SpatialGains gains =
+            Audio::spatialGains(listener + probe.offset, listener, right);
+        SF_INFO("AUDIOPROBE %-18s distance %5.1f m  attenuation %.3f  left %.3f  right %.3f",
+                probe.name, gains.distance, gains.attenuation, gains.left, gains.right);
+        if (probe.offset.z > 0.0f) {
+            frontLeft = gains.left;
+            frontRight = gains.right;
+            nearAttenuation = gains.attenuation;
+        }
+        if (probe.offset.x > 0.0f && probe.offset.x < 5.0f) {
+            rightLeft = gains.left;
+            rightRight = gains.right;
+        }
+        if (probe.offset.x > 50.0f) farAttenuation = gains.attenuation;
+    }
+    check("a sound straight ahead is equal in both ears",
+          std::fabs(frontLeft - frontRight) < 0.001f && frontLeft > 0.1f);
+    check("a sound on the right is louder in the right ear", rightRight > rightLeft * 2.0f);
+    check("a sound 60 m away is silent", farAttenuation <= 0.0f);
+    check("a sound 3 m away is louder than the same sound at the limit", nearAttenuation > 0.2f);
+    (void)forward;
+
+    // Mix the same shot from the left and from the right, through the same gains
+    // the mixer uses, into two files.
+    const Sound& shot = m_audio.sound(SoundId::RifleShot);
+    check("the rifle shot is loaded and not silence", !shot.samples.empty());
+    if (!shot.samples.empty()) {
+        std::string directory =
+            m_options.screenshotDirectory.empty() ? "." : m_options.screenshotDirectory;
+        const auto mixAt = [&](const glm::vec3& source, const std::string& path) {
+            const Audio::SpatialGains gains = Audio::spatialGains(source, listener, right);
+            const std::size_t frames = shot.samples.size() / shot.channels;
+            std::vector<float> interleaved(frames * 2, 0.0f);
+            for (std::size_t i = 0; i < frames; ++i) {
+                const float mono = shot.samples[i * shot.channels];
+                interleaved[i * 2 + 0] = mono * gains.left;
+                interleaved[i * 2 + 1] = mono * gains.right;
+            }
+            return writeWavStereo(path, interleaved, shot.sampleRate);
+        };
+        const bool leftWritten = mixAt(listener + glm::vec3(-4.0f, 0.0f, 0.0f),
+                                       directory + "/audio-shot-from-left.wav");
+        const bool rightWritten = mixAt(listener + glm::vec3(4.0f, 0.0f, 0.0f),
+                                        directory + "/audio-shot-from-right.wav");
+        check("both probe mixes were written", leftWritten && rightWritten);
+        SF_INFO("AUDIOPROBE wrote %s/audio-shot-from-left.wav and audio-shot-from-right.wav",
+                directory.c_str());
+    }
+    SF_INFO("AUDIOPROBE_RESULT failures=%d", failures);
+    return failures;
+}
+
 int GameApp::runGrenadeFlow(double maxSeconds) {
     // The real simulation, no drawing: buy the grenades in the buy phase, throw
     // them for real, and let the real bots react.
@@ -3881,6 +4007,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.checkKeys) {
         const int failures = runKeyChecks();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.audioProbe) {
+        const int failures = runAudioProbe();
         shutdown();
         return failures == 0 ? 0 : 1;
     }

@@ -3,6 +3,8 @@
 #include <string>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 namespace sf {
 
 /// One decoded sound, kept in memory for the life of the game.
@@ -53,6 +55,29 @@ public:
 
     /// Plays a one shot. Volume is 0..1, pitch shifts playback rate.
     void play(SoundId id, float volume = 1.0f, float pitch = 1.0f);
+
+    /// Where the ears are and which way they face. Everything played with playAt
+    /// is placed against this, so a shot on your left arrives in the left ear.
+    void setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up);
+
+    /// Plays a sound at a point in the world: quieter with distance and panned to
+    /// the side it comes from. The gain maths lives in spatialGains so the probe
+    /// and the mixer cannot drift apart.
+    void playAt(SoundId id, const glm::vec3& position, float volume = 1.0f, float pitch = 1.0f);
+
+    struct SpatialGains {
+        float left = 1.0f;
+        float right = 1.0f;
+        float distance = 0.0f;
+        float attenuation = 1.0f;
+    };
+    static SpatialGains spatialGains(const glm::vec3& source, const glm::vec3& listener,
+                                     const glm::vec3& listenerRight, float maxDistance = 45.0f,
+                                     float referenceDistance = 4.0f);
+
+    /// Read-only access for the audio probe, which mixes a sound offline to prove
+    /// the panning and the distance falloff.
+    const Sound& sound(SoundId id) const;
 
     void setMasterVolume(float volume);
     float masterVolume() const { return m_masterVolume; }

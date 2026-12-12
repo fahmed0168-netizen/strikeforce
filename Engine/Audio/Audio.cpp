@@ -1,6 +1,8 @@
 #include "Audio/Audio.h"
 
 #include <algorithm>
+
+#include <glm/glm.hpp>
 #include <mutex>
 #include <cmath>
 #include <cstring>
@@ -33,7 +35,14 @@ struct Voice {
     float volume = 1.0f;
     double rate = 1.0;
     bool active = false;
+    /// Per-ear gains from the source's place in the world. Both are 1 for a
+    /// sound that has no position, like your own weapon.
+    float gainLeft = 1.0f;
+    float gainRight = 1.0f;
 };
+
+glm::vec3 g_listenerPosition(0.0f);
+glm::vec3 g_listenerRight(1.0f, 0.0f, 0.0f);
 
 Voice g_voices[kMaxVoices];
 float g_masterVolume = 0.8f;
@@ -57,8 +66,8 @@ void mixInto(float* output, ma_uint32 frames, ma_uint32 channels) {
                 const float b = sound.samples[nextFrame * sound.channels + channel];
                 return (a + (b - a) * t) * gain;
             };
-            left += sample(0);
-            right += sample(sound.channels >= 2 ? 1u : 0u);
+            left += sample(0) * voice.gainLeft;
+            right += sample(sound.channels >= 2 ? 1u : 0u) * voice.gainRight;
             voice.cursor += voice.rate * static_cast<double>(sound.sampleRate) / 48000.0;
             if (voice.cursor >= static_cast<double>(count)) voice.active = false;
         }
@@ -197,8 +206,89 @@ void Audio::play(SoundId id, float volume, float pitch) {
     slot->cursor = 0;
     slot->volume = std::clamp(volume, 0.0f, 1.0f);
     slot->rate = std::clamp(static_cast<double>(pitch), 0.25, 4.0);
+    slot->gainLeft = 1.0f;
+    slot->gainRight = 1.0f;
     slot->active = true;
     ++m_playsStarted;
+}
+
+void Audio::setListener(const glm::vec3& position, const glm::vec3& forward, const glm::vec3& up) {
+    const std::lock_guard<std::mutex> lock(g_voiceMutex);
+    g_listenerPosition = position;
+    glm::vec3 right = glm::cross(forward, up);
+    if (glm::length(right) < 1e-4f) right = glm::vec3(1.0f, 0.0f, 0.0f);
+    g_listenerRight = glm::normalize(right);
+}
+
+Audio::SpatialGains Audio::spatialGains(const glm::vec3& source, const glm::vec3& listener,
+                                        const glm::vec3& listenerRight, float maxDistance,
+                                        float referenceDistance) {
+    SpatialGains gains;
+    const glm::vec3 toSource = source - listener;
+    gains.distance = glm::length(toSource);
+    if (gains.distance >= maxDistance) {
+        gains.attenuation = 0.0f;
+        gains.left = 0.0f;
+        gains.right = 0.0f;
+        return gains;
+    }
+    // Inverse-distance falloff, and a straight fade to nothing at the limit so a
+    // sound never cuts out in one step.
+    const float falloff = referenceDistance / (referenceDistance + gains.distance);
+    const float fade = 1.0f - gains.distance / maxDistance;
+    gains.attenuation = falloff * fade;
+
+    // Constant-power pan: straight ahead is equal in both ears, hard left is all
+    // left, and the total loudness stays the same as it swings across.
+    float pan = 0.0f;
+    if (gains.distance > 1e-4f) {
+        const glm::vec3 direction = toSource / gains.distance;
+        pan = std::clamp(glm::dot(direction, listenerRight), -1.0f, 1.0f);
+    }
+    const float angle = (pan * 0.5f + 0.5f) * 1.5707963f;
+    gains.left = std::cos(angle) * gains.attenuation;
+    gains.right = std::sin(angle) * gains.attenuation;
+    return gains;
+}
+
+void Audio::playAt(SoundId id, const glm::vec3& position, float volume, float pitch) {
+    if (!m_initialised) return;
+    const std::size_t index = static_cast<std::size_t>(id);
+    if (index >= m_sounds.size()) return;
+    const Sound& clip = m_sounds[index];
+    if (clip.samples.empty()) return;
+
+    SpatialGains gains;
+    {
+        const std::lock_guard<std::mutex> lock(g_voiceMutex);
+        gains = spatialGains(position, g_listenerPosition, g_listenerRight);
+    }
+    if (gains.left <= 0.0f && gains.right <= 0.0f) return;
+
+    const std::lock_guard<std::mutex> lock(g_voiceMutex);
+    Voice* slot = nullptr;
+    for (Voice& voice : g_voices) {
+        if (!voice.active) {
+            slot = &voice;
+            break;
+        }
+    }
+    if (!slot) return;
+    slot->sound = &clip;
+    slot->cursor = 0;
+    slot->volume = std::clamp(volume, 0.0f, 1.0f);
+    slot->rate = std::clamp(static_cast<double>(pitch), 0.25, 4.0);
+    slot->gainLeft = gains.left;
+    slot->gainRight = gains.right;
+    slot->active = true;
+    ++m_playsStarted;
+}
+
+const Sound& Audio::sound(SoundId id) const {
+    static const Sound empty;
+    const std::size_t index = static_cast<std::size_t>(id);
+    if (index >= m_sounds.size()) return empty;
+    return m_sounds[index];
 }
 
 } // namespace sf
