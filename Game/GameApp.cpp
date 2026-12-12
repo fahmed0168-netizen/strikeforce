@@ -1304,14 +1304,14 @@ void GameApp::dropWeapon(const std::string& id, const glm::vec3& position, int m
     if (held == nullptr || held->bodyMesh == 0) return;
     const EntityId entity = m_scene.createEntity("ground-" + id);
     Entity& weapon = m_scene.entity(entity);
-    // Rest pose. Flat on its side the rifle shows only its top edge from a
-    // standing eye line, which reads as a stick on the pavement. Propped over on
-    // its magazine with the muzzle up, the whole profile faces the man walking
-    // up to it, and the yaw keeps it off the lane so it never lines up with the
-    // view and disappears into a straight line.
-    weapon.transform.position = position + glm::vec3(0.0f, 0.13f, 0.0f);
+    // Rest pose: down on its side and laid across the lane at an angle, the way
+    // a rifle is dropped. Across the view the whole length of it is on screen;
+    // along the view it foreshortens to a stick, and stood upright it is a
+    // vertical line. True scale, the same mesh the man is carrying.
+    const float acrossLane = -m_player.yaw() + 28.0f;
+    weapon.transform.position = position + glm::vec3(0.0f, 0.09f, 0.0f);
     weapon.transform.scale = glm::vec3(1.0f);
-    weapon.transform.rotationDegrees = glm::vec3(-55.0f, 64.0f, 90.0f);
+    weapon.transform.rotationDegrees = glm::vec3(0.0f, acrossLane, 90.0f);
     weapon.worldBoundsCenter = weapon.transform.position;
     weapon.worldBoundsRadius = 0.6f;
     // Its own copy of the material, so the highlight on the one he can reach
@@ -1324,9 +1324,9 @@ void GameApp::dropWeapon(const std::string& id, const glm::vec3& position, int m
     // a gun on the pavement instead of a smudge. One material on one small
     // object, no extra pass.
     dropped.albedoTexture = 0;
-    dropped.tint = glm::vec3(0.74f, 0.69f, 0.58f);
+    dropped.tint = glm::vec3(0.95f, 0.89f, 0.74f);
     dropped.roughness = 0.42f;
-    const glm::vec3 baseEmissive(0.45f, 0.41f, 0.32f);
+    const glm::vec3 baseEmissive(0.34f, 0.30f, 0.22f);
     dropped.emissive = baseEmissive;
     const uint32_t dropMaterial = m_scene.addMaterial(dropped);
     m_scene.setMesh(entity, held->bodyMesh, dropMaterial, true);
@@ -4294,10 +4294,11 @@ int GameApp::run(const AppOptions& options) {
             m_buyMenuOpen = true;
             m_buyIndex = 1;
         } else if (options.screenshotScreen == "pickup" ||
-                   options.screenshotScreen == "pickup-far") {
+                   options.screenshotScreen == "pickup-far" ||
+                   options.screenshotScreen == "pickup-distant") {
             // A weapon on the floor: close enough to take, and across the lane
             // far enough that only its shape can tell him what it is.
-            const bool far = options.screenshotScreen == "pickup-far";
+            const bool far = options.screenshotScreen != "pickup";
             setScreen(Screen::Playing);
             m_cursorCaptured = true;
             const double step = m_fixedClock.step();
@@ -4307,8 +4308,10 @@ int GameApp::run(const AppOptions& options) {
                 simulate(step);
                 elapsed += step;
             }
-            const float distance = far ? 7.0f : 2.6f;
-            const float pitch = far ? -13.0f : 0.0f;
+            const float distance = options.screenshotScreen == "pickup-distant" ? 15.0f
+                                   : (far ? 7.0f : 2.6f);
+            const float pitch = options.screenshotScreen == "pickup-distant" ? -11.0f
+                                : (far ? -13.0f : -22.0f);
             m_player.setViewAngles(m_player.yaw(), pitch);
             const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
             glm::vec3 flat(forward.x, 0.0f, forward.z);
