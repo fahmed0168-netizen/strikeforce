@@ -71,6 +71,7 @@ public:
                       float* outHeight) const;
 
     /// Nearest solid box along a ray. Used for hitscan fire.
+    bool lineOfSight(const glm::vec3& origin, const glm::vec3& target) const;
     bool raycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
                  RayHit* hit) const;
 

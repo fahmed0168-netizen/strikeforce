@@ -1534,6 +1534,71 @@ void testGltfImporter() {
 
 }
 
+void testBombDropPickupAndHalftime() {
+    sf::RoundManager round;
+    sf::RoundConfig cfg;
+    cfg.buySeconds = .1f;
+    cfg.roundSeconds = 4;
+    cfg.plantSeconds = .5f;
+    cfg.bombFuseSeconds = .5f;
+    cfg.endPauseSeconds = .1f;
+    cfg.halftimeSeconds = .3f;
+    cfg.halftimeAfter = 2;
+    cfg.roundsToWin = 3;
+    round.reset(cfg);
+    sf::RoundInput input;
+    input.aliveAttackers = input.aliveDefenders = 5;
+    CHECK(!round.dropBomb());
+    round.update(.11f,input);
+    CHECK(round.dropBomb());
+    CHECK(!round.dropBomb());
+    input.plantHeld = true;
+    round.update(.6f,input);
+    CHECK(round.bomb() == sf::BombState::Dropped);
+    CHECK(round.plantProgress() == 0);
+    CHECK(round.pickUpBomb());
+    CHECK(!round.pickUpBomb());
+    round.update(.51f,input);
+    CHECK(round.bomb() == sf::BombState::Planted);
+    CHECK(!round.dropBomb());
+    input.plantHeld = false;
+    round.update(.51f,input);
+    CHECK(round.lastReason() == sf::RoundEndReason::BombDetonation);
+    CHECK(round.playerScore() == 1);
+    round.update(.11f,input);
+    round.update(.11f,input);
+    CHECK(round.dropBomb());
+    round.update(4.1f,input);
+    CHECK(round.lastReason() == sf::RoundEndReason::TimeExpired);
+    CHECK(round.opponentScore() == 1);
+    round.update(.11f,input);
+    CHECK(round.phase() == sf::RoundPhase::Halftime);
+    CHECK(!round.sidesSwapped());
+    round.update(.31f,input);
+    CHECK(round.roundNumber() == 3);
+    CHECK(round.sidesSwapped());
+    CHECK(round.playerRole() == sf::RoundManager::kDefendingTeam);
+    CHECK(round.playerScore() == 1 && round.opponentScore() == 1);
+    CHECK(round.bomb() == sf::BombState::Carried);
+    // Scores remain with the squads across the swap, not with the attack role.
+    round.reset(cfg);
+    round.update(.11f,input);
+    input.aliveDefenders = 0;
+    round.update(.1f,input);
+    round.update(.11f,input);
+    round.update(.11f,input);
+    round.update(.1f,input);
+    round.update(.11f,input);
+    round.update(.31f,input);
+    CHECK(round.playerScore() == 2 && round.opponentScore() == 0);
+    CHECK(round.score(sf::RoundManager::kDefendingTeam) == 2);
+    input.aliveDefenders = 5; input.aliveAttackers = 0;
+    round.update(.11f,input);
+    round.update(.1f,input);
+    CHECK(round.matchOver());
+    CHECK(round.matchWinner() == round.playerRole());
+}
+
 int main() {
     sf::Log::setEchoToConsole(false);
     testTransform();
@@ -1575,6 +1640,7 @@ int main() {
     testPlantedBombSurvivesLosingTheTeam();
     testRoundMatchEndsAndRestarts();
     testRoundAndEconomyAgree();
+    testBombDropPickupAndHalftime();
     testCombatHitscan();
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();

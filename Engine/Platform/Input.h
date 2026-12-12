@@ -10,7 +10,7 @@ namespace sf {
 /// bindings; the enum is the single place that names a physical key.
 enum class Key : int {
     Unknown = 0,
-    W, A, S, D, Q, E, R, F, C, V, Z, X, B,
+    W, A, S, D, Q, E, R, F, G, C, V, Z, X, B,
     Space, LeftShift, LeftControl, LeftAlt, Tab, Escape, Enter, Backspace, Grave,
     Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8,
     Up, Down, Left, Right,

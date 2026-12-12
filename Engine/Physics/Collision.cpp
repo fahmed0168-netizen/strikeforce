@@ -178,6 +178,13 @@ float CollisionWorld::deepestPenetration(const glm::vec3& feet, const CapsuleSha
     return deepest;
 }
 
+bool CollisionWorld::lineOfSight(const glm::vec3& origin, const glm::vec3& target) const {
+    const glm::vec3 delta = target-origin;
+    const float length = glm::length(delta);
+    RayHit hit;
+    return length <= 1e-4f || !raycast(origin,delta/length,length,&hit);
+}
+
 bool CollisionWorld::raycast(const glm::vec3& origin, const glm::vec3& direction,
                              float maxDistance, RayHit* hit) const {
     const glm::vec3 dir = glm::normalize(direction);

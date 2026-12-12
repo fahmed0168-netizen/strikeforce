@@ -30,24 +30,32 @@ the executable; if anything fails at startup, that file says what.
 | Left mouse | Fire |
 | `R` | Reload |
 | `1`-`7` | Pistol, rifle, SMG, shotgun, sniper, machine gun, knife |
-| `Q` / `E` | Cycle weapons |
+| `Q` / `E` | Cycle weapons (E only when the bomb is not in reach) |
 | `F1` `F2` `F3` | Quality preset LOW / MEDIUM / HIGH |
 | `F4` | Toggle the debug HUD |
 | `F11` | Fullscreen |
 | `F12` | Screenshot (PNG next to the executable) |
-| `E` (hold) | Plant the bomb on a site, or defuse a planted bomb |
+| `E` | Pick up the dropped bomb, plant it on a site, or defuse it (hold) |
+| `G` | Drop the bomb you are carrying |
 | `B` | Buy menu, during the buy phase |
 | `Esc` | Pause menu |
 | `` ` `` | Developer console (`help` lists the commands) |
 
 ### Match
 
-Two bomb sites, three attackers against three defenders by default, first to five
-rounds. Each round starts with a fifteen second buy phase, then 1:55 to plant. The
-bomb sites are the marked plates in the two rooms at the north end of the map. Hold
-`E` on a site to plant; once the bomb is down a 40 second fuse runs and the round
-clock stops mattering. Rounds end by wiping a team, by detonation, by defuse, or by
-the clock running out with no bomb down.
+Two bomb sites, five attackers against five defenders, six rounds before the sides
+switch and first to seven wins. Each round starts with a fifteen second buy phase,
+then 1:55 to plant. The bomb sites are the marked plates in the two rooms at the
+north end of the map.
+
+You start on the attacking side carrying the bomb. Press `G` to drop it and `E` to
+pick it back up, then hold `E` on a site to plant it; once the bomb is down a 40
+second fuse runs and the round clock stops mattering. Rounds end by wiping a team,
+by detonation, by defuse, or by the clock running out with no bomb down. A dropped
+bomb keeps the round clock running, so losing it is a real cost.
+
+After six rounds the sides switch: you defend, an enemy carries the bomb, and both
+squads keep the score they earned. Halftime resets the wallet and the loadout.
 
 Money is awarded per round: a win pays 3250 to 3500 depending on how it was won, a
 loss pays a bonus that climbs 1400, 1900, 2400, 2900 to a cap of 3400 for each round

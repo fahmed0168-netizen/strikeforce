@@ -9,6 +9,7 @@ const char* roundPhaseName(RoundPhase phase) {
         case RoundPhase::Buy: return "BUY PHASE";
         case RoundPhase::Live: return "LIVE";
         case RoundPhase::Ended: return "ROUND OVER";
+        case RoundPhase::Halftime: return "HALFTIME - SIDES SWITCH";
         case RoundPhase::MatchOver: return "MATCH OVER";
     }
     return "UNKNOWN";
@@ -17,6 +18,7 @@ const char* roundPhaseName(RoundPhase phase) {
 const char* bombStateName(BombState state) {
     switch (state) {
         case BombState::Carried: return "carried";
+        case BombState::Dropped: return "dropped";
         case BombState::Planted: return "planted";
         case BombState::Defused: return "defused";
         case BombState::Detonated: return "detonated";
@@ -29,6 +31,7 @@ void RoundManager::reset(const RoundConfig& config) {
     m_score[0] = 0;
     m_score[1] = 0;
     m_roundNumber = 1;
+    m_sidesSwapped = false;
     m_lastWinner = -1;
     m_lastReason = RoundEndReason::None;
     beginNextRound();
@@ -41,6 +44,19 @@ void RoundManager::beginNextRound() {
     m_bombTimer = 0.0f;
     m_plantProgress = 0.0f;
     m_defuseProgress = 0.0f;
+}
+
+bool RoundManager::dropBomb() {
+    if (m_phase != RoundPhase::Live || m_bomb != BombState::Carried) return false;
+    m_bomb = BombState::Dropped;
+    m_plantProgress = 0;
+    return true;
+}
+
+bool RoundManager::pickUpBomb() {
+    if (m_phase != RoundPhase::Live || m_bomb != BombState::Dropped) return false;
+    m_bomb = BombState::Carried;
+    return true;
 }
 
 int RoundManager::score(int team) const {
@@ -74,11 +90,26 @@ void RoundManager::update(float deltaSeconds, const RoundInput& input) {
         case RoundPhase::MatchOver:
             return;
 
+        case RoundPhase::Halftime:
+            m_timer -= deltaSeconds;
+            if (m_timer <= 0.0f) {
+                m_sidesSwapped = true;
+                std::swap(m_score[0], m_score[1]);
+                ++m_roundNumber;
+                beginNextRound();
+            }
+            return;
+
         case RoundPhase::Ended: {
             m_timer -= deltaSeconds;
             if (m_timer <= 0.0f) {
-                ++m_roundNumber;
-                beginNextRound();
+                if (!m_sidesSwapped && m_config.halftimeAfter > 0 && m_roundNumber == m_config.halftimeAfter) {
+                    m_phase = RoundPhase::Halftime;
+                    m_timer = m_config.halftimeSeconds;
+                } else {
+                    ++m_roundNumber;
+                    beginNextRound();
+                }
             }
             return;
         }
@@ -98,9 +129,9 @@ void RoundManager::update(float deltaSeconds, const RoundInput& input) {
     }
 
     // Live round.
-    if (m_bomb == BombState::Carried) {
+    if (m_bomb == BombState::Carried || m_bomb == BombState::Dropped) {
         m_timer -= deltaSeconds;
-        if (input.plantHeld) {
+        if (input.plantHeld && m_bomb == BombState::Carried) {
             m_plantProgress += deltaSeconds / std::max(m_config.plantSeconds, 0.01f);
             if (m_plantProgress >= 1.0f) {
                 m_plantProgress = 1.0f;

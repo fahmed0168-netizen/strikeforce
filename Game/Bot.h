@@ -83,6 +83,8 @@ public:
     /// Sends the bot to a point it has been told about, without it having to see
     /// anything there. Used for the bomb: defenders know where it is.
     void investigate(const glm::vec3& position);
+    void clearObjective() { m_hasObjective = false; }
+    void goToObjective(const glm::vec3& position);
 
     /// actors holds every body in the level, the bot itself included, and
     /// selfIndex is this bot's own entry so it does not aim at itself.
@@ -130,6 +132,8 @@ private:
     bool withinFov(const glm::vec3& target) const;
     float nextRandom();
 
+    glm::vec3 m_objective{0};
+    bool m_hasObjective = false;
     BotConfig m_config;
     BotState m_state = BotState::Idle;
     glm::vec3 m_spawnFeet{0.0f};

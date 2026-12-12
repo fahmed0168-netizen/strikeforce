@@ -58,6 +58,8 @@ struct AppOptions {
     bool characterLineup = false;
     bool benchmarkFiveVsFive = false;
     bool captureWeapons = false;
+    /// Runs the bomb and halftime acceptance check without drawing.
+    bool bombFlow = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -124,6 +126,11 @@ private:
     void damagePlayer(float amount, const glm::vec3& fromPosition);
     void resolveBotShots(float stepSeconds);
     void beginRoundSpawns();
+    void dropBombAt(const glm::vec3& at);
+    bool canUseBomb() const;
+    int playerRole() const { return m_round.playerRole(); }
+    /// Headless check of the bomb flow and the halftime switch.
+    int runBombFlow(double maxSeconds);
     void updateRound(float stepSeconds);
     bool playerAtBombSite() const;
     bool playerAtBomb() const;
@@ -183,10 +190,16 @@ private:
     bool m_buyMenuOpen = false;
     Economy m_economy;
     int m_playerMoney = 800;
-    glm::vec3 m_bombSitePosition{0.0f};
+    // -1 is the player, nonnegative is a bot index, -2 is no carrier.
+    int m_bombCarrier = -2;
+    int m_dropper = -2;
+    float m_pickupCooldown = 0;
     BombSites m_bombSites;
     glm::vec3 m_bombPosition{0.0f};
     EntityId m_bombEntity = kInvalidEntity;
+    EntityId m_bombLampEntity = kInvalidEntity;
+    uint32_t m_bombLampMaterial = 0;
+    float m_bombLampPhase = 0.0f;
     EntityId m_siteEntity = kInvalidEntity;
     float m_roundShotsAtStart = 0.0f;
     bool m_roundSettled = false;
@@ -265,7 +278,7 @@ private:
     int m_snapshotsReceived = 0;
     int m_inputsReceived = 0;
     uint32_t m_inputSequence = 0;
-    bool m_showDebugOverlay = true;
+    bool m_showDebugOverlay = false;
     bool m_running = true;
     bool m_cursorCaptured = false;
     bool m_captureActive = false;

@@ -4,11 +4,11 @@
 
 namespace sf {
 
-enum class RoundPhase { Buy, Live, Ended, MatchOver };
+enum class RoundPhase { Buy, Live, Ended, MatchOver, Halftime };
 
 const char* roundPhaseName(RoundPhase phase);
 
-enum class BombState { Carried, Planted, Defused, Detonated };
+enum class BombState { Carried, Planted, Defused, Detonated, Dropped };
 
 const char* bombStateName(BombState state);
 
@@ -24,6 +24,8 @@ struct RoundConfig {
     /// Pause after a round ends before the next one starts.
     float endPauseSeconds = 4.0f;
     int roundsToWin = 5;
+    int halftimeAfter = 0;
+    float halftimeSeconds = 5.0f;
 };
 
 /// What the round needs to know this step. The game feeds it the living player
@@ -49,6 +51,12 @@ public:
 
     RoundPhase phase() const { return m_phase; }
     BombState bomb() const { return m_bomb; }
+    bool dropBomb();
+    bool pickUpBomb();
+    bool sidesSwapped() const { return m_sidesSwapped; }
+    int playerRole() const { return m_sidesSwapped ? kDefendingTeam : kAttackingTeam; }
+    int playerScore() const { return score(playerRole()); }
+    int opponentScore() const { return score(1-playerRole()); }
     float timeRemaining() const { return m_timer; }
     float bombTimeRemaining() const { return m_bombTimer; }
     float plantProgress() const { return m_plantProgress; }
@@ -74,6 +82,7 @@ private:
     float m_defuseProgress = 0.0f;
     int m_score[kTeamCount] = {0, 0};
     int m_roundNumber = 1;
+    bool m_sidesSwapped = false;
     int m_lastWinner = -1;
     RoundEndReason m_lastReason = RoundEndReason::None;
 };

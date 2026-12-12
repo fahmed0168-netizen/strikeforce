@@ -17,6 +17,7 @@ const char* keyName(Key key) {
     case Key::E: return "E";
     case Key::R: return "R";
     case Key::F: return "F";
+    case Key::G: return "G";
     case Key::C: return "C";
     case Key::V: return "V";
     case Key::Z: return "Z";

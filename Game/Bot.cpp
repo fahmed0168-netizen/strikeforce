@@ -56,6 +56,7 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     m_path.clear();
     m_pathIndex = 0;
     m_hasDestination = false;
+    m_hasObjective = false;
     m_repathTimer = 0.0f;
     m_idleTimer = 0.0f;
     m_reactionTimer = 0.0f;
@@ -183,6 +184,12 @@ void Bot::investigate(const glm::vec3& position) {
     m_repathTimer = 0.0f;
 }
 
+void Bot::goToObjective(const glm::vec3& position) {
+    if (!m_hasObjective || glm::length(position-m_objective) > 0.75f) m_repathTimer = 0.0f;
+    m_objective = position;
+    m_hasObjective = true;
+}
+
 void Bot::setDestination(const NavMesh& nav, const glm::vec3& destination, bool forceRepath) {
     const bool moved = glm::length(destination - m_destination) > 1.0f;
     m_destination = destination;
@@ -209,6 +216,12 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
     if (m_magazine <= 0 && m_state != BotState::Reload) {
         m_state = BotState::Reload;
         m_reloadTimer = m_config.reloadTime;
+    }
+
+    if (m_hasObjective && m_state != BotState::Reload && !m_canSeeTarget) {
+        m_state = BotState::Search;
+        if (m_repathTimer <= 0.0f) setDestination(nav, m_objective, false);
+        return;
     }
 
     switch (m_state) {
