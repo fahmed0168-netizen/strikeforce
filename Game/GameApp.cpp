@@ -1084,7 +1084,7 @@ void GameApp::drawMenu() {
         innerY += theme.px(28.0f);
         char current[64];
         std::snprintf(current, sizeof(current), "%.2f", m_sensitivity);
-        stat("MOUSE", current);
+        stat("SENSITIVITY", current);
         std::snprintf(current, sizeof(current), "%.0f", m_fieldOfView);
         stat("FIELD OF VIEW", current);
         std::snprintf(current, sizeof(current), "%.0f%%", m_volume * 100.0f);
@@ -1194,6 +1194,12 @@ void GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) 
 
 bool GameApp::buyItem(std::size_t index) {
     if (index >= m_buyMenu.itemCount()) return false;
+    if (m_buyMenu.item(index).isArmour && m_playerArmour > 0.0f) {
+        // Already wearing kevlar: buying it again would take his money for
+        // nothing, and the card already says WORN.
+        SF_INFO("Buy refused: kevlar is already on");
+        return false;
+    }
     const std::string bought = m_buyMenu.purchase(index, &m_playerMoney);
     if (bought.empty()) {
         SF_INFO("Buy refused: %s", m_buyMenu.item(index).label.c_str());
@@ -1264,7 +1270,9 @@ void GameApp::drawBuyMenu() {
 
         const bool selected = static_cast<int>(i) == m_buyIndex;
         const bool affordable = m_playerMoney >= item.price;
-        const bool inHand = !item.isArmour && item.id == m_arsenal.current().id;
+        // Already his: the equipped weapon, or kevlar he is wearing. Neither
+        // row may talk about money, and buying it again must not spend any.
+        const bool owned = item.isArmour ? m_playerArmour > 0.0f : item.id == m_arsenal.current().id;
 
         m_overlay.drawRect(cardX, cardY, cardWidth, cardHeight,
                            selected ? glm::vec4(0.10f, 0.12f, 0.15f, 0.98f) : theme.panelDeep);
@@ -1294,8 +1302,8 @@ void GameApp::drawBuyMenu() {
         // The state sits on the price row, where the eye already is.
         std::string state;
         glm::vec4 stateColour = theme.textFaint;
-        if (inHand) {
-            state = "IN HAND";
+        if (owned) {
+            state = item.isArmour ? "WORN" : "IN HAND";
             stateColour = theme.good;
         } else if (!affordable) {
             char need[32];
@@ -1317,10 +1325,14 @@ void GameApp::drawBuyMenu() {
         const BuyItem& item = m_buyMenu.item(m_buyIndex);
         std::string name = item.label;
         for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        const bool owned = item.isArmour ? m_playerArmour > 0.0f : item.id == m_arsenal.current().id;
         std::snprintf(buffer, sizeof(buffer), "%s   %s", name.c_str(),
-                      m_playerMoney >= item.price ? "ENTER OR CLICK TO BUY" : "NOT ENOUGH MONEY");
+                      owned ? "ALREADY EQUIPPED"
+                            : (m_playerMoney >= item.price ? "ENTER OR CLICK TO BUY"
+                                                           : "NOT ENOUGH MONEY"));
         uiText(m_overlay, theme, x + theme.px(18.0f), footerY + theme.px(6.0f),
-               m_playerMoney >= item.price ? theme.text : theme.textDim, buffer, 0.70f);
+               owned ? theme.good : (m_playerMoney >= item.price ? theme.text : theme.textDim),
+               buffer, 0.70f);
     }
     const char* hint = "1-7 BUY    B CLOSE";
     const float hintWidth = m_overlay.measureTextWidth(hint, theme.px(0.75f));
