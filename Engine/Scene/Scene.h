@@ -86,6 +86,9 @@ public:
 
     uint32_t addMaterial(const Material& material);
     const Material& material(uint32_t index) const;
+    /// Writable material, for the one thing that changes while the level runs:
+    /// the highlight on a weapon he can pick up.
+    Material& materialForEdit(uint32_t index);
 
     void addPointLight(const PointLight& light);
     const std::vector<PointLight>& pointLights() const { return m_pointLights; }

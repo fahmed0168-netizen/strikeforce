@@ -56,6 +56,15 @@ const Material& Scene::material(uint32_t index) const {
     return index < m_materials.size() ? m_materials[index] : fallback;
 }
 
+Material& Scene::materialForEdit(uint32_t index) {
+    if (index >= m_materials.size()) {
+        SF_ERROR("Scene::materialForEdit called with an invalid index %u", index);
+        m_materials.push_back(Material{});
+        index = static_cast<uint32_t>(m_materials.size() - 1);
+    }
+    return m_materials[index];
+}
+
 void Scene::addPointLight(const PointLight& light) { m_pointLights.push_back(light); }
 
 void Scene::computeBounds(glm::vec3* center, float* radius) const {

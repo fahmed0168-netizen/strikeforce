@@ -818,6 +818,7 @@ void GameApp::simulate(double stepSeconds) {
         throwGrenade(GrenadeKind::Flash);
     }
     updateGrenades(step);
+    updateGroundWeaponHighlight(step);
 
     const Input& rawInput = m_window.input();
     const bool triggerHeld = rawInput.mouseDown(0) && m_cursorCaptured && m_playerAlive;
@@ -1303,14 +1304,34 @@ void GameApp::dropWeapon(const std::string& id, const glm::vec3& position, int m
     if (held == nullptr || held->bodyMesh == 0) return;
     const EntityId entity = m_scene.createEntity("ground-" + id);
     Entity& weapon = m_scene.entity(entity);
-    weapon.transform.position = position + glm::vec3(0.0f, 0.10f, 0.0f);
-    weapon.transform.scale = glm::vec3(0.95f);
-    weapon.transform.rotationDegrees = glm::vec3(0.0f, 15.0f, 90.0f);
+    // Rest pose. Flat on its side the rifle shows only its top edge from a
+    // standing eye line, which reads as a stick on the pavement. Propped over on
+    // its magazine with the muzzle up, the whole profile faces the man walking
+    // up to it, and the yaw keeps it off the lane so it never lines up with the
+    // view and disappears into a straight line.
+    weapon.transform.position = position + glm::vec3(0.0f, 0.13f, 0.0f);
+    weapon.transform.scale = glm::vec3(1.0f);
+    weapon.transform.rotationDegrees = glm::vec3(-55.0f, 64.0f, 90.0f);
     weapon.worldBoundsCenter = weapon.transform.position;
     weapon.worldBoundsRadius = 0.6f;
-    m_scene.setMesh(entity, held->bodyMesh,
-                    held->material != 0 ? held->material : m_arenaHandles.weaponMaterial, true);
-    m_groundWeapons.push_back({id, weapon.transform.position, magazine, entity});
+    // Its own copy of the material, so the highlight on the one he can reach
+    // does not light up every gun in the level.
+    const uint32_t source = held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
+    Material dropped = m_scene.material(source);
+    // A gun lying in the shade of a wall came out black: the albedo is dark
+    // metal and in shadow there is nothing to catch. The dropped weapon takes a
+    // plain mid tone with a faint self lit floor, which is what makes it read as
+    // a gun on the pavement instead of a smudge. One material on one small
+    // object, no extra pass.
+    dropped.albedoTexture = 0;
+    dropped.tint = glm::vec3(0.62f, 0.58f, 0.50f);
+    dropped.roughness = 0.42f;
+    const glm::vec3 baseEmissive(0.16f, 0.145f, 0.115f);
+    dropped.emissive = baseEmissive;
+    const uint32_t dropMaterial = m_scene.addMaterial(dropped);
+    m_scene.setMesh(entity, held->bodyMesh, dropMaterial, true);
+    m_groundWeapons.push_back({id, weapon.transform.position, magazine, entity, dropMaterial,
+                               baseEmissive});
     SF_INFO("Weapon on the ground: %s at %.1f %.1f %.1f", id.c_str(), position.x, position.y,
             position.z);
 }
@@ -1339,6 +1360,11 @@ bool GameApp::pickUpWeapon() {
     if (weapon == nullptr) return false;
     const std::string id = weapon->id;
     const EntityId entityId = weapon->entity;
+    const int groundMagazine = weapon->magazine;
+    // What is in his hands goes down where he is standing, carrying its own
+    // magazine. Taking a gun off the floor is a swap, not a second gun.
+    const std::string previousId = m_arsenal.current().id;
+    const int previousMagazine = m_arsenal.magazineAmmo();
     // Park the entity out of the world: the scene has no removal, and a weapon
     // under the level is invisible and costs nothing.
     Entity& entity = m_scene.entity(entityId);
@@ -1350,11 +1376,39 @@ bool GameApp::pickUpWeapon() {
                            return candidate.entity == entityId;
                        }),
         m_groundWeapons.end());
-    m_arsenal.refillWeapon(id);
+    // He gets the rounds the gun was carrying, not a fresh magazine out of
+    // nowhere. A weapon he already owned keeps the reserve he had for it.
+    const bool owned = m_arsenal.hasWeapon(id);
+    if (owned) {
+        m_arsenal.setMagazine(id, groundMagazine);
+    } else {
+        m_arsenal.refillWeapon(id);
+        m_arsenal.setMagazine(id, groundMagazine);
+    }
     m_arsenal.equipById(id);
+    if (!previousId.empty() && previousId != id) {
+        dropWeapon(previousId, m_nav.nearestWalkable(m_player.feetPosition()), previousMagazine);
+    }
     m_audio.play(SoundId::Reload, 0.5f);
-    SF_INFO("Picked up %s", id.c_str());
+    SF_INFO("Picked up %s (%d in the magazine), %s put down", id.c_str(), groundMagazine,
+            previousId.c_str());
     return true;
+}
+
+void GameApp::updateGroundWeaponHighlight(float stepSeconds) {
+    m_pickupPulse += stepSeconds;
+    const GroundWeapon* reachable = weaponInReach();
+    // A slow warm pulse, about a beat and a half a second, so the eye catches it
+    // while he is moving past. Everything out of reach stays exactly as it was.
+    const float wave = 0.5f + 0.5f * std::sin(m_pickupPulse * 4.4f);
+    const glm::vec3 glow(0.46f, 0.36f, 0.16f);
+    for (const GroundWeapon& weapon : m_groundWeapons) {
+        if (weapon.material == 0) continue;
+        Material& material = m_scene.materialForEdit(weapon.material);
+        const bool lit = reachable != nullptr && reachable->entity == weapon.entity;
+        material.emissive = lit ? weapon.baseEmissive + glow * (0.45f + 0.55f * wave)
+                                : weapon.baseEmissive;
+    }
 }
 
 void GameApp::clearGroundWeapons() {
@@ -3656,7 +3710,7 @@ int GameApp::runPickupFlow(double maxSeconds) {
                 if (glm::length(flat) < 1e-3f) flat = glm::vec3(0.0f, 0.0f, 1.0f);
                 flat = glm::normalize(flat);
                 const glm::vec3 spot = m_player.feetPosition() + flat * 2.0f;
-                dropWeapon(target, m_nav.nearestWalkable(spot), 12);
+                dropWeapon(target, m_nav.nearestWalkable(spot), 3);
                 check("the weapon is on the ground in front of the player", !m_groundWeapons.empty());
                 check("the prompt knows what is in reach", weaponInReach() != nullptr);
                 stage = Stage::Approach;
@@ -3666,15 +3720,23 @@ int GameApp::runPickupFlow(double maxSeconds) {
             case Stage::Approach: {
                 tick(1);
                 if (stageTime > 0.5) {
-                    const std::size_t before = m_groundWeapons.size();
+                    // What he is holding goes down where he stands, carrying its
+                    // own magazine. Taking a gun is a swap, not a free second gun.
+                    const std::string previous = m_arsenal.current().id;
+                    const int previousMagazine = m_arsenal.magazineAmmo();
                     input.injectKey(Key::E, true);
                     processInput(step);
                     simulate(step);
                     input.injectKey(Key::E, false);
                     tick(1);
-                    check("pressing E takes the weapon off the ground",
-                          m_groundWeapons.size() < before);
                     check("the player is now holding it", m_arsenal.current().id == target);
+                    check("he gets the rounds the gun was carrying",
+                          m_arsenal.magazineAmmo() == 3);
+                    const bool putDown = m_groundWeapons.size() == 1 &&
+                                         m_groundWeapons.front().id == previous &&
+                                         m_groundWeapons.front().magazine == previousMagazine;
+                    check("the weapon he was holding is on the ground with its own magazine",
+                          putDown);
                     stage = Stage::Take;
                     stageTime = 0.0;
                 }
@@ -3683,7 +3745,23 @@ int GameApp::runPickupFlow(double maxSeconds) {
             case Stage::Take: {
                 tick(1);
                 if (stageTime > 0.4) {
-                    check("the prompt is gone once it is in his hands", weaponInReach() == nullptr);
+                    check("the prompt is gone while he looks at the lane",
+                          weaponInReach() == nullptr);
+                    // Look down at his feet: the gun he put down is there, and it
+                    // comes back with the rounds it went down with.
+                    m_player.setViewAngles(m_player.yaw(), -62.0f);
+                    tick(2);
+                    const GroundWeapon* back = weaponInReach();
+                    check("looking down finds the weapon he put down",
+                          back != nullptr && back->id != target);
+                    const std::string swapped = m_arsenal.current().id;
+                    input.injectKey(Key::E, true);
+                    processInput(step);
+                    simulate(step);
+                    input.injectKey(Key::E, false);
+                    tick(1);
+                    check("it comes back in his hands", m_arsenal.current().id != swapped);
+                    check("with the rounds it went down with", m_arsenal.magazineAmmo() > 0);
                     stage = Stage::Done;
                 }
                 break;
@@ -4215,9 +4293,11 @@ int GameApp::run(const AppOptions& options) {
             setScreen(Screen::Playing);
             m_buyMenuOpen = true;
             m_buyIndex = 1;
-        } else if (options.screenshotScreen == "pickup") {
-            // A weapon on the floor with the prompt up, which is what he sees
-            // when he walks over one.
+        } else if (options.screenshotScreen == "pickup" ||
+                   options.screenshotScreen == "pickup-far") {
+            // A weapon on the floor: close enough to take, and across the lane
+            // far enough that only its shape can tell him what it is.
+            const bool far = options.screenshotScreen == "pickup-far";
             setScreen(Screen::Playing);
             m_cursorCaptured = true;
             const double step = m_fixedClock.step();
@@ -4227,12 +4307,18 @@ int GameApp::run(const AppOptions& options) {
                 simulate(step);
                 elapsed += step;
             }
+            const float distance = far ? 7.0f : 2.6f;
+            const float pitch = far ? -13.0f : 0.0f;
+            m_player.setViewAngles(m_player.yaw(), pitch);
             const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
             glm::vec3 flat(forward.x, 0.0f, forward.z);
             if (glm::length(flat) < 1e-3f) flat = glm::vec3(0.0f, 0.0f, 1.0f);
             flat = glm::normalize(flat);
-            dropWeapon("sniper", m_nav.nearestWalkable(m_player.feetPosition() + flat * 2.6f), 8);
-            for (int i = 0; i < 3; ++i) {
+            dropWeapon("sniper", m_nav.nearestWalkable(m_player.feetPosition() + flat * distance),
+                       8);
+            // Let the highlight reach a bright part of its pulse, which is what
+            // the eye actually catches.
+            for (int i = 0; i < 14; ++i) {
                 processInput(step);
                 simulate(step);
             }

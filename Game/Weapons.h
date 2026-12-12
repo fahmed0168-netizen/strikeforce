@@ -101,6 +101,11 @@ public:
 
     /// Refills a weapon's magazine and reserve, as buying it would.
     bool refillWeapon(const std::string& id);
+    /// Does he own this weapon at all?
+    bool hasWeapon(const std::string& id) const;
+    /// Puts exactly this many rounds in a weapon's magazine, as picking one up
+    /// off the ground does. Clamped to the magazine size.
+    bool setMagazine(const std::string& id, int rounds);
 
     /// Deterministic spread direction inside the cone, used by tests.
     static float nextRandom(unsigned int* state);

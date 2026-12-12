@@ -169,7 +169,14 @@ private:
         glm::vec3 position{0.0f};
         int magazine = 0;
         EntityId entity = kInvalidEntity;
+        /// This weapon's own material, so the highlight can be lit on the one he
+        /// can reach without touching any other gun in the level.
+        uint32_t material = 0;
+        glm::vec3 baseEmissive{0.0f};
     };
+    /// Drives the slow pulse on the weapon he can pick up. Off for everything
+    /// else, so the level is not covered in glowing guns.
+    void updateGroundWeaponHighlight(float stepSeconds);
     const GroundWeapon* weaponInReach() const;
     bool pickUpWeapon();
     void clearGroundWeapons();
@@ -274,6 +281,7 @@ private:
     /// Which weapon each bot carries, so a dead bot leaves that weapon behind.
     std::vector<std::string> m_botWeaponIds;
     std::vector<GroundWeapon> m_groundWeapons;
+    float m_pickupPulse = 0.0f;
     /// Clouds alive last step, so the pop sound fires once per canister.
     std::size_t m_cloudsSeen = 0;
     ArenaHandles m_arenaHandles;

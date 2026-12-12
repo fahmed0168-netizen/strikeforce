@@ -209,6 +209,22 @@ bool Arsenal::refillWeapon(const std::string& id) {
     return false;
 }
 
+bool Arsenal::hasWeapon(const std::string& id) const {
+    for (const Slot& slot : m_slots) {
+        if (slot.definition.id == id) return true;
+    }
+    return false;
+}
+
+bool Arsenal::setMagazine(const std::string& id, int rounds) {
+    for (Slot& slot : m_slots) {
+        if (slot.definition.id != id) continue;
+        slot.magazine = std::max(0, std::min(rounds, slot.definition.magazine));
+        return true;
+    }
+    return false;
+}
+
 bool Arsenal::cycleWeapon(int direction) {
     if (m_slots.empty()) return false;
     const int count = static_cast<int>(m_slots.size());
