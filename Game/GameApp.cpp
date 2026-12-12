@@ -1200,16 +1200,24 @@ void GameApp::drawFrame() {
         const glm::vec3 velocity = m_player.velocity();
         const float bob = std::sin(m_footstepTimer * 18.0f) * 0.004f *
                           std::min(1.0f, std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z) / 6.0f);
-        const glm::vec3 base(0.135f + bob, -0.165f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
-                             -0.68f + kick + reload * 0.06f);
+        const float importedWeapon = held != nullptr && held->material != 0 ? 1.0f : 0.0f;
+        const glm::vec3 proceduralBase(0.135f + bob,
+                                       -0.165f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
+                                       -0.68f + kick + reload * 0.06f);
+        const glm::vec3 importedBase(0.165f + bob,
+                                     -0.125f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
+                                     -0.34f + kick + reload * 0.06f);
+        const glm::vec3 base = glm::mix(proceduralBase, importedBase, importedWeapon);
         const float tilt = reload * 28.0f;
 
         if (held != nullptr && held->bodyMesh != 0) {
             glm::mat4 model(1.0f);
             model = glm::translate(model, base);
             model = glm::rotate(model, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
-            model = glm::rotate(model, glm::radians(-5.0f), glm::vec3(1.0f, 0.0f, 0.0f));
-            model = glm::rotate(model, glm::radians(11.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            model = glm::rotate(model, glm::radians(-5.0f + importedWeapon * 3.0f),
+                                glm::vec3(1.0f, 0.0f, 0.0f));
+            model = glm::rotate(model, glm::radians(11.0f - importedWeapon * 14.0f),
+                                glm::vec3(0.0f, 1.0f, 0.0f));
             model = glm::scale(model, glm::vec3(0.82f));
             const uint32_t bodyMaterial =
                 held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
@@ -1261,12 +1269,16 @@ void GameApp::buildHeldWeapons() {
     ImportedWeapon imported;
     std::string importError;
     if (fsutil::fileExists(importedPath)) {
-        if (loadImportedWeapon(resources, m_scene, importedPath, 0.86f, useAnisotropy, &imported,
+        if (loadImportedWeapon(resources, m_scene, importedPath, 0.78f, useAnisotropy, &imported,
                                &importError)) {
             for (HeldWeapon& held : m_heldWeapons) {
                 if (held.id == "rifle") {
                     held.bodyMesh = imported.mesh;
                     held.material = imported.material;
+                    // The procedural hands were built around the box rifle and
+                    // do not line up with a real mesh, so they are dropped
+                    // rather than drawn in the wrong place.
+                    held.handsMesh = 0;
                 }
             }
             SF_INFO("Imported weapon '%s': %zu triangles, long axis %s, source length %.3f",

@@ -32,22 +32,36 @@ glm::mat4 fitTransform(const glm::vec3& minimum, const glm::vec3& maximum, float
         axis = glm::vec3(0.0f, 1.0f, 0.0f);
         *axisOut = "y";
     }
-    const glm::vec3 centre = (minimum + maximum) * 0.5f;
     const float scale = longest > 0.00001f ? targetLength / longest : 1.0f;
 
-    // Scale, then turn the model's long axis to point down -Z (forward for the
-    // view model), then move it so its centre lands on the origin. The centre
-    // has to be transformed by the same rotation and scale first, or the weapon
-    // ends up offset by however far its own centre was from its origin.
+    // Point the model's long axis down -Z, which is forward for the view model.
     glm::mat4 orient = glm::scale(glm::mat4(1.0f), glm::vec3(scale));
     if (axis.x > 0.5f) {
+        // +X to -Z
         orient = glm::rotate(orient, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    } else if (axis.z > 0.5f) {
+        // Models are authored muzzle towards +Z; the view model looks down -Z.
+        orient = glm::rotate(orient, glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     } else if (axis.y > 0.5f) {
         orient = glm::rotate(orient, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     }
-    const glm::vec3 movedCentre = glm::vec3(orient * glm::vec4(centre, 1.0f));
-    glm::mat4 transform = glm::translate(glm::mat4(1.0f), -movedCentre) * orient;
-    return transform;
+
+    // Measure where the oriented model actually sits, then put its back end at
+    // the origin: the stock sits at the shoulder, the muzzle reaches forward.
+    // Centring the whole model on the origin instead would bury half of a rifle
+    // behind the near plane, which is what makes a long weapon look enormous.
+    glm::vec3 low(std::numeric_limits<float>::max());
+    glm::vec3 high(-std::numeric_limits<float>::max());
+    for (int corner = 0; corner < 8; ++corner) {
+        const glm::vec3 point((corner & 1) ? maximum.x : minimum.x,
+                              (corner & 2) ? maximum.y : minimum.y,
+                              (corner & 4) ? maximum.z : minimum.z);
+        const glm::vec3 moved = glm::vec3(orient * glm::vec4(point, 1.0f));
+        low = glm::min(low, moved);
+        high = glm::max(high, moved);
+    }
+    const glm::vec3 shift(-(low.x + high.x) * 0.5f, -(low.y + high.y) * 0.5f, -high.z);
+    return glm::translate(glm::mat4(1.0f), shift) * orient;
 }
 
 } // namespace
