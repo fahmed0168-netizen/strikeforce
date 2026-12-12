@@ -524,23 +524,31 @@ void testBotWalksToThePlayerAndEngages() {
     sf::Bot bot;
     bot.spawn(glm::vec3(-7.0f, 0.0f, -7.0f), 0.0f);
 
-    sf::BotWorldView view;
-    view.playerFeet = glm::vec3(7.0f, 0.0f, 7.0f);
-    view.playerEye = view.playerFeet + glm::vec3(0.0f, 1.62f, 0.0f);
-    view.playerAlive = true;
+    bot.setTeam(1);
+    std::vector<sf::ActorView> actors(2);
+    actors[0].feet = glm::vec3(7.0f, 0.0f, 7.0f);
+    actors[0].eye = actors[0].feet + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[0].team = 0;
+    actors[0].isPlayer = true;
+    actors[0].alive = true;
+    actors[1].feet = bot.feetPosition();
+    actors[1].eye = bot.eyePosition();
+    actors[1].team = 1;
 
     const float step = 1.0f / 120.0f;
-    const float startDistance = glm::length(view.playerFeet - bot.feetPosition());
+    const float startDistance = glm::length(actors[0].feet - bot.feetPosition());
     std::vector<sf::BotShot> shots;
     bool sawPlayer = false;
     float sawTime = -1.0f;
     float elapsed = 0.0f;
     for (int i = 0; i < 120 * 20; ++i) {
         shots.clear();
-        bot.update(step, nav, world, view, &shots);
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
         elapsed += step;
         CHECK(world.deepestPenetration(bot.feetPosition(), bot.capsule()) < 0.01f);
-        if (bot.canSeePlayer() && !sawPlayer) {
+        if (bot.canSeeTarget() && !sawPlayer) {
             sawPlayer = true;
             sawTime = elapsed;
         }
@@ -548,7 +556,7 @@ void testBotWalksToThePlayerAndEngages() {
     }
     CHECK(sawPlayer);
     // It closed most of the gap rather than standing still.
-    CHECK(glm::length(view.playerFeet - bot.feetPosition()) < startDistance - 4.0f);
+    CHECK(glm::length(actors[0].feet - bot.feetPosition()) < startDistance - 4.0f);
     // And it shot at the player within a second of seeing them.
     CHECK(bot.shotsFired() > 0);
     CHECK(sawTime < elapsed);
@@ -564,17 +572,25 @@ void testBotCannotSeeThroughAWall() {
     sf::Bot bot;
     bot.spawn(glm::vec3(-3.0f, 0.0f, -6.0f), 0.0f);
 
-    sf::BotWorldView view;
-    view.playerFeet = glm::vec3(3.0f, 0.0f, -6.0f);
-    view.playerEye = view.playerFeet + glm::vec3(0.0f, 1.62f, 0.0f);
-    view.playerAlive = true;
+    bot.setTeam(1);
+    std::vector<sf::ActorView> actors(2);
+    actors[0].feet = glm::vec3(3.0f, 0.0f, -6.0f);
+    actors[0].eye = actors[0].feet + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[0].team = 0;
+    actors[0].isPlayer = true;
+    actors[0].alive = true;
+    actors[1].feet = bot.feetPosition();
+    actors[1].eye = bot.eyePosition();
+    actors[1].team = 1;
 
     const float step = 1.0f / 120.0f;
     std::vector<sf::BotShot> shots;
     for (int i = 0; i < 120 * 3; ++i) {
         shots.clear();
-        bot.update(step, nav, world, view, &shots);
-        CHECK(!bot.canSeePlayer());
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+        CHECK(!bot.canSeeTarget());
         CHECK(shots.empty());
     }
 }
@@ -593,10 +609,11 @@ void testBotTakesDamageAndRespawns() {
     sf::NavMesh nav;
     sf::CapsuleShape shape;
     CHECK(nav.build(world, 0.6f, shape));
-    sf::BotWorldView view;
-    view.playerAlive = false;
+    std::vector<sf::ActorView> actors(2);
+    actors[0].alive = false;
+    actors[1].team = 1;
     std::vector<sf::BotShot> shots;
-    for (int i = 0; i < 120 * 5; ++i) bot.update(1.0f / 120.0f, nav, world, view, &shots);
+    for (int i = 0; i < 120 * 5; ++i) bot.update(1.0f / 120.0f, nav, world, actors, 1, &shots);
     CHECK(bot.alive());
     CHECK(bot.health() > 99.0f);
 }

@@ -66,8 +66,20 @@ environment without passing through geometry (M2), in a Windows x64 build.
 | Player health, death and respawn | done | 100 HP, 2.5 s respawn at the spawn point |
 | AI cost | 0.002 ms per frame for 3 bots, worst step 0.15 ms | measured in the capture run |
 
+## Milestone 5 - rounds, teams and the bomb (in progress)
+
+| Area | State | Evidence |
+| --- | --- | --- |
+| Teams on bots, allies known without being seen | done | `ActorView`, unit tested: never targets a teammate |
+| Friendly fire is the team check | done | bots hold fire when an ally is in the line; shots only hurt the other team |
+| Round loop: buy phase, live, end, next round | done | `Game/Round.cpp`, unit tested for every ending |
+| Plant, 40 s fuse, defuse, detonation | done | unit tested, plus a scripted plant in the capture run |
+| Round score and match end | done | first to 5 rounds |
+| Round economy: loss chain, plant bonus, wallet clamps | module done and tested | `Game/Economy.cpp`, not yet shown in the game |
+| Buy menu and spending | not started | next build |
+
 ## Not implemented yet (later milestones)
-* Teams, rounds, bomb mode, economy, buy menu - Milestone 5.
+* Buy menu and spending - Milestone 5.
 * Final maps, audio, animation - Milestone 6.
 * Networking - Milestone 7.
 * Menus, settings screen, packaging polish - Milestone 8.

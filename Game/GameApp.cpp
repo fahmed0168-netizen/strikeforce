@@ -94,10 +94,16 @@ constexpr float kMaxFieldOfView = 110.0f;
 // milestone's behaviour unchanged.
 #if defined(SF_ENABLE_COMBAT)
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
-constexpr int kBotCount = 3;
+constexpr int kBotCount = 5;
+constexpr int kAllyCount = 2;
+constexpr int kPlayerTeam = 0;
+constexpr int kEnemyTeam = 1;
 #else
 constexpr bool kCombatEnabled = true;
-constexpr int kBotCount = 3;
+constexpr int kBotCount = 5;
+constexpr int kAllyCount = 2;
+constexpr int kPlayerTeam = 0;
+constexpr int kEnemyTeam = 1;
 #endif
 
 std::string formatFloat(float value, int decimals = 1) {
@@ -114,7 +120,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE - Milestone 4" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? "STRIKEFORCE - Milestone 5" : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync;
     config.msaaSamples = options.msaa;
     config.fullscreen = options.fullscreen;
@@ -171,8 +177,35 @@ bool GameApp::initialize(const AppOptions& options) {
         if (!m_nav.build(m_world, 0.75f, m_player.capsule())) {
             SF_WARN("Bots disabled: the navigation mesh could not be baked");
         } else {
-            spawnBots(options.botCount > 0 ? options.botCount : kBotCount);
+            spawnBots(options.botCount >= 0 ? options.botCount : kBotCount);
         }
+
+        // Bomb site: the open yard in the middle of the level.
+        m_bombSitePosition = m_nav.valid() ? m_nav.nearestWalkable(glm::vec3(-10.0f, 0.0f, -6.0f))
+                                          : glm::vec3(-10.0f, 0.0f, -6.0f);
+        m_siteEntity = m_scene.createEntity("bomb-site");
+        Entity& site = m_scene.entity(m_siteEntity);
+        site.transform.position = m_bombSitePosition + glm::vec3(0.0f, 0.03f, 0.0f);
+        site.transform.scale = glm::vec3(3.4f, 0.06f, 3.4f);
+        site.worldBoundsCenter = site.transform.position;
+        site.worldBoundsRadius = 2.5f;
+        m_scene.setMesh(m_siteEntity, m_arenaHandles.boxMesh, m_arenaHandles.weaponMaterial, false);
+
+        m_bombEntity = m_scene.createEntity("bomb");
+        Entity& bomb = m_scene.entity(m_bombEntity);
+        bomb.transform.position = glm::vec3(0.0f, -200.0f, 0.0f);
+        bomb.transform.scale = glm::vec3(0.42f, 0.24f, 0.30f);
+        bomb.worldBoundsCenter = bomb.transform.position;
+        bomb.worldBoundsRadius = 0.5f;
+        m_scene.setMesh(m_bombEntity, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial, false);
+
+        RoundConfig roundConfig;
+        roundConfig.roundsToWin = 5;
+        m_round.reset(roundConfig);
+        m_economy.reset(EconomyRules());
+        m_playerMoney = EconomyRules().startingMoney;
+        beginRoundSpawns();
+        SF_INFO("Round 1: %s, %d attackers (you and %d allies) against %d defenders", roundPhaseName(m_round.phase()), 1 + kAllyCount, kAllyCount, m_bots.size() - kAllyCount);
     }
 
     m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
@@ -205,7 +238,7 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE Milestone 4 ready. Controls: WASD move, mouse look, Shift sprint, "
+    SF_INFO("STRIKEFORCE Milestone 5 ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
@@ -366,8 +399,9 @@ void GameApp::simulate(double stepSeconds) {
     const glm::vec3 playerVelocity = m_player.velocity();
     const float horizontalSpeed =
         std::sqrt(playerVelocity.x * playerVelocity.x + playerVelocity.z * playerVelocity.z);
+    const bool roundLive = m_round.phase() == RoundPhase::Live;
     ShotRequest shot;
-    if (m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot)) {
+    if (roundLive && m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot)) {
         const float yawRadians = radiansf(m_player.yaw());
         const float pitchRadians = radiansf(m_player.pitch());
         const glm::vec3 forward(std::cos(yawRadians) * std::cos(pitchRadians),
@@ -426,20 +460,8 @@ void GameApp::simulate(double stepSeconds) {
 
     if (kCombatEnabled && m_nav.valid()) {
         updateBots(step);
+        updateRound(step);
         if (m_botHitTimer > 0.0f) m_botHitTimer -= step;
-        if (!m_playerAlive) {
-            m_playerRespawnTimer -= step;
-            if (m_playerRespawnTimer <= 0.0f) {
-                m_player.teleport(m_spawnPoint.feetPosition, m_spawnPoint.yawDegrees,
-                                  m_spawnPoint.pitchDegrees);
-                m_previousEyePosition = m_player.eyePosition();
-                m_previousYawDegrees = m_spawnPoint.yawDegrees;
-                m_previousPitchDegrees = m_spawnPoint.pitchDegrees;
-                m_playerHealth = 100.0f;
-                m_playerAlive = true;
-                SF_INFO("Player respawned");
-            }
-        }
     }
 
     // Verification: the capsule must never end a step inside geometry.
@@ -500,6 +522,60 @@ void GameApp::buildOverlay() {
         m_overlay.drawRect(centerX - outer, centerY - outer, 1.5f, outer - inner, marker);
     }
 
+    // Round banner: phase, clock, score and bomb state, always visible.
+    {
+        char banner[160];
+        const float phaseTimer = m_round.timeRemaining();
+        if (m_round.phase() == RoundPhase::Live && m_round.bomb() == BombState::Planted) {
+            std::snprintf(banner, sizeof(banner), "%s  bomb %.0f s", "BOMB PLANTED",
+                          m_round.bombTimeRemaining());
+        } else {
+            const int minutes = static_cast<int>(phaseTimer) / 60;
+            const int seconds = static_cast<int>(phaseTimer) % 60;
+            std::snprintf(banner, sizeof(banner), "%s  %d:%02d", roundPhaseName(m_round.phase()),
+                          minutes, seconds);
+        }
+        const float bannerScale = 1.0f;
+        const float bannerWidth = m_overlay.measureTextWidth(banner, bannerScale);
+        m_overlay.drawTextShadowed(centerX - bannerWidth * 0.5f, 10.0f,
+                                   glm::vec4(1.0f, 0.92f, 0.72f, 1.0f), banner, bannerScale);
+
+        char score[64];
+        std::snprintf(score, sizeof(score), "%d  -  %d", m_round.score(kPlayerTeam),
+                      m_round.score(kEnemyTeam));
+        const float scoreScale = 1.4f;
+        const float scoreWidth = m_overlay.measureTextWidth(score, scoreScale);
+        m_overlay.drawTextShadowed(centerX - scoreWidth * 0.5f, 34.0f,
+                                   glm::vec4(0.95f, 0.97f, 1.0f, 1.0f), score, scoreScale);
+
+        // Plant and defuse prompts, with the progress bar for the hold.
+        const bool holdingUse = m_window.input().keyDown(Key::E);
+        const char* prompt = nullptr;
+        float progress = 0.0f;
+        if (m_round.phase() == RoundPhase::Live) {
+            if (m_round.bomb() == BombState::Carried && playerAtBombSite()) {
+                prompt = holdingUse ? "PLANTING THE BOMB" : "HOLD  E  TO PLANT THE BOMB";
+                progress = m_round.plantProgress();
+            } else if (m_round.bomb() == BombState::Planted && playerAtBomb()) {
+                prompt = holdingUse ? "DEFUSING" : "HOLD  E  TO DEFUSE";
+                progress = m_round.defuseProgress();
+            }
+        }
+        if (prompt) {
+            const float promptScale = 0.9f;
+            const float promptWidth = m_overlay.measureTextWidth(prompt, promptScale);
+            m_overlay.drawTextShadowed(centerX - promptWidth * 0.5f, centerY + 70.0f,
+                                       glm::vec4(1.0f, 0.85f, 0.45f, 1.0f), prompt, promptScale);
+            if (progress > 0.0f) {
+                const float barWidth = 220.0f;
+                m_overlay.drawRect(centerX - barWidth * 0.5f, centerY + 96.0f, barWidth, 8.0f,
+                                   glm::vec4(0.12f, 0.13f, 0.15f, 0.9f));
+                m_overlay.drawRect(centerX - barWidth * 0.5f, centerY + 96.0f, barWidth * progress,
+                                   8.0f, glm::vec4(1.0f, 0.72f, 0.30f, 0.95f));
+            }
+        }
+    }
+
     if (!m_showDebugOverlay) {
         m_console.draw(m_overlay, width, height);
         return;
@@ -514,7 +590,7 @@ void GameApp::buildOverlay() {
     const float x = 12.0f;
 
     m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? "STRIKEFORCE  MILESTONE 4"
+                               kCombatEnabled ? "STRIKEFORCE  MILESTONE 5"
                                               : "STRIKEFORCE  MILESTONE 2",
                                scale + 0.28f);
     y += lineHeight + 4.0f;
@@ -591,10 +667,10 @@ void GameApp::buildOverlay() {
     m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
     y += lineHeight;
     for (size_t i = 0; i < m_bots.size() && i < 3; ++i) {
-        std::snprintf(buffer, sizeof(buffer), "bot %zu %s  hp %.0f  %s  %.1f m%s", i,
-                      botStateName(m_bots[i].state()), m_bots[i].health(),
-                      m_bots[i].canSeePlayer() ? "sees you" : "no sight",
-                      m_bots[i].distanceToPlayer(), m_bots[i].alive() ? "" : "  respawning");
+        std::snprintf(buffer, sizeof(buffer), "bot %zu %s  team %d  hp %.0f  %s  %.1f m%s", i,
+                      botStateName(m_bots[i].state()), m_bots[i].team(), m_bots[i].health(),
+                      m_bots[i].canSeeTarget() ? (m_bots[i].targetIsPlayer() ? "sees you" : "sees ally") : "no sight",
+                      m_bots[i].distanceToTarget(), m_bots[i].alive() ? "" : "  respawning");
         m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
         y += lineHeight;
     }
@@ -746,6 +822,9 @@ void GameApp::spawnBots(int count) {
         Bot bot;
         const glm::vec3 spot = m_nav.nearestWalkable(kBotSpawns[i]);
         bot.spawn(spot, i % 2 == 0 ? 180.0f : 0.0f);
+        // The first kAllyCount bots are on the player's side, the rest are the
+        // enemy team. Same code, same perception, different team number.
+        bot.setTeam(i < kAllyCount ? kPlayerTeam : kEnemyTeam);
         bot.setRepathPhase(0.07f * static_cast<float>(i));
         m_bots.push_back(bot);
 
@@ -757,7 +836,10 @@ void GameApp::spawnBots(int count) {
         bodyEntity.transform.scale = glm::vec3(0.70f, 1.56f, 0.70f);
         bodyEntity.worldBoundsCenter = bodyEntity.transform.position;
         bodyEntity.worldBoundsRadius = 1.2f;
-        m_scene.setMesh(body, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial, true);
+        m_scene.setMesh(body, m_arenaHandles.boxMesh,
+                        bot.team() == kPlayerTeam ? m_arenaHandles.weaponMaterial
+                                                  : m_arenaHandles.targetMaterial,
+                        true);
 
         std::snprintf(name, sizeof(name), "bot-head-%d", i);
         const EntityId head = m_scene.createEntity(name);
@@ -766,7 +848,10 @@ void GameApp::spawnBots(int count) {
         headEntity.transform.scale = glm::vec3(0.34f);
         headEntity.worldBoundsCenter = headEntity.transform.position;
         headEntity.worldBoundsRadius = 0.5f;
-        m_scene.setMesh(head, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial, true);
+        m_scene.setMesh(head, m_arenaHandles.boxMesh,
+                        bot.team() == kPlayerTeam ? m_arenaHandles.weaponMaterial
+                                                  : m_arenaHandles.targetMaterial,
+                        true);
 
         m_botBodies.push_back(body);
         m_botHeads.push_back(head);
@@ -778,18 +863,36 @@ void GameApp::spawnBots(int count) {
 void GameApp::updateBots(float stepSeconds) {
     const auto started = std::chrono::steady_clock::now();
 
-    BotWorldView view;
-    view.playerFeet = m_player.feetPosition();
-    view.playerEye = m_player.eyePosition();
-    view.playerAlive = m_playerAlive;
     const glm::vec3 velocity = m_player.velocity();
     const float speed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
-    // A shot or a sprint is something the bots can hear.
-    view.playerNoise = m_muzzleFlash > 0.0f || speed > 6.2f;
-    view.playerNoisePosition = view.playerFeet;
+
+    m_actors.clear();
+    ActorView playerActor;
+    playerActor.feet = m_player.feetPosition();
+    playerActor.eye = m_player.eyePosition();
+    playerActor.team = kPlayerTeam;
+    playerActor.alive = m_playerAlive;
+    playerActor.isPlayer = true;
+    playerActor.madeNoise = m_muzzleFlash > 0.0f || speed > 6.2f;
+    playerActor.noisePosition = playerActor.feet;
+    m_actors.push_back(playerActor);
+    for (const Bot& bot : m_bots) {
+        ActorView actor;
+        actor.feet = bot.feetPosition();
+        actor.eye = bot.eyePosition();
+        actor.team = bot.team();
+        actor.alive = bot.alive();
+        actor.madeNoise = false;
+        actor.noisePosition = bot.feetPosition();
+        m_actors.push_back(actor);
+    }
 
     m_botShots.clear();
-    for (Bot& bot : m_bots) bot.update(stepSeconds, m_nav, m_world, view, &m_botShots);
+    const bool roundLive = m_round.phase() == RoundPhase::Live;
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        std::vector<BotShot>* shots = roundLive ? &m_botShots : nullptr;
+        m_bots[i].update(stepSeconds, m_nav, m_world, m_actors, static_cast<int>(i) + 1, shots);
+    }
 
     const auto finished = std::chrono::steady_clock::now();
     m_botUpdateMs = std::chrono::duration<double, std::milli>(finished - started).count();
@@ -808,13 +911,35 @@ void GameApp::resolveBotShots(float stepSeconds) {
         if (m_world.raycast(shot.origin, shot.direction, shot.range, &worldHit)) {
             nearest = worldHit.distance;
         }
-        float rayT = 0.0f;
-        const float distance = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
-                                                    m_player.feetPosition(), m_player.capsule(), &rayT);
-        if (m_playerAlive && distance <= m_player.capsule().radius && rayT <= nearest) {
-            damagePlayer(shot.damage, shot.origin);
-            nearest = rayT;
+
+        // The player, if they are on the other team.
+        if (m_playerAlive && kPlayerTeam != shot.team) {
+            float rayT = 0.0f;
+            const float distance = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
+                                                        m_player.feetPosition(), m_player.capsule(),
+                                                        &rayT);
+            if (distance <= m_player.capsule().radius && rayT <= nearest) {
+                nearest = rayT;
+                damagePlayer(shot.damage, shot.origin);
+            }
         }
+
+        // Other bots. A shot never hurts the shooter's own team.
+        for (size_t i = 0; i < m_bots.size(); ++i) {
+            Bot& bot = m_bots[i];
+            if (!bot.alive() || bot.team() == shot.team) continue;
+            float rayT = 0.0f;
+            const float distance = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
+                                                        bot.feetPosition(), bot.capsule(), &rayT);
+            if (distance <= bot.capsule().radius && rayT <= nearest) {
+                nearest = rayT;
+                const bool killed = bot.applyDamage(shot.damage);
+                if (killed) {
+                    SF_INFO("Bot %zu down (%s)", i, bot.team() == kEnemyTeam ? "enemy" : "ally");
+                }
+            }
+        }
+
         m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
                         glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
     }
@@ -827,8 +952,7 @@ void GameApp::damagePlayer(float amount, const glm::vec3& fromPosition) {
     if (m_playerHealth > 0.0f) return;
     m_playerHealth = 0.0f;
     m_playerAlive = false;
-    m_playerRespawnTimer = 2.5f;
-    SF_INFO("Player killed by a bot; respawning in 2.5 s");
+    SF_INFO("Player killed");
 }
 
 void GameApp::syncBotEntities() {
@@ -843,6 +967,92 @@ void GameApp::syncBotEntities() {
         Entity& head = m_scene.entity(m_botHeads[i]);
         head.transform.position = feet + glm::vec3(0.0f, 1.70f, 0.0f);
         head.worldBoundsCenter = head.transform.position;
+    }
+}
+
+bool GameApp::playerAtBombSite() const {
+    return glm::length(m_player.feetPosition() - m_bombSitePosition) <= 2.2f;
+}
+
+bool GameApp::playerAtBomb() const {
+    return glm::length(m_player.feetPosition() - m_bombPosition) <= 2.2f;
+}
+
+void GameApp::placeBombVisual(bool visible) {
+    if (m_bombEntity == kInvalidEntity) return;
+    Entity& bomb = m_scene.entity(m_bombEntity);
+    if (visible) {
+        bomb.transform.position = m_bombPosition + glm::vec3(0.0f, 0.12f, 0.0f);
+    } else {
+        bomb.transform.position = glm::vec3(0.0f, -200.0f, 0.0f);
+    }
+    bomb.worldBoundsCenter = bomb.transform.position;
+}
+
+void GameApp::beginRoundSpawns() {
+    m_player.teleport(m_spawnPoint.feetPosition, m_spawnPoint.yawDegrees,
+                      m_spawnPoint.pitchDegrees);
+    m_previousEyePosition = m_player.eyePosition();
+    m_previousYawDegrees = m_spawnPoint.yawDegrees;
+    m_previousPitchDegrees = m_spawnPoint.pitchDegrees;
+    m_playerHealth = 100.0f;
+    m_playerAlive = true;
+    placeBombVisual(false);
+
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        const glm::vec3 spot = m_nav.valid() ? m_nav.nearestWalkable(m_bots[i].feetPosition())
+                                             : m_bots[i].feetPosition();
+        m_bots[i].spawn(spot, m_bots[i].yawDegrees());
+        m_bots[i].setTeam(i < kAllyCount ? kPlayerTeam : kEnemyTeam);
+        m_bots[i].setRepathPhase(0.07f * static_cast<float>(i));
+    }
+    syncBotEntities();
+    SF_INFO("Round %d begins: %s", m_round.roundNumber(), roundPhaseName(m_round.phase()));
+}
+
+void GameApp::updateRound(float stepSeconds) {
+    const int roundBefore = m_round.roundNumber();
+
+    int aliveAttackers = m_playerAlive ? 1 : 0;
+    int aliveDefenders = 0;
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        if (!m_bots[i].alive()) continue;
+        if (m_bots[i].team() == kPlayerTeam) {
+            ++aliveAttackers;
+        } else {
+            ++aliveDefenders;
+        }
+    }
+
+    RoundInput input;
+    input.aliveAttackers = aliveAttackers;
+    input.aliveDefenders = aliveDefenders;
+    const bool holdingUse = m_window.input().keyDown(Key::E) && m_playerAlive;
+    const bool live = m_round.phase() == RoundPhase::Live;
+    input.plantHeld = live && holdingUse && m_round.bomb() == BombState::Carried && playerAtBombSite();
+    input.defuseHeld = live && holdingUse && m_round.bomb() == BombState::Planted && playerAtBomb();
+
+    const BombState bombBefore = m_round.bomb();
+    m_round.update(stepSeconds, input);
+
+    if (bombBefore == BombState::Carried && m_round.bomb() == BombState::Planted) {
+        m_bombPosition = m_player.feetPosition();
+        placeBombVisual(true);
+        SF_INFO("Bomb planted by the player; %.0f s fuse", m_round.bombTimeRemaining());
+    }
+    if (m_round.phase() == RoundPhase::Ended || m_round.phase() == RoundPhase::MatchOver) {
+        static RoundPhase lastPhase = RoundPhase::Buy;
+        if (lastPhase != m_round.phase()) {
+            SF_INFO("Round over: %s, score %d - %d", roundEndReasonName(m_round.lastReason()),
+                    m_round.score(kPlayerTeam), m_round.score(kEnemyTeam));
+        }
+        lastPhase = m_round.phase();
+        placeBombVisual(false);
+    }
+    if (m_round.roundNumber() != roundBefore) {
+        // A new round started: everyone is back on their feet.
+        m_roundShotsAtStart = 0.0f;
+        beginRoundSpawns();
     }
 }
 
@@ -1002,6 +1212,15 @@ void GameApp::applyScriptedInput(double simulatedTime) {
         m_previousYawDegrees = -153.4f;
         m_previousPitchDegrees = -4.4f;
     }
+    // Verification of the bomb: stand on the site once the round goes live and
+    // hold the use key, so the capture records a real plant.
+    if (simulatedTime >= 14.9 && simulatedTime < 14.95) {
+        m_player.teleport(m_bombSitePosition + glm::vec3(0.7f, 0.0f, 0.7f), 225.0f, -12.0f);
+        m_previousEyePosition = m_player.eyePosition();
+        m_previousYawDegrees = 225.0f;
+        m_previousPitchDegrees = -12.0f;
+    }
+    input.injectKey(Key::E, simulatedTime >= 15.2 && simulatedTime < 19.6);
     if (simulatedTime >= 9.9 && simulatedTime < 10.05) {
         input.injectKey(Key::R, true);
     } else {
@@ -1050,6 +1269,10 @@ int GameApp::run(const AppOptions& options) {
         // Two seconds later, with the bots having closed the distance, so the
         // verification shot shows an enemy rather than a dot on the horizon.
         {16.20, "14-bot-closing", -1, 0.0f, -4.0f, false, false, false, glm::vec3(0.0f), true},
+        {16.90, "15-planting", -1, 225.0f, -12.0f, false, false, true,
+         glm::vec3(-10.0f, 0.0f, -6.0f) + glm::vec3(0.7f, 0.0f, 0.7f)},
+        {19.80, "16-bomb-planted", -1, 225.0f, -10.0f, false, false, true,
+         glm::vec3(-10.0f, 0.0f, -6.0f) + glm::vec3(0.7f, 0.0f, 0.7f)},
     };
 
     while (m_running && !m_window.shouldClose()) {

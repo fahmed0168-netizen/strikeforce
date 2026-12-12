@@ -50,7 +50,7 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     m_health = m_config.maxHealth;
     m_state = BotState::Patrol;
     m_grounded = true;
-    m_canSeePlayer = false;
+    m_canSeeTarget = false;
     m_timeSinceSeen = 999.0f;
     m_hasTarget = false;
     m_path.clear();
@@ -116,31 +116,60 @@ bool Bot::withinFov(const glm::vec3& target) const {
 }
 
 void Bot::updatePerception(const NavMesh& nav, const CollisionWorld& world,
-                           const BotWorldView& view) {
-    m_canSeePlayer = false;
-    m_distanceToPlayer = glm::length(view.playerFeet - m_feet);
+                           const std::vector<ActorView>& actors, int selfIndex) {
+    m_canSeeTarget = false;
+    m_distanceToTarget = 0.0f;
+    if (m_state == BotState::Dead) return;
 
-    if (view.playerAlive && m_state != BotState::Dead) {
-        if (m_distanceToPlayer <= m_config.viewDistance && withinFov(view.playerEye)) {
-            RayHit hit;
-            const glm::vec3 origin = eyePosition();
-            const glm::vec3 toEye = view.playerEye - origin;
-            const float distance = glm::length(toEye);
-            const bool blocked =
-                distance > 1e-4f && world.raycast(origin, toEye / distance, distance, &hit);
-            m_canSeePlayer = !blocked;
+    int bestIndex = -1;
+    float bestDistance = 0.0f;
+    for (size_t i = 0; i < actors.size(); ++i) {
+        if (static_cast<int>(i) == selfIndex) continue;
+        const ActorView& actor = actors[i];
+        if (!actor.alive) continue;
+        // Teammates are never targets, whether or not the bot can see them.
+        if (actor.team == m_team) continue;
+
+        const float distance = glm::length(actor.feet - m_feet);
+        if (distance > m_config.viewDistance) continue;
+        if (!withinFov(actor.eye)) continue;
+        const glm::vec3 origin = eyePosition();
+        const glm::vec3 toEye = actor.eye - origin;
+        const float eyeDistance = glm::length(toEye);
+        RayHit hit;
+        if (eyeDistance > 1e-4f &&
+            world.raycast(origin, toEye / eyeDistance, eyeDistance, &hit)) {
+            continue;
         }
-        if (m_canSeePlayer) {
-            m_lastKnownPlayerPosition = view.playerFeet;
-            m_hasTarget = true;
-            m_timeSinceSeen = 0.0f;
-        } else if (view.playerNoise &&
-                   glm::length(view.playerNoisePosition - m_feet) <= m_config.hearingRadius) {
-            // Hearing is coarser than sight: it updates where the bot thinks the
-            // player is but does not let the bot shoot at them.
-            m_lastKnownPlayerPosition = view.playerNoisePosition;
-            m_hasTarget = true;
+        if (bestIndex < 0 || distance < bestDistance) {
+            bestIndex = static_cast<int>(i);
+            bestDistance = distance;
         }
+    }
+
+    if (bestIndex >= 0) {
+        m_targetIndex = bestIndex;
+        m_targetIsPlayer = actors[static_cast<size_t>(bestIndex)].isPlayer;
+        m_canSeeTarget = true;
+        m_distanceToTarget = bestDistance;
+        m_lastKnownTargetPosition = actors[static_cast<size_t>(bestIndex)].feet;
+        m_hasTarget = true;
+        m_timeSinceSeen = 0.0f;
+        return;
+    }
+
+    if (m_targetIndex >= 0) {
+        m_distanceToTarget = glm::length(actors[static_cast<size_t>(m_targetIndex)].feet - m_feet);
+    }
+
+    // Hearing: a noise from an enemy is a lead, not a sighting.
+    for (size_t i = 0; i < actors.size(); ++i) {
+        if (static_cast<int>(i) == selfIndex) continue;
+        const ActorView& actor = actors[i];
+        if (!actor.alive || actor.team == m_team || !actor.madeNoise) continue;
+        if (glm::length(actor.noisePosition - m_feet) > m_config.hearingRadius) continue;
+        m_lastKnownTargetPosition = actor.noisePosition;
+        m_hasTarget = true;
     }
     (void)nav;
 }
@@ -158,7 +187,7 @@ void Bot::setDestination(const NavMesh& nav, const glm::vec3& destination, bool 
 }
 
 void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
-                      const BotWorldView& view) {
+                      const std::vector<ActorView>& actors) {
     m_timeSinceSeen += deltaSeconds;
     m_repathTimer -= deltaSeconds;
 
@@ -178,21 +207,25 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
             m_reloadTimer -= deltaSeconds;
             if (m_reloadTimer <= 0.0f) {
                 m_magazine = m_config.magazineSize;
-                m_state = m_canSeePlayer ? BotState::Engage : BotState::Patrol;
+                m_state = m_canSeeTarget ? BotState::Engage : BotState::Patrol;
             }
             break;
         }
         case BotState::Engage: {
-            if (!m_canSeePlayer && m_timeSinceSeen > m_config.loseSightTime) {
+            if (!m_canSeeTarget && m_timeSinceSeen > m_config.loseSightTime) {
                 m_state = m_hasTarget ? BotState::Search : BotState::Patrol;
                 m_idleTimer = 0.0f;
                 break;
             }
             // Close the distance when far, back off when too close.
-            if (m_distanceToPlayer > m_config.preferredRange + 6.0f) {
-                if (m_repathTimer <= 0.0f) setDestination(nav, view.playerFeet, false);
-            } else if (m_distanceToPlayer < m_config.preferredRange - 6.0f) {
-                const glm::vec3 away = m_feet - (view.playerFeet - m_feet);
+            const glm::vec3 targetFeet =
+                m_targetIndex >= 0 && m_targetIndex < static_cast<int>(actors.size())
+                    ? actors[static_cast<size_t>(m_targetIndex)].feet
+                    : m_lastKnownTargetPosition;
+            if (m_distanceToTarget > m_config.preferredRange + 6.0f) {
+                if (m_repathTimer <= 0.0f) setDestination(nav, targetFeet, false);
+            } else if (m_distanceToTarget < m_config.preferredRange - 6.0f) {
+                const glm::vec3 away = m_feet - (targetFeet - m_feet);
                 if (m_repathTimer <= 0.0f) setDestination(nav, nav.nearestWalkable(away), false);
             } else {
                 m_hasDestination = false;
@@ -202,13 +235,13 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
             break;
         }
         case BotState::Search: {
-            if (m_canSeePlayer) {
+            if (m_canSeeTarget) {
                 m_state = BotState::Engage;
                 break;
             }
-            if (m_repathTimer <= 0.0f) setDestination(nav, m_lastKnownPlayerPosition, false);
+            if (m_repathTimer <= 0.0f) setDestination(nav, m_lastKnownTargetPosition, false);
             const bool arrived =
-                glm::length(m_lastKnownPlayerPosition - m_feet) < 2.0f ||
+                glm::length(m_lastKnownTargetPosition - m_feet) < 2.0f ||
                 (m_path.empty() && !m_hasDestination);
             if (arrived) {
                 m_idleTimer += deltaSeconds;
@@ -222,7 +255,7 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         }
         case BotState::Patrol:
         default: {
-            if (m_canSeePlayer) {
+            if (m_canSeeTarget) {
                 m_state = BotState::Engage;
                 break;
             }
@@ -288,17 +321,44 @@ void Bot::updateMovement(float deltaSeconds, const CollisionWorld& world) {
     if (result.hitCeiling && m_velocity.y > 0.0f) m_velocity.y = 0.0f;
 }
 
-void Bot::updateWeapon(float deltaSeconds, const BotWorldView& view, std::vector<BotShot>* shots) {
+bool Bot::allyInTheWay(const std::vector<ActorView>& actors) const {
+    const glm::vec3 eye = eyePosition();
+    glm::vec3 aim = forward();
+    if (m_targetIndex >= 0 && m_targetIndex < static_cast<int>(actors.size())) {
+        const glm::vec3 toTarget = actors[static_cast<size_t>(m_targetIndex)].eye - eye;
+        const float distance = glm::length(toTarget);
+        if (distance > 1e-4f) aim = toTarget / distance;
+    }
+    const float allyClearance = m_config.bodyRadius * 2.0f + 0.35f;
+    for (size_t i = 0; i < actors.size(); ++i) {
+        const ActorView& actor = actors[i];
+        if (!actor.alive || actor.team != m_team) continue;
+        if (static_cast<int>(i) == m_targetIndex) continue;
+        const glm::vec3 toAlly = actor.eye - eye;
+        const float along = glm::dot(toAlly, aim);
+        if (along <= 0.0f || along > m_distanceToTarget) continue;
+        const glm::vec3 closest = eye + aim * along;
+        if (glm::length(actor.eye - closest) <= allyClearance) return true;
+    }
+    return false;
+}
+
+void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
+                       std::vector<BotShot>* shots) {
     if (m_fireCooldown > 0.0f) m_fireCooldown -= deltaSeconds;
     if (m_state == BotState::Dead) return;
 
     const glm::vec3 eye = eyePosition();
-    const glm::vec3 toPlayer = view.playerEye - eye;
-    const float distance = glm::length(toPlayer);
+    glm::vec3 aimPoint = m_lastKnownTargetPosition + glm::vec3(0.0f, m_config.eyeHeight, 0.0f);
+    if (m_targetIndex >= 0 && m_targetIndex < static_cast<int>(actors.size())) {
+        aimPoint = actors[static_cast<size_t>(m_targetIndex)].eye;
+    }
+    const glm::vec3 toTarget = aimPoint - eye;
+    const float distance = glm::length(toTarget);
     if (distance > 1e-4f) {
-        const float targetYaw = std::atan2(toPlayer.z, toPlayer.x) * 180.0f / 3.14159265358979f;
+        const float targetYaw = std::atan2(toTarget.z, toTarget.x) * 180.0f / 3.14159265358979f;
         const float targetPitch =
-            std::asin(std::clamp(toPlayer.y / distance, -1.0f, 1.0f)) * 180.0f / 3.14159265358979f;
+            std::asin(std::clamp(toTarget.y / distance, -1.0f, 1.0f)) * 180.0f / 3.14159265358979f;
         m_yawDegrees = turnToward(m_yawDegrees, targetYaw, m_config.turnRateDegrees * deltaSeconds);
         m_pitchDegrees = turnToward(m_pitchDegrees, targetPitch,
                                     m_config.turnRateDegrees * deltaSeconds);
@@ -306,18 +366,21 @@ void Bot::updateWeapon(float deltaSeconds, const BotWorldView& view, std::vector
 
     if (m_state != BotState::Engage) {
         m_reactionTimer = m_config.reactionTime;
+        m_holdingFireForAlly = false;
         return;
     }
-    if (!m_canSeePlayer) return;
+    if (!m_canSeeTarget) return;
 
     if (m_reactionTimer > 0.0f) {
         m_reactionTimer -= deltaSeconds;
         return;
     }
+    // Never shoot through a teammate: the same team check that stops a bot
+    // aiming at its own side stops it firing into one.
+    m_holdingFireForAlly = allyInTheWay(actors);
+    if (m_holdingFireForAlly) return;
     if (m_fireCooldown > 0.0f || m_magazine <= 0) return;
 
-    // Fire inside a small cone around the aim point: the bot is good but not a
-    // machine, and the spread keeps a bot from being a guaranteed hit.
     const float spread = radiansf(m_config.accuracyDegrees);
     const float yawOffset = (nextRandom() * 2.0f - 1.0f) * spread;
     const float pitchOffset = (nextRandom() * 2.0f - 1.0f) * spread;
@@ -333,6 +396,7 @@ void Bot::updateWeapon(float deltaSeconds, const BotWorldView& view, std::vector
         shot.direction = direction;
         shot.damage = m_config.damagePerShot;
         shot.range = m_config.viewDistance;
+        shot.team = m_team;
         shots->push_back(shot);
     }
     --m_magazine;
@@ -341,14 +405,15 @@ void Bot::updateWeapon(float deltaSeconds, const BotWorldView& view, std::vector
 }
 
 void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
-                 const BotWorldView& view, std::vector<BotShot>* shots) {
-    updatePerception(nav, world, view);
-    updateState(deltaSeconds, nav, world, view);
+                 const std::vector<ActorView>& actors, int selfIndex,
+                 std::vector<BotShot>* shots) {
+    updatePerception(nav, world, actors, selfIndex);
+    updateState(deltaSeconds, nav, world, actors);
     if (m_state == BotState::Dead) {
         updateMovement(deltaSeconds, world);
         return;
     }
-    updateWeapon(deltaSeconds, view, shots);
+    updateWeapon(deltaSeconds, actors, shots);
     updateMovement(deltaSeconds, world);
 }
 

@@ -14,16 +14,18 @@ enum class BotState { Idle, Patrol, Engage, Search, Reload, Dead };
 
 const char* botStateName(BotState state);
 
-/// Everything a bot is allowed to know about the player this step. The bot does
-/// its own perception (line of sight, field of view, hearing) from these facts,
-/// so what it reacts to is always something the player could have hidden from.
-struct BotWorldView {
-    glm::vec3 playerFeet{0.0f};
-    glm::vec3 playerEye{0.0f};
-    bool playerAlive = true;
-    /// The player made a noise the bots could hear (a shot, a sprint).
-    bool playerNoise = false;
-    glm::vec3 playerNoisePosition{0.0f};
+/// One body in the level, as the game reports it to the bots. Every actor is
+/// described the same way whether it is the player or another bot, which is what
+/// keeps friendly fire and team perception in one piece of code.
+struct ActorView {
+    glm::vec3 feet{0.0f};
+    glm::vec3 eye{0.0f};
+    int team = 0;
+    bool alive = true;
+    bool isPlayer = false;
+    /// This actor made a noise a bot could hear this step (a shot, a sprint).
+    bool madeNoise = false;
+    glm::vec3 noisePosition{0.0f};
 };
 
 /// One shot a bot wants to take. The caller resolves it against the collision
@@ -34,6 +36,9 @@ struct BotShot {
     glm::vec3 direction{0.0f, 0.0f, -1.0f};
     float damage = 14.0f;
     float range = 90.0f;
+    /// The shooter's team. The game resolves the shot and decides who it hurts,
+    /// so a bot can never damage its own side.
+    int team = 0;
 };
 
 struct BotConfig {
@@ -68,12 +73,18 @@ public:
 
     void spawn(const glm::vec3& feet, float yawDegrees);
 
+    void setTeam(int team) { m_team = team; }
+    int team() const { return m_team; }
+
     /// Offsets this bot's repath timer so a group of bots does not run the path
     /// search on the same simulation step.
     void setRepathPhase(float seconds) { m_repathTimer = seconds; }
 
+    /// actors holds every body in the level, the bot itself included, and
+    /// selfIndex is this bot's own entry so it does not aim at itself.
     void update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
-                const BotWorldView& view, std::vector<BotShot>* shots);
+                const std::vector<ActorView>& actors, int selfIndex,
+                std::vector<BotShot>* shots);
 
     /// Returns true when the damage killed the bot.
     bool applyDamage(float amount);
@@ -88,23 +99,29 @@ public:
     float health() const { return m_health; }
     bool alive() const { return m_state != BotState::Dead; }
     BotState state() const { return m_state; }
-    bool canSeePlayer() const { return m_canSeePlayer; }
-    float distanceToPlayer() const { return m_distanceToPlayer; }
+    bool canSeeTarget() const { return m_canSeeTarget; }
+    bool hasTarget() const { return m_targetIndex >= 0; }
+    bool targetIsPlayer() const { return m_targetIsPlayer; }
+    float distanceToTarget() const { return m_distanceToTarget; }
+    bool holdingFireForAlly() const { return m_holdingFireForAlly; }
     int magazineAmmo() const { return m_magazine; }
     int shotsFired() const { return m_shotsFired; }
     int hitsLanded() const { return m_hitsLanded; }
     void noteHitLanded() { ++m_hitsLanded; }
     float respawnTimer() const { return m_respawnTimer; }
     std::size_t pathPointCount() const { return m_path.size(); }
-    const glm::vec3& lastKnownPlayerPosition() const { return m_lastKnownPlayerPosition; }
+    const glm::vec3& lastKnownTargetPosition() const { return m_lastKnownTargetPosition; }
 
 private:
     void updatePerception(const NavMesh& nav, const CollisionWorld& world,
-                          const BotWorldView& view);
+                          const std::vector<ActorView>& actors, int selfIndex);
     void updateState(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
-                     const BotWorldView& view);
+                     const std::vector<ActorView>& actors);
     void updateMovement(float deltaSeconds, const CollisionWorld& world);
-    void updateWeapon(float deltaSeconds, const BotWorldView& view, std::vector<BotShot>* shots);
+    void updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
+                      std::vector<BotShot>* shots);
+    /// True when a teammate is in the line of fire, closer than the target.
+    bool allyInTheWay(const std::vector<ActorView>& actors) const;
     void setDestination(const NavMesh& nav, const glm::vec3& destination, bool forceRepath);
     bool withinFov(const glm::vec3& target) const;
     float nextRandom();
@@ -119,11 +136,15 @@ private:
     float m_health = 100.0f;
     bool m_grounded = false;
 
-    bool m_canSeePlayer = false;
-    float m_distanceToPlayer = 0.0f;
+    int m_team = 1;
+    bool m_canSeeTarget = false;
+    float m_distanceToTarget = 0.0f;
     float m_timeSinceSeen = 999.0f;
     bool m_hasTarget = false;
-    glm::vec3 m_lastKnownPlayerPosition{0.0f};
+    int m_targetIndex = -1;
+    bool m_targetIsPlayer = false;
+    bool m_holdingFireForAlly = false;
+    glm::vec3 m_lastKnownTargetPosition{0.0f};
 
     std::vector<glm::vec3> m_path;
     std::size_t m_pathIndex = 0;

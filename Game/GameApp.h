@@ -7,6 +7,8 @@
 #include "Debug/FrameStats.h"
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
+#include "Game/Economy.h"
+#include "Game/Round.h"
 #include "Game/CombatSystem.h"
 #include "Game/MapBuilder.h"
 #include "Game/PlayerController.h"
@@ -28,8 +30,8 @@ struct AppOptions {
     bool vsync = true;
     bool fullscreen = false;
     std::string qualityPreset = "MEDIUM";
-    /// Number of enemy bots to spawn (Milestone 4).
-    int botCount = 3;
+    /// Number of bots to spawn. Negative means use the milestone default.
+    int botCount = -1;
     std::string screenshotDirectory;
     /// Greater than zero runs the scripted verification pass and exits.
     int captureFrames = 0;
@@ -77,6 +79,11 @@ private:
     void syncBotEntities();
     void damagePlayer(float amount, const glm::vec3& fromPosition);
     void resolveBotShots(float stepSeconds);
+    void beginRoundSpawns();
+    void updateRound(float stepSeconds);
+    bool playerAtBombSite() const;
+    bool playerAtBomb() const;
+    void placeBombVisual(bool visible);
     bool captureScreenshot(const std::string& name);
 
     Window m_window;
@@ -103,6 +110,15 @@ private:
     double m_botUpdateMsPerBot = 0.0;
     double m_botUpdateMsMax = 0.0;
     std::vector<BotShot> m_botShots;
+    std::vector<ActorView> m_actors;
+    RoundManager m_round;
+    Economy m_economy;
+    int m_playerMoney = 800;
+    glm::vec3 m_bombSitePosition{0.0f};
+    glm::vec3 m_bombPosition{0.0f};
+    EntityId m_bombEntity = kInvalidEntity;
+    EntityId m_siteEntity = kInvalidEntity;
+    float m_roundShotsAtStart = 0.0f;
     LineRenderer m_lines;
     ArenaHandles m_arenaHandles;
     SpawnPoint m_spawnPoint;
