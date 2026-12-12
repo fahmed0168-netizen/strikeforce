@@ -1324,9 +1324,9 @@ void GameApp::dropWeapon(const std::string& id, const glm::vec3& position, int m
     // a gun on the pavement instead of a smudge. One material on one small
     // object, no extra pass.
     dropped.albedoTexture = 0;
-    dropped.tint = glm::vec3(0.62f, 0.58f, 0.50f);
+    dropped.tint = glm::vec3(0.74f, 0.69f, 0.58f);
     dropped.roughness = 0.42f;
-    const glm::vec3 baseEmissive(0.16f, 0.145f, 0.115f);
+    const glm::vec3 baseEmissive(0.45f, 0.41f, 0.32f);
     dropped.emissive = baseEmissive;
     const uint32_t dropMaterial = m_scene.addMaterial(dropped);
     m_scene.setMesh(entity, held->bodyMesh, dropMaterial, true);
