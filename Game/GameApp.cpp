@@ -1275,10 +1275,9 @@ void GameApp::buildHeldWeapons() {
                 if (held.id == "rifle") {
                     held.bodyMesh = imported.mesh;
                     held.material = imported.material;
-                    // The procedural hands were built around the box rifle and
-                    // do not line up with a real mesh, so they are dropped
-                    // rather than drawn in the wrong place.
-                    held.handsMesh = 0;
+                    // The procedural hands were built around the box rifle, so
+                    // the imported mesh gets its own set in its own space.
+                    held.handsMesh = resources.addMesh(buildImportedRifleHands());
                 }
             }
             SF_INFO("Imported weapon '%s': %zu triangles, long axis %s, source length %.3f",

@@ -23,4 +23,8 @@ MeshData buildWeaponMesh(const std::string& weaponId, WeaponGeometry* geometry =
 /// use a fabric material.
 MeshData buildWeaponHandsMesh(const std::string& weaponId);
 
+/// Gloved hands and forearms for an imported weapon. The coordinates are in the
+/// imported mesh's own space: stock at z = 0, muzzle towards -z, bore along y = 0.
+MeshData buildImportedRifleHands();
+
 } // namespace sf

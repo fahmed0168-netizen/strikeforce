@@ -347,4 +347,23 @@ MeshData buildWeaponHandsMesh(const std::string& weaponId) {
     return builder.build();
 }
 
+MeshData buildImportedRifleHands() {
+    MeshBuilder builder;
+    // Right hand round the wrist of the stock behind the trigger, left hand under
+    // the fore-end, forearms running back and down out of frame. The imported
+    // mesh has its stock at z = 0, its muzzle at z = -0.85, bore along y = 0.
+    const glm::vec3 rightHand(0.0f, -0.030f, -0.115f);
+    builder.addTaperedBox(at(rightHand, 16.0f), glm::vec3(0.044f, 0.052f, 0.056f),
+                          glm::vec3(0.040f, 0.048f, 0.052f));
+    builder.addTaperedBox(at(rightHand + glm::vec3(0.010f, -0.050f, 0.075f), 24.0f, -14.0f),
+                          glm::vec3(0.048f, 0.050f, 0.115f), glm::vec3(0.054f, 0.054f, 0.130f));
+
+    const glm::vec3 leftHand(0.0f, -0.026f, -0.430f);
+    builder.addTaperedBox(at(leftHand, 0.0f), glm::vec3(0.050f, 0.044f, 0.078f),
+                          glm::vec3(0.046f, 0.040f, 0.074f));
+    builder.addTaperedBox(at(leftHand + glm::vec3(-0.026f, -0.044f, 0.086f), 22.0f, 18.0f),
+                          glm::vec3(0.050f, 0.048f, 0.120f), glm::vec3(0.054f, 0.052f, 0.130f));
+    return builder.build();
+}
+
 } // namespace sf
