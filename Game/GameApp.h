@@ -8,6 +8,7 @@
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
 #include "Game/Economy.h"
+#include "Game/BuyMenu.h"
 #include "Game/Round.h"
 #include "Game/CombatSystem.h"
 #include "Game/MapBuilder.h"
@@ -112,6 +113,8 @@ private:
     std::vector<BotShot> m_botShots;
     std::vector<ActorView> m_actors;
     RoundManager m_round;
+    BuyMenu m_buyMenu;
+    bool m_buyMenuOpen = false;
     Economy m_economy;
     int m_playerMoney = 800;
     glm::vec3 m_bombSitePosition{0.0f};
@@ -119,6 +122,9 @@ private:
     EntityId m_bombEntity = kInvalidEntity;
     EntityId m_siteEntity = kInvalidEntity;
     float m_roundShotsAtStart = 0.0f;
+    bool m_roundSettled = false;
+    bool m_bombPlantedThisRound = false;
+    float m_playerArmour = 0.0f;
     LineRenderer m_lines;
     ArenaHandles m_arenaHandles;
     SpawnPoint m_spawnPoint;

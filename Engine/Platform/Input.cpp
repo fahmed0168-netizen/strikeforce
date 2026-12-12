@@ -37,6 +37,8 @@ const char* keyName(Key key) {
     case Key::Digit5: return "5";
     case Key::Digit6: return "6";
     case Key::Digit7: return "7";
+    case Key::Digit8: return "8";
+    case Key::B: return "b";
     case Key::Up: return "Up";
     case Key::Down: return "Down";
     case Key::Left: return "Left";

@@ -96,6 +96,9 @@ public:
     bool startReload();
     bool cycleWeapon(int direction);
 
+    /// Refills a weapon's magazine and reserve, as buying it would.
+    bool refillWeapon(const std::string& id);
+
     /// Deterministic spread direction inside the cone, used by tests.
     static float nextRandom(unsigned int* state);
 

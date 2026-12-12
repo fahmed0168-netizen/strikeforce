@@ -16,6 +16,7 @@
 #include "Game/CombatSystem.h"
 #include "Game/Economy.h"
 #include "Game/Round.h"
+#include "Game/BuyMenu.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
 #include "Physics/Collision.h"
@@ -820,6 +821,41 @@ void testRoundAndEconomyAgree() {
     CHECK(economy.lossStreak(sf::RoundManager::kDefendingTeam) == 3);
 }
 
+void testBuyMenuPricesAndRefusals() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+
+    sf::BuyMenu menu;
+    menu.build(database);
+    // Six weapons are for sale plus armour; the knife is carried, not bought.
+    CHECK(menu.itemCount() == 7);
+
+    int money = 2700;
+    CHECK(menu.purchase(1, &money) == "rifle");
+    CHECK(money == 0);
+
+    // No money, no rifle, and the wallet is untouched.
+    CHECK(menu.purchase(1, &money).empty());
+    CHECK(money == 0);
+
+    // Armour is the last row and costs what it says.
+    money = 700;
+    CHECK(menu.purchase(menu.itemCount() - 1, &money) == "armour");
+    CHECK(money == 700 - sf::BuyMenu::kArmourPrice);
+
+    // A wallet of 649 cannot buy armour.
+    money = sf::BuyMenu::kArmourPrice - 1;
+    CHECK(menu.purchase(menu.itemCount() - 1, &money).empty());
+    CHECK(money == sf::BuyMenu::kArmourPrice - 1);
+
+    // Out of range and a null wallet are refused rather than crashing.
+    money = 5000;
+    CHECK(menu.purchase(99, &money).empty());
+    CHECK(menu.purchase(0, nullptr).empty());
+    CHECK(money == 5000);
+}
+
 void testWeaponPricesForTheBuyMenu() {
     // The buy menu is only as honest as the prices in the data file, so they are
     // checked here rather than in the UI code.
@@ -1171,6 +1207,7 @@ int main() {
     testControllerStates();
     testSpawnedInsideWallIsResolved();
 
+    testBuyMenuPricesAndRefusals();
     testWeaponPricesForTheBuyMenu();
     testWeaponData();
     testArsenalFireAndReload();

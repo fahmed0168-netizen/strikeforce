@@ -183,6 +183,16 @@ bool Arsenal::equipById(const std::string& id) {
     return false;
 }
 
+bool Arsenal::refillWeapon(const std::string& id) {
+    for (Slot& slot : m_slots) {
+        if (slot.definition.id != id) continue;
+        slot.magazine = slot.definition.magazine;
+        slot.reserve = slot.definition.reserve;
+        return true;
+    }
+    return false;
+}
+
 bool Arsenal::cycleWeapon(int direction) {
     if (m_slots.empty()) return false;
     const int count = static_cast<int>(m_slots.size());

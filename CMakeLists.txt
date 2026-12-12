@@ -71,6 +71,7 @@ set(SF_ENGINE_SOURCES
     Game/Bot.cpp
     Game/Economy.cpp
     Game/Round.cpp
+    Game/BuyMenu.cpp
     Engine/Renderer/LineRenderer.cpp
     Engine/Debug/FrameStats.cpp
 )

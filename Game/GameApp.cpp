@@ -164,6 +164,7 @@ bool GameApp::initialize(const AppOptions& options) {
         }
         m_arsenal.reset(m_weaponDatabase);
         m_arsenal.equipById("rifle");
+        m_buyMenu.build(m_weaponDatabase);
 
         m_combat.buildTargets(m_scene, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial,
                               {glm::vec3(-9.0f, 0.0f, 12.0f), glm::vec3(-12.0f, 0.0f, 14.0f),
@@ -329,6 +330,30 @@ void GameApp::processInput(double frameDelta) {
         if (input.keyPressed(Key::Q)) m_arsenal.cycleWeapon(-1);
         if (input.keyPressed(Key::E)) m_arsenal.cycleWeapon(1);
         if (input.mousePressed(0)) m_triggerEdge = true;
+
+        // Buy menu: only during the buy phase, and it pauses nothing else.
+        if (m_round.phase() == RoundPhase::Buy) {
+            if (input.keyPressed(Key::B)) m_buyMenuOpen = !m_buyMenuOpen;
+            for (int row = 0; row < 8; ++row) {
+                const Key key = static_cast<Key>(static_cast<int>(Key::Digit1) + row);
+                if (!input.keyPressed(key)) continue;
+                if (row >= static_cast<int>(m_buyMenu.itemCount())) continue;
+                const std::string bought = m_buyMenu.purchase(static_cast<size_t>(row), &m_playerMoney);
+                if (bought.empty()) {
+                    SF_INFO("Buy refused: %s", m_buyMenu.item(static_cast<size_t>(row)).label.c_str());
+                    continue;
+                }
+                if (bought == "armour") {
+                    m_playerArmour = 100.0f;
+                } else {
+                    m_arsenal.refillWeapon(bought);
+                    m_arsenal.equipById(bought);
+                }
+                SF_INFO("Bought %s, $%d left", bought.c_str(), m_playerMoney);
+            }
+        } else {
+            m_buyMenuOpen = false;
+        }
     }
 
     if (m_cursorCaptured) {
@@ -440,7 +465,8 @@ void GameApp::simulate(double stepSeconds) {
                     m_combat.registerExternalHit(damage, killed, "BOT");
                     if (killed) {
                         ++m_botKills;
-                        SF_INFO("Bot down (health %.0f), %d bot kills", 0.0, m_botKills);
+                        m_playerMoney = m_economy.awardKill(kPlayerTeam, m_playerMoney, false);
+                        SF_INFO("Bot down, %d bot kills, $%d", m_botKills, m_playerMoney);
                     }
                 }
             }
@@ -573,6 +599,39 @@ void GameApp::buildOverlay() {
                 m_overlay.drawRect(centerX - barWidth * 0.5f, centerY + 96.0f, barWidth * progress,
                                    8.0f, glm::vec4(1.0f, 0.72f, 0.30f, 0.95f));
             }
+        }
+    }
+
+    // Wallet, armour and the buy menu itself.
+    {
+        char wallet[96];
+        std::snprintf(wallet, sizeof(wallet), "$%d%s", m_playerMoney,
+                      m_playerArmour > 0.0f ? "   kevlar" : "");
+        m_overlay.drawTextShadowed(20.0f, static_cast<float>(height) - 150.0f,
+                                   glm::vec4(0.65f, 0.95f, 0.72f, 1.0f), wallet, 0.85f);
+        if (m_round.phase() == RoundPhase::Buy && !m_buyMenuOpen) {
+            m_overlay.drawTextShadowed(20.0f, static_cast<float>(height) - 126.0f,
+                                       glm::vec4(0.75f, 0.80f, 0.86f, 1.0f),
+                                       "press  B  to buy", 0.72f);
+        }
+    }
+    if (m_buyMenuOpen) {
+        const float panelWidth = 380.0f;
+        const float panelHeight = 34.0f + 24.0f * static_cast<float>(m_buyMenu.itemCount());
+        const float panelX = centerX - panelWidth * 0.5f;
+        const float panelY = centerY - panelHeight * 0.5f - 40.0f;
+        m_overlay.drawRect(panelX, panelY, panelWidth, panelHeight, glm::vec4(0.05f, 0.06f, 0.08f, 0.86f));
+        m_overlay.drawTextShadowed(panelX + 14.0f, panelY + 8.0f, glm::vec4(1.0f, 0.92f, 0.72f, 1.0f),
+                                   "BUY  (number keys, B to close)", 0.78f);
+        for (size_t i = 0; i < m_buyMenu.itemCount(); ++i) {
+            const BuyItem& item = m_buyMenu.item(i);
+            const bool affordable = m_playerMoney >= item.price;
+            char row[128];
+            std::snprintf(row, sizeof(row), "%zu   %-16s $%d", i + 1, item.label.c_str(), item.price);
+            m_overlay.drawTextShadowed(panelX + 18.0f, panelY + 32.0f + 24.0f * static_cast<float>(i),
+                                       affordable ? glm::vec4(0.90f, 0.94f, 0.98f, 1.0f)
+                                                  : glm::vec4(0.48f, 0.50f, 0.54f, 1.0f),
+                                       row, 0.74f);
         }
     }
 
@@ -948,6 +1007,11 @@ void GameApp::resolveBotShots(float stepSeconds) {
 void GameApp::damagePlayer(float amount, const glm::vec3& fromPosition) {
     (void)fromPosition;
     if (!m_playerAlive) return;
+    if (m_playerArmour > 0.0f) {
+        const float absorbed = std::min(m_playerArmour, amount * 0.5f);
+        m_playerArmour -= absorbed;
+        amount -= absorbed;
+    }
     m_playerHealth -= amount;
     if (m_playerHealth > 0.0f) return;
     m_playerHealth = 0.0f;
@@ -1037,8 +1101,19 @@ void GameApp::updateRound(float stepSeconds) {
 
     if (bombBefore == BombState::Carried && m_round.bomb() == BombState::Planted) {
         m_bombPosition = m_player.feetPosition();
+        m_bombPlantedThisRound = true;
         placeBombVisual(true);
         SF_INFO("Bomb planted by the player; %.0f s fuse", m_round.bombTimeRemaining());
+    }
+    if (m_round.phase() == RoundPhase::Ended && !m_roundSettled) {
+        m_roundSettled = true;
+        const auto awards = m_economy.settleRound(m_round.lastWinner(), m_round.lastReason(),
+                                                  m_bombPlantedThisRound);
+        // The player is always on team 0, so their wallet takes team 0's award
+        // whether that team won or lost.
+        m_playerMoney = m_economy.clampMoney(m_playerMoney + awards[kPlayerTeam].money);
+        SF_INFO("Round %d: %s, +$%d, wallet $%d", m_round.roundNumber(),
+                roundEndReasonName(m_round.lastReason()), awards[team].money, m_playerMoney);
     }
     if (m_round.phase() == RoundPhase::Ended || m_round.phase() == RoundPhase::MatchOver) {
         static RoundPhase lastPhase = RoundPhase::Buy;
@@ -1052,6 +1127,8 @@ void GameApp::updateRound(float stepSeconds) {
     if (m_round.roundNumber() != roundBefore) {
         // A new round started: everyone is back on their feet.
         m_roundShotsAtStart = 0.0f;
+        m_roundSettled = false;
+        m_bombPlantedThisRound = false;
         beginRoundSpawns();
     }
 }
@@ -1193,7 +1270,10 @@ void GameApp::applyScriptedInput(double simulatedTime) {
     // screen. Before the fix this drove the pitch to the bottom clamp.
     if (simulatedTime >= 0.6 && simulatedTime < 1.9) {
         const double sweep = (simulatedTime - 0.6) / 1.3; // 0..1
-        input.onMouseMove(320.0 + sweep * 640.0, 700.0 - sweep * 340.0);
+        // A 120 pixel vertical sweep: at the default sensitivity that is about
+        // 36 degrees, enough to prove the view follows the mouse without
+        // slamming into the pitch clamp and leaving the tour looking at the sky.
+        input.onMouseMove(320.0 + sweep * 400.0, 500.0 + sweep * 120.0);
     }
 
     // Combat sequence: stand on the firing line and shoot the practice targets.
@@ -1221,6 +1301,9 @@ void GameApp::applyScriptedInput(double simulatedTime) {
         m_previousPitchDegrees = -12.0f;
     }
     input.injectKey(Key::E, simulatedTime >= 15.2 && simulatedTime < 19.6);
+    // Verification of the buy menu: open it and buy a rifle during the buy phase.
+    input.injectKey(Key::B, simulatedTime >= 2.0 && simulatedTime < 2.03);
+    input.injectKey(Key::Digit2, simulatedTime >= 3.4 && simulatedTime < 3.43);
     if (simulatedTime >= 9.9 && simulatedTime < 10.05) {
         input.injectKey(Key::R, true);
     } else {
@@ -1269,6 +1352,8 @@ int GameApp::run(const AppOptions& options) {
         // Two seconds later, with the bots having closed the distance, so the
         // verification shot shows an enemy rather than a dot on the horizon.
         {16.20, "14-bot-closing", -1, 0.0f, -4.0f, false, false, false, glm::vec3(0.0f), true},
+        {2.60, "17-buy-menu", -1, 9999.0f, 9999.0f, false},
+        {4.20, "18-after-buy", -1, 9999.0f, 9999.0f, false},
         {16.90, "15-planting", -1, 225.0f, -12.0f, false, false, true,
          glm::vec3(-10.0f, 0.0f, -6.0f) + glm::vec3(0.7f, 0.0f, 0.7f)},
         {19.80, "16-bomb-planted", -1, 225.0f, -10.0f, false, false, true,
