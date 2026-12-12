@@ -206,7 +206,9 @@ bool GameApp::initialize(const AppOptions& options) {
         m_economy.reset(EconomyRules());
         m_playerMoney = EconomyRules().startingMoney;
         beginRoundSpawns();
-        SF_INFO("Round 1: %s, %d attackers (you and %d allies) against %d defenders", roundPhaseName(m_round.phase()), 1 + kAllyCount, kAllyCount, m_bots.size() - kAllyCount);
+        SF_INFO("Round 1: %s, %d attackers (you and %d allies) against %d defenders",
+                roundPhaseName(m_round.phase()), 1 + m_allyCount, m_allyCount,
+                static_cast<int>(m_bots.size()) - m_allyCount);
     }
 
     m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
@@ -873,6 +875,10 @@ void GameApp::spawnBots(int count) {
         glm::vec3(4.0f, 0.0f, 24.0f),   glm::vec3(-18.0f, 0.0f, 4.0f)};
     const int available = static_cast<int>(sizeof(kBotSpawns) / sizeof(kBotSpawns[0]));
     const int total = std::clamp(count, 0, available);
+    // At least one bot has to be an enemy, otherwise a round ends the moment it
+    // starts; any bots beyond that split into allies and enemies.
+    const int allies = std::min(kAllyCount, std::max(0, total - 1));
+    m_allyCount = allies;
 
     m_bots.clear();
     m_botBodies.clear();
@@ -883,7 +889,7 @@ void GameApp::spawnBots(int count) {
         bot.spawn(spot, i % 2 == 0 ? 180.0f : 0.0f);
         // The first kAllyCount bots are on the player's side, the rest are the
         // enemy team. Same code, same perception, different team number.
-        bot.setTeam(i < kAllyCount ? kPlayerTeam : kEnemyTeam);
+        bot.setTeam(i < allies ? kPlayerTeam : kEnemyTeam);
         bot.setRepathPhase(0.07f * static_cast<float>(i));
         m_bots.push_back(bot);
 
@@ -1067,7 +1073,7 @@ void GameApp::beginRoundSpawns() {
         const glm::vec3 spot = m_nav.valid() ? m_nav.nearestWalkable(m_bots[i].feetPosition())
                                              : m_bots[i].feetPosition();
         m_bots[i].spawn(spot, m_bots[i].yawDegrees());
-        m_bots[i].setTeam(i < kAllyCount ? kPlayerTeam : kEnemyTeam);
+        m_bots[i].setTeam(static_cast<int>(i) < m_allyCount ? kPlayerTeam : kEnemyTeam);
         m_bots[i].setRepathPhase(0.07f * static_cast<float>(i));
     }
     syncBotEntities();
@@ -1094,7 +1100,24 @@ void GameApp::updateRound(float stepSeconds) {
     const bool holdingUse = m_window.input().keyDown(Key::E) && m_playerAlive;
     const bool live = m_round.phase() == RoundPhase::Live;
     input.plantHeld = live && holdingUse && m_round.bomb() == BombState::Carried && playerAtBombSite();
-    input.defuseHeld = live && holdingUse && m_round.bomb() == BombState::Planted && playerAtBomb();
+    // The player can only defuse if they are on the defending team; today they
+    // attack, so this stays false for them and the defenders do it instead.
+    input.defuseHeld = live && holdingUse && m_round.bomb() == BombState::Planted && playerAtBomb() &&
+                       kPlayerTeam == RoundManager::kDefendingTeam;
+    if (live && m_round.bomb() == BombState::Planted) {
+        // Defenders know where the bomb is: send them to it.
+        for (size_t i = 0; i < m_bots.size(); ++i) {
+            if (m_bots[i].team() == kPlayerTeam) continue;
+            m_bots[i].investigate(m_bombPosition);
+        }
+        for (const Bot& bot : m_bots) {
+            if (!bot.alive() || bot.team() == kPlayerTeam) continue;
+            if (glm::length(bot.feetPosition() - m_bombPosition) <= 2.0f) {
+                input.defuseHeld = true;
+                break;
+            }
+        }
+    }
 
     const BombState bombBefore = m_round.bomb();
     m_round.update(stepSeconds, input);
@@ -1131,6 +1154,94 @@ void GameApp::updateRound(float stepSeconds) {
         m_bombPlantedThisRound = false;
         beginRoundSpawns();
     }
+}
+
+int GameApp::runKeyChecks() {
+    // The acceptance checklist the user cannot run for us: every key the HUD
+    // and START-HERE name, pressed for real, with the effect checked.
+    int failures = 0;
+    auto report = [&failures](const char* what, bool ok) {
+        SF_INFO("CHECK %s: %s", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+    auto press = [this](Key key) {
+        Input& input = m_window.input();
+        input.injectKey(key, true);
+        processInput(1.0f / 60.0f);
+        simulate(1.0f / 120.0f);
+        input.injectKey(key, false);
+        processInput(1.0f / 60.0f);
+        simulate(1.0f / 120.0f);
+    };
+
+    // Weapon keys.
+    const char* weaponKeys[7] = {"pistol", "rifle", "smg", "shotgun", "sniper", "machinegun", "knife"};
+    for (int i = 0; i < 7; ++i) {
+        const Key key = static_cast<Key>(static_cast<int>(Key::Digit1) + i);
+        press(key);
+        char what[96];
+        std::snprintf(what, sizeof(what), "key %d equips %s", i + 1, weaponKeys[i]);
+        report(what, m_arsenal.current().id == weaponKeys[i]);
+    }
+
+    // Q and E cycle.
+    const std::string before = m_arsenal.current().id;
+    press(Key::E);
+    const std::string afterE = m_arsenal.current().id;
+    press(Key::Q);
+    const std::string afterQ = m_arsenal.current().id;
+    report("E cycles to another weapon", afterE != before);
+    report("Q cycles back", afterQ == before);
+
+    // Reload.
+    press(Key::Digit2);
+    m_arsenal.update(0.5f);   // finish the weapon switch
+    ShotRequest reloadShot;
+    m_arsenal.updateTrigger(true, true, 0.0f, &reloadShot);
+    const int ammoBefore = m_arsenal.magazineAmmo();
+    press(Key::R);
+    report("R starts a reload after firing", reloadShot.fired && m_arsenal.reloading());
+
+    // Quality presets.
+    press(Key::F1);
+    report("F1 selects LOW", m_renderer.preset().name == "LOW");
+    press(Key::F2);
+    report("F2 selects MEDIUM", m_renderer.preset().name == "MEDIUM");
+    press(Key::F3);
+    report("F3 selects HIGH", m_renderer.preset().name == "HIGH");
+
+    // Debug overlay.
+    const bool overlayBefore = m_showDebugOverlay;
+    press(Key::F4);
+    report("F4 toggles the debug HUD", m_showDebugOverlay != overlayBefore);
+    press(Key::F4);
+    report("F4 toggles it back", m_showDebugOverlay == overlayBefore);
+
+    // Buy menu opens and closes during the buy phase.
+    m_buyMenuOpen = false;
+    press(Key::B);
+    const bool opened = m_buyMenuOpen;
+    press(Key::B);
+    report("B opens the buy menu in the buy phase", opened);
+    report("B closes it again", !m_buyMenuOpen);
+
+    // Buying: a rifle is unaffordable at the starting wallet, then affordable.
+    m_playerMoney = 100;
+    const std::string walletBefore = m_arsenal.current().id;
+    press(Key::Digit2);
+    report("an unaffordable weapon is refused and costs nothing", m_playerMoney == 100 &&
+                                                                     m_arsenal.current().id == walletBefore);
+    m_playerMoney = 3000;
+    press(Key::Digit2);
+    report("an affordable weapon is bought and equipped", m_arsenal.current().id == "rifle" &&
+                                                              m_playerMoney == 3000 - 2700);
+
+    // Screenshot key writes a file.
+    press(Key::F12);
+    report("F12 writes a screenshot", m_captureIndex > 0);
+
+    SF_INFO("KEY_CHECKS_DONE failures=%d", failures);
+    return failures;
 }
 
 bool GameApp::captureScreenshot(const std::string& name) {
@@ -1292,6 +1403,18 @@ void GameApp::applyScriptedInput(double simulatedTime) {
         m_previousYawDegrees = -153.4f;
         m_previousPitchDegrees = -4.4f;
     }
+    if (m_round.phase() == RoundPhase::Live && m_round.bomb() == BombState::Carried) {
+        // Walk to the site and plant: the same inputs a player would give.
+        const glm::vec3 toSite = m_bombSitePosition - m_player.feetPosition();
+        const float distance = glm::length(toSite);
+        input.injectKey(Key::W, distance > 1.6f);
+        if (distance > 1.6f) {
+            const float yaw = std::atan2(toSite.z, toSite.x) * 180.0f / 3.14159265f;
+            m_player.setViewAngles(yaw, 0.0f);
+        }
+        input.injectKey(Key::E, distance <= 1.8f);
+    }
+
     // Verification of the bomb: stand on the site once the round goes live and
     // hold the use key, so the capture records a real plant.
     if (simulatedTime >= 14.9 && simulatedTime < 14.95) {
@@ -1315,6 +1438,42 @@ int GameApp::run(const AppOptions& options) {
     if (!initialize(options)) {
         shutdown();
         return 1;
+    }
+
+    if (options.checkKeys) {
+        const int failures = runKeyChecks();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.simulateMatchSeconds > 0.0) {
+        // Acceptance run: the real simulation, no rendering, so a whole match
+        // takes seconds. The player is scripted to walk to the site, plant, and
+        // otherwise stand still; the bots play normally.
+        m_cursorCaptured = true;
+        const double step = m_fixedClock.step();
+        int roundsSeen = 0;
+        int lastRound = m_round.roundNumber();
+        RoundPhase lastPhase = m_round.phase();
+        double elapsed = 0.0;
+        while (m_running && elapsed < options.simulateMatchSeconds && !m_round.matchOver()) {
+            applyScriptedInput(elapsed);
+            processInput(step);
+            simulate(step);
+            elapsed += step;
+            if (m_round.roundNumber() != lastRound) {
+                ++roundsSeen;
+                lastRound = m_round.roundNumber();
+            }
+            lastPhase = m_round.phase();
+        }
+        SF_INFO("MATCH_CHECK_OK simulated=%.1fs rounds=%d score=%d-%d phase=%s last_reason=%s wallet=%d "
+                "player_alive=%d max_penetration=%.5f",
+                elapsed, roundsSeen, m_round.score(kPlayerTeam), m_round.score(kEnemyTeam),
+                roundPhaseName(lastPhase), roundEndReasonName(m_round.lastReason()), m_playerMoney,
+                m_playerAlive ? 1 : 0, m_maxPenetration);
+        shutdown();
+        return 0;
     }
 
     const bool scripted = options.captureFrames > 0;

@@ -174,6 +174,15 @@ void Bot::updatePerception(const NavMesh& nav, const CollisionWorld& world,
     (void)nav;
 }
 
+void Bot::investigate(const glm::vec3& position) {
+    if (m_state == BotState::Dead) return;
+    m_lastKnownTargetPosition = position;
+    m_hasTarget = true;
+    if (m_state == BotState::Engage) return;  // deal with the player first
+    m_state = BotState::Search;
+    m_repathTimer = 0.0f;
+}
+
 void Bot::setDestination(const NavMesh& nav, const glm::vec3& destination, bool forceRepath) {
     const bool moved = glm::length(destination - m_destination) > 1.0f;
     m_destination = destination;

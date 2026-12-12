@@ -46,6 +46,12 @@ int main(int argc, char** argv) {
             const char* value = nextValue("--height");
             if (!value) return 2;
             options.height = std::atoi(value);
+        } else if (argument == "--check-keys") {
+            options.checkKeys = true;
+        } else if (argument == "--simulate-match") {
+            const char* value = nextValue("--simulate-match");
+            if (!value) return 1;
+            options.simulateMatchSeconds = std::atof(value);
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

@@ -80,6 +80,10 @@ public:
     /// search on the same simulation step.
     void setRepathPhase(float seconds) { m_repathTimer = seconds; }
 
+    /// Sends the bot to a point it has been told about, without it having to see
+    /// anything there. Used for the bomb: defenders know where it is.
+    void investigate(const glm::vec3& position);
+
     /// actors holds every body in the level, the bot itself included, and
     /// selfIndex is this bot's own entry so it does not aim at itself.
     void update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,

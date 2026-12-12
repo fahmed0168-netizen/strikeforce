@@ -38,6 +38,11 @@ struct AppOptions {
     int captureFrames = 0;
     /// Length of the scripted verification pass, in simulated seconds.
     double captureSeconds = 11.0;
+    /// Runs a whole match through the real game loop without drawing anything,
+    /// for the acceptance checklist. Zero disables it.
+    double simulateMatchSeconds = 0.0;
+    /// Runs the key binding checklist and exits.
+    bool checkKeys = false;
 };
 
 /// Owns the game loop, the player controller, the collision world and the test
@@ -86,6 +91,7 @@ private:
     bool playerAtBomb() const;
     void placeBombVisual(bool visible);
     bool captureScreenshot(const std::string& name);
+    int runKeyChecks();
 
     Window m_window;
     Renderer m_renderer;
@@ -124,6 +130,7 @@ private:
     float m_roundShotsAtStart = 0.0f;
     bool m_roundSettled = false;
     bool m_bombPlantedThisRound = false;
+    int m_allyCount = 2;
     float m_playerArmour = 0.0f;
     LineRenderer m_lines;
     ArenaHandles m_arenaHandles;

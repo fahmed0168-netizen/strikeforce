@@ -141,13 +141,10 @@ void RoundManager::update(float deltaSeconds, const RoundInput& input) {
             m_defuseProgress = std::max(0.0f, m_defuseProgress - deltaSeconds * 2.0f);
         }
 
-        // The round keeps running while the bomb ticks, whatever the clock says.
+        // While the bomb ticks, only the bomb decides. Killing the last
+        // attacker does not save the defenders: they still have to defuse it.
         if (input.aliveDefenders <= 0) {
             endRound(kAttackingTeam, RoundEndReason::Elimination);
-            return;
-        }
-        if (input.aliveAttackers <= 0) {
-            endRound(kDefendingTeam, RoundEndReason::Elimination);
             return;
         }
         if (m_bombTimer <= 0.0f) {

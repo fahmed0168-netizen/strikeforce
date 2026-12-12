@@ -760,6 +760,45 @@ void testRoundLoopEndsEveryWay() {
     CHECK(defuseRound.score(1) == 1);
 }
 
+void testPlantedBombSurvivesLosingTheTeam() {
+    // Killing every attacker with the bomb down does not win the round: the
+    // defenders still have to defuse it, or it detonates.
+    sf::RoundConfig config;
+    config.buySeconds = 1.0f;
+    config.roundSeconds = 30.0f;
+    config.bombFuseSeconds = 20.0f;
+    config.plantSeconds = 1.0f;
+    config.endPauseSeconds = 1.0f;
+    config.roundsToWin = 5;
+
+    sf::RoundManager roundLoop;
+    roundLoop.reset(config);
+    sf::RoundInput input;
+    input.aliveAttackers = 2;
+    input.aliveDefenders = 2;
+    for (int i = 0; i < 15; ++i) roundLoop.update(0.1f, input);
+
+    sf::RoundInput planting = input;
+    planting.plantHeld = true;
+    for (int i = 0; i < 15; ++i) roundLoop.update(0.1f, planting);
+    CHECK(roundLoop.bomb() == sf::BombState::Planted);
+
+    // Every attacker is now dead, and nobody defuses.
+    sf::RoundInput noAttackers = input;
+    noAttackers.aliveAttackers = 0;
+    for (int i = 0; i < 30; ++i) roundLoop.update(0.1f, noAttackers);
+    CHECK(roundLoop.phase() == sf::RoundPhase::Live);
+    CHECK(roundLoop.bomb() == sf::BombState::Planted);
+
+    // Step until the round ends, then read the reason, so the assertion cannot
+    // land in the next round by accident.
+    for (int i = 0; i < 400 && roundLoop.phase() == sf::RoundPhase::Live; ++i) {
+        roundLoop.update(0.1f, noAttackers);
+    }
+    CHECK(roundLoop.lastReason() == sf::RoundEndReason::BombDetonation);
+    CHECK(roundLoop.score(0) == 1);
+}
+
 void testRoundMatchEndsAndRestarts() {
     sf::RoundConfig config;
     config.buySeconds = 1.0f;
@@ -1221,6 +1260,7 @@ int main() {
     testEconomyBombAndSaveRounds();
     testEconomyKillRewards();
     testRoundLoopEndsEveryWay();
+    testPlantedBombSurvivesLosingTheTeam();
     testRoundMatchEndsAndRestarts();
     testRoundAndEconomyAgree();
     testCombatHitscan();
