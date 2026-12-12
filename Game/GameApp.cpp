@@ -733,7 +733,8 @@ void GameApp::simulate(double stepSeconds) {
         else if (weapon == "knife") m_lastWeaponSound = SoundId::KnifeSwing;
     }
     ShotRequest shot;
-    if (roundLive && m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot)) {
+    bool dryFire = false;
+    if (roundLive && m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot, &dryFire)) {
         const float yawRadians = radiansf(m_player.yaw());
         const float pitchRadians = radiansf(m_player.pitch());
         const glm::vec3 forward(std::cos(yawRadians) * std::cos(pitchRadians),
@@ -790,6 +791,7 @@ void GameApp::simulate(double stepSeconds) {
             m_player.yaw() + (Arsenal::nextRandom(&m_randomState) - 0.5f) * 0.35f,
             m_player.pitch() + shot.recoilDegrees);
     }
+    if (dryFire) m_audio.play(SoundId::DryFire, 0.62f);
     if (m_arsenal.magazineAmmo() == 0 && !m_arsenal.reloading()) {
         if (m_arsenal.startReload()) m_audio.play(SoundId::Reload, 0.6f);
     }

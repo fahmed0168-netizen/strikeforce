@@ -60,7 +60,8 @@ std::string assetRoot() {
         "../../Assets",
     };
     for (const std::string& candidate : candidates) {
-        if (!candidate.empty() && fileExists(joinPath(candidate, "Shaders/lit.vert"))) {
+        if (!candidate.empty() && (fileExists(joinPath(candidate, "Data/weapons.wpn")) ||
+                                   fileExists(joinPath(candidate, "Shaders/lit.vert")))) {
             return candidate;
         }
     }

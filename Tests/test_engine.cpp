@@ -1023,6 +1023,28 @@ void testWeaponData() {
     CHECK_NEAR(pistol->damageAtDistance(5.0f, true), close * pistol->headshotMultiplier, 1e-4);
 }
 
+void testArsenalDryFire() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    sf::Arsenal arsenal;
+    arsenal.reset(database);
+    CHECK(arsenal.equipById("rifle"));
+    sf::ShotRequest shot;
+    bool dry = false;
+    const int rounds = arsenal.magazineAmmo();
+    for (int i = 0; i < rounds; ++i) {
+        arsenal.update(1.0f);
+        CHECK(arsenal.updateTrigger(true, true, 0.0f, &shot, &dry));
+        CHECK(!dry);
+    }
+    arsenal.update(1.0f);
+    CHECK(!arsenal.updateTrigger(true, true, 0.0f, &shot, &dry));
+    CHECK(dry);
+    CHECK(!arsenal.updateTrigger(true, false, 0.0f, &shot, &dry));
+    CHECK(!dry);
+}
+
 void testArsenalFireAndReload() {
     sf::WeaponDatabase database;
     std::string error;
@@ -1497,6 +1519,19 @@ void testGltfImporter() {
     tooLong.replace(second, needle.size(), "\"byteLength\":4096");
     sf::model::GltfModel oversized;
     CHECK(!oversized.loadFromMemory(tooLong, std::string(), &error));
+    const auto refuses = [&](const std::string& field, const std::string& invalid) {
+        auto corrupted = json;
+        const auto where = corrupted.find(field);
+        CHECK(where != std::string::npos);
+        if (where == std::string::npos) return;
+        corrupted.replace(where, field.size(), invalid);
+        CHECK(!oversized.loadFromMemory(corrupted, {}, &error));
+        CHECK(!error.empty());
+    };
+    refuses("\"count\":3", "\"count\":2e20");
+    refuses("\"byteOffset\":36", "\"byteOffset\":203");
+    refuses("\"componentType\":5123", "\"componentType\":5126");
+
 }
 
 int main() {
@@ -1526,6 +1561,7 @@ int main() {
     testWeaponPricesForTheBuyMenu();
     testWeaponData();
     testArsenalFireAndReload();
+    testArsenalDryFire();
     testAllSevenWeaponsEquipAndFire();
     testNavMeshBakesWalkableGrid();
     testNavMeshPathGoesThroughTheDoorway();

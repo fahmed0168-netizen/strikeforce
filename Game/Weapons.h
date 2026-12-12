@@ -94,7 +94,7 @@ public:
     /// Returns true when the trigger produces a shot this step. The caller
     /// resolves the shot against the world.
     bool updateTrigger(bool triggerHeld, bool triggerPressed, float horizontalSpeed,
-                       ShotRequest* shot);
+                       ShotRequest* shot, bool* dryFire = nullptr);
 
     bool startReload();
     bool cycleWeapon(int direction);

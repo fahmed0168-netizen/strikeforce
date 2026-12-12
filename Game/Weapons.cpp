@@ -278,7 +278,8 @@ float Arsenal::nextRandom(unsigned int* state) {
 }
 
 bool Arsenal::updateTrigger(bool triggerHeld, bool triggerPressed, float horizontalSpeed,
-                            ShotRequest* shot) {
+                            ShotRequest* shot, bool* dryFire) {
+    if (dryFire) *dryFire = false;
     Slot* slot = currentSlot();
     if (!slot || !shot) return false;
     const WeaponDefinition& weapon = slot->definition;
@@ -304,6 +305,7 @@ bool Arsenal::updateTrigger(bool triggerHeld, bool triggerPressed, float horizon
     if (!melee && slot->magazine <= 0) {
         // Dry fire: no shot, and the caller can decide to auto-reload.
         m_fireCooldown = 0.25f;
+        if (dryFire) *dryFire = true;
         return false;
     }
 

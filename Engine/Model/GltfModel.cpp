@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <filesystem>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -79,17 +81,31 @@ float readComponent(const unsigned char* base, int componentType, bool normalize
     }
 }
 
+int checkedInt(const JsonValue* value, int fallback) {
+    if (!value || !value->isNumber()) return fallback;
+    const double v = value->number;
+    if (v < std::numeric_limits<int>::min() || v > std::numeric_limits<int>::max() || std::floor(v) != v)
+        return fallback;
+    return static_cast<int>(v);
+}
+
 int integerOr(const JsonValue* object, const char* key, int fallback) {
-    if (!object) return fallback;
-    const JsonValue* value = object->find(key);
-    return value && value->isNumber() ? static_cast<int>(value->number) : fallback;
+    return checkedInt(object ? object->find(key) : nullptr, fallback);
 }
 
 std::size_t sizeOr(const JsonValue* object, const char* key, std::size_t fallback) {
     if (!object) return fallback;
     const JsonValue* value = object->find(key);
-    if (!value || !value->isNumber() || value->number < 0.0) return fallback;
+    if (!value) return fallback;
+    if (!value->isNumber() || value->number < 0.0 || value->number > 67108864.0 ||
+        std::floor(value->number) != value->number) return std::numeric_limits<std::size_t>::max();
     return static_cast<std::size_t>(value->number);
+}
+
+bool acceptableFile(const std::string& path) {
+    std::error_code error;
+    const auto length = std::filesystem::file_size(path, error);
+    return !error && length > 0 && length <= 64u * 1024u * 1024u;
 }
 
 std::string stringOr(const JsonValue* object, const char* key, const std::string& fallback) {
@@ -105,7 +121,7 @@ bool decodeBase64(const std::string& text, std::vector<unsigned char>* out) {
     for (int i = 0; i < 256; ++i) table[i] = -1;
     for (int i = 0; i < 64; ++i) table[static_cast<unsigned char>(alphabet[i])] = i;
     out->clear();
-    int accumulator = 0;
+    uint32_t accumulator = 0;
     int bits = 0;
     for (const char c : text) {
         if (c == '=' ) break;
@@ -141,7 +157,7 @@ glm::mat4 GltfNode::localMatrix() const {
 bool GltfModel::loadFromFile(const std::string& path, std::string* error) {
     m_error.clear();
     std::vector<unsigned char> bytes;
-    if (!fsutil::readBinaryFile(path, bytes)) {
+    if (!acceptableFile(path) || !fsutil::readBinaryFile(path, bytes)) {
         const bool ok = fail("cannot read '" + path + "'");
         if (error) *error = m_error;
         return ok;
@@ -162,6 +178,7 @@ bool GltfModel::loadFromMemory(const std::string& bytes, const std::string& base
     m_skins.clear();
     m_animations.clear();
     m_materials.clear();
+    m_images.clear();
     m_rootNode = -1;
 
     std::string json;
@@ -176,8 +193,8 @@ bool GltfModel::loadFromMemory(const std::string& bytes, const std::string& base
             if (error) *error = m_error;
             return ok;
         }
-        if (totalLength > bytes.size()) {
-            const bool ok = fail("GLB header claims more bytes than the file holds");
+        if (totalLength != bytes.size()) {
+            const bool ok = fail("GLB length does not match its header");
             if (error) *error = m_error;
             return ok;
         }
@@ -200,7 +217,7 @@ bool GltfModel::loadFromMemory(const std::string& bytes, const std::string& base
             }
             offset += chunkLength;
         }
-        if (json.empty()) {
+        if (json.empty() || offset != bytes.size()) {
             const bool ok = fail("GLB holds no JSON chunk");
             if (error) *error = m_error;
             return ok;
@@ -252,7 +269,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                     path.size() > 1 && path[1] != ':') {
                     path = baseDirectory + uri;
                 }
-                if (!fsutil::readBinaryFile(path, data)) {
+                if (!acceptableFile(path) || !fsutil::readBinaryFile(path, data)) {
                     return fail("cannot read buffer file '" + path + "'");
                 }
             }
@@ -262,6 +279,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                             std::to_string(declared) + " bytes but " +
                             std::to_string(data.size()) + " were provided");
             }
+            data.resize(declared);
             m_buffers.push_back(std::move(data));
         }
     }
@@ -280,7 +298,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                 return fail("bufferView " + std::to_string(i) + " points at a missing buffer");
             }
             const std::size_t bufferSize = m_buffers[static_cast<std::size_t>(entry.buffer)].size();
-            if (entry.byteOffset + entry.byteLength > bufferSize) {
+            if (entry.byteOffset > bufferSize || entry.byteLength > bufferSize - entry.byteOffset || entry.byteStride > 252) {
                 return fail("bufferView " + std::to_string(i) + " runs past the end of its buffer");
             }
             m_views.push_back(entry);
@@ -412,7 +430,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
             }
             if (const JsonValue* children = node->find("children")) {
                 for (std::size_t c = 0; c < children->size(); ++c) {
-                    entry.children.push_back(static_cast<int>(children->at(c)->numOr(-1.0)));
+                    entry.children.push_back(checkedInt(children->at(c), -1));
                 }
             }
             m_nodes.push_back(std::move(entry));
@@ -439,7 +457,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                 return fail("skin " + std::to_string(i) + " has no joints");
             }
             for (std::size_t j = 0; j < joints->size(); ++j) {
-                const int joint = static_cast<int>(joints->at(j)->numOr(-1.0));
+                const int joint = checkedInt(joints->at(j), -1);
                 if (joint < 0 || static_cast<std::size_t>(joint) >= m_nodes.size()) {
                     return fail("skin " + std::to_string(i) + " names a joint that does not exist");
                 }
@@ -562,6 +580,13 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                     return fail("animation " + std::to_string(i) + " channel " +
                                 std::to_string(c) + " targets a node that does not exist");
                 }
+                if (out.path != AnimationPath::Weights) {
+                    const GltfAnimationSampler& sampler = entry.samplers[static_cast<std::size_t>(out.sampler)];
+                    const int components = out.path == AnimationPath::Rotation ? 4 : 3;
+                    const std::size_t factor = sampler.interpolation == AnimationInterpolation::CubicSpline ? 3u : 1u;
+                    if (sampler.components != components || sampler.values.size() != sampler.times.size() * components * factor)
+                        return fail("animation keys do not match channel format");
+                }
                 entry.channels.push_back(out);
             }
             m_animations.push_back(std::move(entry));
@@ -575,7 +600,7 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
         if (scene) {
             const JsonValue* nodes = scene->find("nodes");
             if (nodes && nodes->isArray() && nodes->size() > 0) {
-                m_rootNode = static_cast<int>(nodes->at(0)->numOr(-1.0));
+                m_rootNode = checkedInt(nodes->at(0), -1);
             }
         }
     }
@@ -622,6 +647,11 @@ bool GltfModel::readAccessor(std::size_t index, std::vector<float>* out) const {
     const std::size_t elementSize = static_cast<std::size_t>(size) *
                                     static_cast<std::size_t>(accessor.components);
     const std::size_t stride = view.byteStride > 0 ? view.byteStride : elementSize;
+    if (stride < elementSize || accessor.count == 0 || accessor.count > 2000000 ||
+        accessor.byteOffset > view.byteLength || elementSize > view.byteLength - accessor.byteOffset ||
+        accessor.count - 1 > (view.byteLength - accessor.byteOffset - elementSize) / stride) {
+        return fail("accessor exceeds its buffer view or element budget");
+    }
     out->assign(accessor.count * static_cast<std::size_t>(accessor.components), 0.0f);
     for (std::size_t element = 0; element < accessor.count; ++element) {
         const std::size_t offset = view.byteOffset + accessor.byteOffset + element * stride;
@@ -635,17 +665,24 @@ bool GltfModel::readAccessor(std::size_t index, std::vector<float>* out) const {
             (*out)[element * static_cast<std::size_t>(accessor.components) +
                    static_cast<std::size_t>(component)] =
                 readComponent(base, accessor.componentType, accessor.normalized);
+            if (!std::isfinite((*out)[element * static_cast<std::size_t>(accessor.components) +
+                                      static_cast<std::size_t>(component)])) return fail("non-finite accessor value");
         }
     }
     return true;
 }
 
 bool GltfModel::readIndices(std::size_t index, std::vector<uint32_t>* out) const {
+    if (index >= m_accessors.size()) return fail("missing index accessor");
+    const Accessor& accessor = m_accessors[index];
+    if (accessor.components != 1 || accessor.normalized ||
+        (accessor.componentType != kComponentUByte && accessor.componentType != kComponentUShort &&
+         accessor.componentType != kComponentUInt)) return fail("invalid index accessor format");
     std::vector<float> values;
     if (!readAccessor(index, &values)) return false;
     out->resize(values.size());
     for (std::size_t i = 0; i < values.size(); ++i) {
-        if (values[i] < 0.0f) return fail("index accessor holds a negative index");
+        if (values[i] < 0.0f || values[i] >= 2000000.0f) return fail("index is out of range");
         (*out)[i] = static_cast<uint32_t>(values[i]);
     }
     return true;
@@ -657,9 +694,10 @@ bool GltfModel::buildPrimitive(const JsonValue& meshPrimitive, GltfPrimitive* ou
     const int positionAccessor = integerOr(attributes, "POSITION", -1);
     if (positionAccessor < 0) return fail("a primitive has no POSITION attribute");
 
+    if (integerOr(&meshPrimitive, "mode", 4) != 4) return fail("expected triangles");
     std::vector<float> positions;
     if (!readAccessor(static_cast<std::size_t>(positionAccessor), &positions)) return false;
-    if (positions.size() % 3 != 0) return fail("POSITION accessor is not a vec3 array");
+    if (m_accessors[static_cast<std::size_t>(positionAccessor)].components != 3) return fail("POSITION accessor is not a vec3 array");
     const std::size_t vertexCount = positions.size() / 3;
     if (vertexCount == 0) return fail("a primitive has no vertices");
 
@@ -698,9 +736,9 @@ bool GltfModel::buildPrimitive(const JsonValue& meshPrimitive, GltfPrimitive* ou
         if (joints.size() >= vertexCount * 4) {
             for (std::size_t v = 0; v < vertexCount; ++v) {
                 for (int c = 0; c < 4; ++c) {
-                    out->vertices[v].joints[static_cast<glm::length_t>(c)] =
-                        static_cast<uint32_t>(std::max(joints[v * 4 + static_cast<std::size_t>(c)],
-                                                       0.0f));
+                    const float joint = joints[v * 4 + static_cast<std::size_t>(c)];
+                    if (joint < 0 || joint > 65535 || std::floor(joint) != joint) return fail("invalid joint index");
+                    out->vertices[v].joints[static_cast<glm::length_t>(c)] = static_cast<uint32_t>(joint);
                 }
             }
         }

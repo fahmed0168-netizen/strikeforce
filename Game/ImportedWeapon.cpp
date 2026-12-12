@@ -70,6 +70,7 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
                         float targetLength, bool useAnisotropy, ImportedWeapon* out,
                         std::string* error) {
     if (!out) return false;
+    *out = ImportedWeapon{};
     std::string message;
     model::GltfModel gltf;
     if (!gltf.loadFromFile(path, &message)) {
@@ -85,14 +86,29 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
     // single draw call, which is what the frame budget depends on.
     glm::vec3 minimum(std::numeric_limits<float>::max());
     glm::vec3 maximum(-std::numeric_limits<float>::max());
+    std::size_t totalVertices = 0;
+    std::size_t totalIndices = 0;
     for (const model::GltfPrimitive& primitive : gltf.primitives()) {
+        totalVertices += primitive.vertices.size();
+        totalIndices += primitive.indices.size();
+        if (totalVertices > 200000 || totalIndices > 600000 || primitive.indices.empty() ||
+            std::any_of(primitive.indices.begin(), primitive.indices.end(), [&](uint32_t index) {
+                return index >= primitive.vertices.size();
+            })) {
+            if (error) *error = "model exceeds the held-mesh budget or has invalid indices";
+            return false;
+        }
         for (const model::GltfVertex& vertex : primitive.vertices) {
             minimum = glm::min(minimum, vertex.position);
             maximum = glm::max(maximum, vertex.position);
         }
     }
-    if (minimum.x > maximum.x) {
-        if (error) *error = "the model has no vertices";
+    const glm::vec3 extents = maximum - minimum;
+    const float longest = std::max({extents.x, extents.y, extents.z});
+    if (!std::isfinite(longest) || longest < 0.00001f || longest > 10000.0f ||
+        glm::length(minimum) > 10000.0f || glm::length(maximum) > 10000.0f ||
+        !std::isfinite(targetLength) || targetLength <= 0.0f) {
+        if (error) *error = "the model has invalid spatial bounds";
         return false;
     }
 
@@ -107,7 +123,10 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
         for (const model::GltfVertex& vertex : primitive.vertices) {
             Vertex out_vertex;
             out_vertex.position = glm::vec3(fit * glm::vec4(vertex.position, 1.0f));
-            out_vertex.normal = glm::normalize(normalMatrix * vertex.normal);
+            const glm::vec3 transformedNormal = normalMatrix * vertex.normal;
+            const float normalLength = glm::length(transformedNormal);
+            out_vertex.normal = std::isfinite(normalLength) && normalLength > 1e-5f
+                ? transformedNormal / normalLength : glm::vec3(0, 1, 0);
             out_vertex.uv = vertex.uv;
             mesh.vertices.push_back(out_vertex);
         }
@@ -124,6 +143,10 @@ bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string
     out->stockPoint = glm::vec3(fit * glm::vec4(minimum, 1.0f));
     out->boreDirection = glm::normalize(out->muzzlePoint - out->stockPoint);
     out->mesh = resources.addMesh(mesh);
+    if (!resources.mesh(out->mesh).valid()) {
+        if (error) *error = "the model could not be uploaded";
+        return false;
+    }
     out->triangles = mesh.indices.size() / 3;
     out->sourceLength = std::max(maximum.x - minimum.x,
                                  std::max(maximum.y - minimum.y, maximum.z - minimum.z));
