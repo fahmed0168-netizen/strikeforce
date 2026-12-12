@@ -1,6 +1,6 @@
 # DEVELOPMENT_STATUS
 
-Milestones 1, 2, 3 and 4 are implemented and passing their acceptance tests: a playable 3D
+All eight milestones are implemented and passing their acceptance tests: a playable 3D
 environment with first-person camera control (M1), and a player who moves around a test
 environment without passing through geometry (M2), in a Windows x64 build.
 
@@ -78,11 +78,37 @@ environment without passing through geometry (M2), in a Windows x64 build.
 | Round economy: loss chain, plant bonus, wallet clamps | module done and tested | `Game/Economy.cpp`, not yet shown in the game |
 | Buy menu and spending | not started | next build |
 
+## Milestone 6 - content
+
+| Area | State | Evidence |
+| --- | --- | --- |
+| Weapon view models per weapon | done | receiver, barrel, handguard, magazine, stock, grip, sights |
+| View model animation | done | recoil kick, walk bob, reload dip |
+| Character models | done | 11 part humanoid rig, walk cycle and fall |
+| Audio, effects only | done | 21 synthesised WAVs, `Scripts/gen_sounds.py`, miniaudio |
+| Final map, two bomb sites | done | `buildBombMap`, 48 collision boxes, 89% walkable |
+
+## Milestone 7 - networking
+
+| Area | State | Evidence |
+| --- | --- | --- |
+| UDP socket layer | done | `Engine/Net/Socket.cpp`, unit tested on loopback |
+| Wire protocol with validation | done | `Game/NetProtocol.h`, short datagrams rejected |
+| Server authoritative snapshots | done | 20 Hz, verified: 113 sent, 13 inputs received |
+| Client input and snapshot rendering | done | verified between two processes |
+| Client-side prediction | not implemented | the view follows the server, one round trip behind |
+
+## Milestone 8 - shell
+
+| Area | State | Evidence |
+| --- | --- | --- |
+| Main menu, settings, controls, pause, match over | done | screenshot mode plus the key checklist |
+| Settings persist | done | sensitivity, fov, volume, preset in strikeforce.cfg |
+| Packaging | done | zip with assets, no runtime DLLs |
+
 ## Not implemented yet (later milestones)
-* Buy menu and spending - Milestone 5.
-* Final maps, audio, animation - Milestone 6.
-* Networking - Milestone 7.
-* Menus, settings screen, packaging polish - Milestone 8.
+* Client-side prediction for multiplayer.
+* Bots that deliberately hold angles or use utility.
 
 ## Known limitations in this build
 

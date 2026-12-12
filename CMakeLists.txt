@@ -82,7 +82,7 @@ set(SF_ENGINE_SOURCES
 add_library(sf_engine STATIC ${SF_ENGINE_SOURCES})
 target_include_directories(sf_engine PUBLIC third_party/miniaudio)
 if(WIN32)
-    target_link_libraries(sf_engine PUBLIC ole32 uuid ksuser winmm)
+    target_link_libraries(sf_engine PUBLIC ole32 uuid ksuser winmm ws2_32)
 endif()
 if(SF_ENABLE_COMBAT)
     target_compile_definitions(sf_engine PUBLIC SF_ENABLE_COMBAT=1)

@@ -1804,6 +1804,47 @@ int GameApp::runKeyChecks() {
     press(Key::F12);
     report("F12 writes a screenshot", m_captureIndex > 0);
 
+    // Camera: a known mouse movement must turn the view by pixels times the
+    // sensitivity setting, in the direction a hand expects (mouse down looks
+    // down), and the first movement after a capture must not jump.
+    {
+        setScreen(Screen::Playing);
+        m_cursorCaptured = true;   // the look path only reads the mouse when captured
+        m_player.setViewAngles(0.0f, 0.0f);
+        m_previousYawDegrees = 0.0f;
+        m_previousPitchDegrees = 0.0f;
+        m_window.input().resetMouseTracking();
+        m_window.input().onMouseMove(640.0, 360.0);   // baseline, must not move
+        processInput(1.0f / 60.0f);
+        simulate(1.0f / 120.0f);
+        report("the first mouse position after capture is a baseline", std::fabs(m_player.pitch()) < 0.01f);
+
+        m_window.input().onMouseMove(740.0, 420.0);   // 100 right, 60 down
+        processInput(1.0f / 60.0f);
+        simulate(1.0f / 120.0f);
+        const float expectedYaw = 100.0f * m_sensitivity;
+        const float expectedPitch = -60.0f * m_sensitivity;
+        report("moving the mouse right turns the view right",
+               std::fabs(m_player.yaw() - expectedYaw) < 0.5f);
+        report("moving the mouse down looks down, by pixels times sensitivity",
+               std::fabs(m_player.pitch() - expectedPitch) < 0.5f);
+        m_window.input().resetMouseTracking();
+        m_player.setViewAngles(0.0f, 0.0f);
+    }
+
+    // Tracers: the line batch must be empty at the start of every frame, or
+    // every tracer ever fired stays on screen.
+    {
+        if (kCombatEnabled) {
+            m_lines.beginFrame();
+            m_lines.addLine(glm::vec3(0.0f), glm::vec3(1.0f), glm::vec4(1.0f));
+            const size_t afterAdd = m_lines.lineCount();
+            m_lines.beginFrame();
+            report("tracers are cleared every frame",
+                   afterAdd == 1 && m_lines.lineCount() == 0);
+        }
+    }
+
     // Menus: every screen opens, adjusts and closes, and Play starts a match.
     setScreen(Screen::MainMenu);
     report("the game opens on the main menu", m_screen == Screen::MainMenu);
@@ -2068,6 +2109,7 @@ int GameApp::run(const AppOptions& options) {
         // takes seconds. The player is scripted to walk to the site, plant, and
         // otherwise stand still; the bots play normally.
         m_cursorCaptured = true;
+        setScreen(Screen::Playing);   // the match simulation runs in play, not in a menu
         const double step = m_fixedClock.step();
         int roundsSeen = 0;
         int lastRound = m_round.roundNumber();
