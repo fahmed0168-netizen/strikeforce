@@ -8,6 +8,7 @@
 
 #include "Core/FileSystem.h"
 #include "Core/Log.h"
+#include "Resources/BuiltinAssets.h"
 
 namespace sf {
 namespace {
@@ -53,7 +54,11 @@ bool WeaponDatabase::loadFromFile(const std::string& path, std::string* error) {
         if (error) *error = "Could not open weapon data file: " + path;
         return false;
     }
+    return loadFromStream(file, path, error);
+}
 
+bool WeaponDatabase::loadFromStream(std::istream& file, const std::string& source,
+                                    std::string* error) {
     m_weapons.clear();
     WeaponDefinition current;
     bool inWeapon = false;
@@ -114,15 +119,26 @@ bool WeaponDatabase::loadFromFile(const std::string& path, std::string* error) {
     if (inWeapon) m_weapons.push_back(current);
 
     if (m_weapons.empty()) {
-        if (error) *error = "Weapon data file contained no weapons: " + path;
+        if (error) *error = "Weapon data contained no weapons: " + source;
         return false;
     }
-    SF_INFO("Loaded %zu weapons from %s", m_weapons.size(), path.c_str());
+    SF_INFO("Loaded %zu weapons from %s", m_weapons.size(), source.c_str());
     return true;
 }
 
 bool WeaponDatabase::loadDefault(std::string* error) {
-    return loadFromFile(fsutil::assetPath("Data/weapons.wpn"), error);
+    // A file next to the exe wins, so the data stays editable, but the copy
+    // baked into the executable is always there to fall back on.
+    const std::string path = fsutil::assetPath("Data/weapons.wpn");
+    if (loadFromFile(path, nullptr)) return true;
+    const char* baked = builtin::weaponData();
+    const int bytes = builtin::weaponDataSize();
+    if (!baked || bytes <= 0) {
+        if (error) *error = "no weapon data file at " + path + " and no baked copy";
+        return false;
+    }
+    std::istringstream stream(std::string(baked, static_cast<std::size_t>(bytes)));
+    return loadFromStream(stream, "the copy baked into the executable", error);
 }
 
 const WeaponDefinition* WeaponDatabase::find(const std::string& id) const {

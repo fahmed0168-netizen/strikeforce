@@ -225,6 +225,16 @@ bool GameApp::initialize(const AppOptions& options) {
         }
     }
 
+    // Everything a support report needs, in one place: where the game looked for
+    // its files, and what it actually found.
+    {
+        const std::string exeDir = fsutil::executableDirectory();
+        const std::string root = fsutil::assetRoot();
+        SF_INFO("Paths: executable directory '%s'", exeDir.c_str());
+        SF_INFO("Paths: asset root '%s'%s", root.empty() ? "(none)" : root.c_str(),
+                root.empty() ? " - using the data baked into the executable" : "");
+    }
+
     m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
 
     {
@@ -1830,6 +1840,17 @@ int GameApp::runKeyChecks() {
                std::fabs(m_player.pitch() - expectedPitch) < 0.5f);
         m_window.input().resetMouseTracking();
         m_player.setViewAngles(0.0f, 0.0f);
+    }
+
+    // Audio: a sound that loads but decodes to silence is worse than a missing
+    // one, because everything reports success.
+    {
+        const float riflePeak = m_audio.peakLevel(SoundId::RifleShot);
+        const float footstepPeak = m_audio.peakLevel(SoundId::Footstep);
+        report("the rifle shot carries real audio, not silence", riflePeak > 0.5f);
+        report("the footstep carries real audio, not silence", footstepPeak > 0.5f);
+        SF_INFO("Audio levels: rifle peak %.2f, footstep peak %.2f, master volume %.2f", riflePeak,
+                footstepPeak, m_volume);
     }
 
     // Tracers: the line batch must be empty at the start of every frame, or

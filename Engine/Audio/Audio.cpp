@@ -5,6 +5,7 @@
 
 #include "Core/FileSystem.h"
 #include "Core/Log.h"
+#include "Resources/BuiltinAssets.h"
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
@@ -118,11 +119,24 @@ void Audio::loadFromDirectory(const std::string& directory) {
             fsutil::joinPath(directory, std::string(kSoundNames[i]) + ".wav");
         std::vector<unsigned char> bytes;
         if (!fsutil::readBinaryFile(path, bytes)) {
-            SF_WARN("Audio: %s is missing", path.c_str());
-            continue;
+            // No file: use the copy baked into the executable.
+            const void* baked = builtin::soundData(i);
+            const int bakedSize = builtin::soundSize(i);
+            if (!baked || bakedSize <= 0) {
+                SF_WARN("Audio: %s is missing and there is no baked copy", path.c_str());
+                continue;
+            }
+            const auto* start = static_cast<const unsigned char*>(baked);
+            bytes.assign(start, start + bakedSize);
         }
         ma_decoder decoder;
-        if (ma_decoder_init_memory(bytes.data(), bytes.size(), nullptr, &decoder) != MA_SUCCESS) {
+        // Decode straight to 32 bit float at the device rate. Without this the
+        // decoder hands back 16 bit integer samples and they get read into a
+        // float buffer, which loads "successfully" and plays as silence.
+        ma_decoder_config decoderConfig =
+            ma_decoder_config_init(ma_format_f32, 2, 48000);
+        if (ma_decoder_init_memory(bytes.data(), bytes.size(), &decoderConfig, &decoder) !=
+            MA_SUCCESS) {
             SF_WARN("Audio: %s could not be decoded", path.c_str());
             continue;
         }
@@ -142,13 +156,21 @@ void Audio::loadFromDirectory(const std::string& directory) {
         if (sound.samples.empty()) continue;
         ++m_loadedCount;
     }
-    SF_INFO("Audio: %d of %d sounds loaded from %s", m_loadedCount,
-            static_cast<int>(SoundId::Count), directory.c_str());
+    SF_INFO("Audio: %d of %d sounds loaded (files from %s, baked copies otherwise)",
+            m_loadedCount, static_cast<int>(SoundId::Count), directory.c_str());
 }
 
 void Audio::setMasterVolume(float volume) {
     m_masterVolume = std::clamp(volume, 0.0f, 1.0f);
     g_masterVolume = m_masterVolume;
+}
+
+float Audio::peakLevel(SoundId id) const {
+    const std::size_t index = static_cast<std::size_t>(id);
+    if (index >= m_sounds.size()) return 0.0f;
+    float peak = 0.0f;
+    for (float sample : m_sounds[index].samples) peak = std::max(peak, std::fabs(sample));
+    return peak;
 }
 
 void Audio::play(SoundId id, float volume, float pitch) {

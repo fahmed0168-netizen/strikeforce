@@ -58,6 +58,10 @@ public:
     int loadedCount() const { return m_loadedCount; }
     int playsStarted() const { return m_playsStarted; }
 
+    /// Loudest sample in a loaded sound, 0..1. Used to prove the decoded data is
+    /// real audio and not silence.
+    float peakLevel(SoundId id) const;
+
 private:
     bool m_initialised = false;
     float m_masterVolume = 0.8f;

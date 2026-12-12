@@ -64,6 +64,7 @@ set(SF_ENGINE_SOURCES
     Engine/Graphics/Camera.cpp
     Engine/Graphics/Frustum.cpp
     Engine/Resources/GpuResources.cpp
+    Engine/Resources/BuiltinAssets.cpp
     Engine/Renderer/Renderer.cpp
     Engine/Renderer/DebugOverlay.cpp
     Engine/Scene/Scene.cpp

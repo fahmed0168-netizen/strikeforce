@@ -1,5 +1,6 @@
 #pragma once
 
+#include <istream>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,8 @@ struct WeaponDefinition {
 class WeaponDatabase {
 public:
     bool loadFromFile(const std::string& path, std::string* error);
+    /// Parses a weapon table from an open stream.
+    bool loadFromStream(std::istream& stream, const std::string& source, std::string* error);
     /// Loads Assets/Data/weapons.wpn.
     bool loadDefault(std::string* error);
 
