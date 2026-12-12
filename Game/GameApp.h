@@ -67,6 +67,8 @@ struct AppOptions {
     bool grenadeFlow = false;
     bool audioProbe = false;
     bool pickupFlow = false;
+    /// Runs the one-on-one duel table at every difficulty, headless.
+    bool duelCheck = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// How hard the bots play, from the command line for checks.
@@ -184,6 +186,9 @@ private:
     bool pickUpWeapon();
     void clearGroundWeapons();
     int runPickupFlow(double maxSeconds);
+    /// One bot against a player who stands in the open and does not shoot back,
+    /// at each difficulty, so a level is a row of numbers and not an opinion.
+    int runDuelCheck(double seconds);
     void updateGrenades(float stepSeconds);
     void drawSmoke();
     void updateRound(float stepSeconds);

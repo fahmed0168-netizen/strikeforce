@@ -3671,6 +3671,98 @@ int GameApp::runAudioProbe() {
     return failures;
 }
 
+int GameApp::runDuelCheck(double seconds) {
+    // A fixed duel: the player stands in the open, does not move and does not
+    // shoot back, and one enemy bot starts 20 m away. Same ground, same seed,
+    // every level. What changes is the level and nothing else.
+    const float step = static_cast<float>(m_fixedClock.step());
+    const glm::vec3 stand = m_player.feetPosition();
+    glm::vec3 spot(0.0f);
+    bool foundSpot = false;
+    for (int attempt = 0; attempt < 24 && !foundSpot; ++attempt) {
+        const float yaw = static_cast<float>(attempt) * 15.0f;
+        const glm::vec3 forward = viewForward(yaw, -4.0f);
+        glm::vec3 flat(forward.x, 0.0f, forward.z);
+        if (glm::length(flat) < 1e-3f) continue;
+        flat = glm::normalize(flat);
+        const glm::vec3 candidate = m_nav.nearestWalkable(stand + flat * 20.0f);
+        const glm::vec3 from = candidate + glm::vec3(0.0f, 1.62f, 0.0f);
+        const glm::vec3 to = stand + glm::vec3(0.0f, 1.30f, 0.0f);
+        const glm::vec3 delta = to - from;
+        const float distance = glm::length(delta);
+        if (distance < 15.0f) continue;
+        RayHit hit;
+        if (m_world.raycast(from, delta / distance, distance, &hit)) continue;
+        spot = candidate;
+        foundSpot = true;
+    }
+    if (!foundSpot) {
+        SF_INFO("DUEL_CHECK_FAIL no open lane for the duel");
+        return 1;
+    }
+    const float duelDistance = glm::length(spot - stand);
+    int failures = 0;
+    SF_INFO("DUEL_CHECK setup distance=%.1fm seconds=%.0f", duelDistance, seconds);
+    for (int level = 0; level < kDifficultyCount; ++level) {
+        const Difficulty difficulty = static_cast<Difficulty>(level);
+        Bot bot;
+        bot.configure(difficultyConfig(difficulty));
+        bot.setTeam(1);
+        bot.spawn(spot, 0.0f);
+        std::vector<ActorView> actors(2);
+        int shotsFired = 0;
+        int hits = 0;
+        float damage = 0.0f;
+        float firstShot = -1.0f;
+        float firstHit = -1.0f;
+        float elapsed = 0.0f;
+        while (elapsed < seconds) {
+            actors[0].feet = stand;
+            actors[0].eye = stand + glm::vec3(0.0f, 1.62f, 0.0f);
+            actors[0].team = 0;
+            actors[0].alive = true;
+            actors[0].isPlayer = true;
+            actors[0].madeNoise = false;
+            actors[1].feet = bot.feetPosition();
+            actors[1].eye = bot.eyePosition();
+            actors[1].team = 1;
+            actors[1].alive = bot.alive();
+            std::vector<BotShot> shots;
+            bot.update(step, m_nav, m_world, actors, 1, &shots);
+            for (const BotShot& shot : shots) {
+                ++shotsFired;
+                if (firstShot < 0.0f) firstShot = elapsed;
+                RayHit worldHit;
+                float nearest = shot.range;
+                if (m_world.raycast(shot.origin, shot.direction, shot.range, &worldHit)) {
+                    nearest = worldHit.distance;
+                }
+                float rayT = 0.0f;
+                const float miss = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
+                                                        stand, m_player.capsule(), &rayT);
+                if (miss <= m_player.capsule().radius && rayT <= nearest) {
+                    ++hits;
+                    damage += shot.damage;
+                    if (firstHit < 0.0f) firstHit = elapsed;
+                }
+            }
+            elapsed += step;
+        }
+        const float accuracy =
+            shotsFired > 0 ? 100.0f * static_cast<float>(hits) / static_cast<float>(shotsFired) : 0.0f;
+        SF_INFO("DUEL level=%s shots=%d hits=%d accuracy=%.1f%% damage=%.0f firstShot=%.2fs "
+                "firstHit=%.2fs",
+                difficultyName(difficulty), shotsFired, hits, accuracy, damage, firstShot,
+                firstHit);
+        if (shotsFired <= 0) {
+            SF_INFO("DUEL_CHECK_FAIL %s never fired", difficultyName(difficulty));
+            ++failures;
+        }
+    }
+    SF_INFO("DUEL_CHECK_RESULT failures=%d", failures);
+    return failures;
+}
+
 int GameApp::runPickupFlow(double maxSeconds) {
     // Headless: a weapon on the floor, the player presses E, and the arsenal has
     // it. No drawing.
@@ -4409,6 +4501,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.checkKeys) {
         const int failures = runKeyChecks();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.duelCheck) {
+        const int failures = runDuelCheck(20.0);
         shutdown();
         return failures == 0 ? 0 : 1;
     }

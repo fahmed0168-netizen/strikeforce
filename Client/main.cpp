@@ -90,6 +90,8 @@ int main(int argc, char** argv) {
             options.audioProbe = true;
         } else if (argument == "--pickup-flow") {
             options.pickupFlow = true;
+        } else if (argument == "--duel-check") {
+            options.duelCheck = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

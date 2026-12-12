@@ -24,7 +24,7 @@ struct DifficultyRow {
 // open. Reaction time is the biggest lever, then accuracy, then how hard it
 // hits.
 const DifficultyRow kRows[kDifficultyCount] = {
-    {"RECRUIT", "recruit", 0.90f, 7.0f, 0.34f, 6.0f, 45.0f, 16.0f, 150.0f, 0.8f, 10.0f},
+    {"RECRUIT", "recruit", 0.75f, 5.5f, 0.34f, 7.0f, 52.0f, 18.0f, 150.0f, 0.9f, 10.0f},
     {"REGULAR", "regular", 0.45f, 2.6f, 0.22f, 9.0f, 70.0f, 28.0f, 260.0f, 1.4f, 14.0f},
     {"VETERAN", "veteran", 0.30f, 1.7f, 0.18f, 11.0f, 78.0f, 34.0f, 300.0f, 1.9f, 16.0f},
     {"ELITE", "elite", 0.20f, 1.1f, 0.15f, 13.0f, 88.0f, 42.0f, 360.0f, 2.4f, 18.0f},
