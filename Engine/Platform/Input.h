@@ -37,6 +37,10 @@ public:
     bool keyPressed(Key key) const;
     bool keyReleased(Key key) const;
 
+    /// Absolute cursor position in window pixels, for menus.
+    double mouseX() const { return m_mouseX; }
+    double mouseY() const { return m_mouseY; }
+
     double mouseDeltaX() const { return m_mouseDeltaX; }
     double mouseDeltaY() const { return m_mouseDeltaY; }
     double scrollDelta() const { return m_scrollDelta; }

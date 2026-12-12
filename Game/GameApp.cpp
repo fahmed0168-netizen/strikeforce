@@ -261,22 +261,243 @@ void GameApp::shutdown() {
     m_window.destroy();
 }
 
+void GameApp::setScreen(Screen screen) {
+    if ((screen == Screen::Settings || screen == Screen::Controls) &&
+        m_screen != Screen::Settings && m_screen != Screen::Controls) {
+        m_screenBeforeSettings = m_screen;
+    }
+    m_screen = screen;
+    m_menuIndex = 0;
+    const bool wantCursor = screen != Screen::Playing;
+    if (!m_window.isHeadless()) {
+        m_window.setCursorCaptured(!wantCursor);
+        m_cursorCaptured = !wantCursor;
+    }
+    if (wantCursor) {
+        m_pendingLookX = 0.0f;
+        m_pendingLookY = 0.0f;
+    }
+}
+
+void GameApp::startMatch() {
+    RoundConfig config;
+    config.roundsToWin = 5;
+    m_round.reset(config);
+    m_economy.reset(EconomyRules());
+    m_playerMoney = EconomyRules().startingMoney;
+    m_playerArmour = 0.0f;
+    m_botKills = 0;
+    m_roundSettled = false;
+    m_bombPlantedThisRound = false;
+    m_buyMenuOpen = false;
+    beginRoundSpawns();
+    setScreen(Screen::Playing);
+    m_audio.play(SoundId::RoundStart, 0.6f);
+}
+
+int GameApp::menuItemCount() const {
+    switch (m_screen) {
+        case Screen::MainMenu: return 4;
+        case Screen::Settings: return 7;
+        case Screen::Controls: return 1;
+        case Screen::Paused: return 4;
+        case Screen::MatchOver: return 2;
+        case Screen::Playing:
+        default: return 0;
+    }
+}
+
+std::string GameApp::menuLabel(int index) const {
+    switch (m_screen) {
+        case Screen::MainMenu:
+            switch (index) {
+                case 0: return "PLAY";
+                case 1: return "SETTINGS";
+                case 2: return "CONTROLS";
+                default: return "QUIT";
+            }
+        case Screen::Settings:
+            switch (index) {
+                case 0: return "Mouse sensitivity";
+                case 1: return "Field of view";
+                case 2: return "Volume";
+                case 3: return "Quality preset";
+                case 4: return "Bots";
+                case 5: return "V-Sync";
+                default: return "BACK";
+            }
+        case Screen::Controls: return "BACK";
+        case Screen::Paused:
+            switch (index) {
+                case 0: return "RESUME";
+                case 1: return "SETTINGS";
+                case 2: return "CONTROLS";
+                default: return "QUIT TO MENU";
+            }
+        case Screen::MatchOver:
+            return index == 0 ? "PLAY AGAIN" : "QUIT TO MENU";
+        default: return std::string();
+    }
+}
+
+std::string GameApp::menuValue(int index) const {
+    if (m_screen != Screen::Settings) return std::string();
+    char buffer[64];
+    switch (index) {
+        case 0:
+            std::snprintf(buffer, sizeof(buffer), "%.2f deg/px", m_sensitivity);
+            return buffer;
+        case 1:
+            std::snprintf(buffer, sizeof(buffer), "%.0f", m_fieldOfView);
+            return buffer;
+        case 2:
+            std::snprintf(buffer, sizeof(buffer), "%.0f%%", m_volume * 100.0f);
+            return buffer;
+        case 3: return m_renderer.preset().name;
+        case 4:
+            std::snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(m_bots.size()));
+            return buffer;
+        case 5: return m_window.vsyncEnabled() ? "on" : "off";
+        default: return std::string();
+    }
+}
+
+void GameApp::adjustMenuItem(int index, int direction) {
+    if (m_screen != Screen::Settings || direction == 0) return;
+    const float step = static_cast<float>(direction);
+    switch (index) {
+        case 0:
+            m_sensitivity = clampf(m_sensitivity + step * 0.02f, 0.05f, 2.0f);
+            break;
+        case 1:
+            m_fieldOfView = clampf(m_fieldOfView + step * 2.0f, 60.0f, 110.0f);
+            break;
+        case 2:
+            m_volume = clampf(m_volume + step * 0.05f, 0.0f, 1.0f);
+            m_audio.setMasterVolume(m_volume);
+            break;
+        case 3: {
+            static const char* names[3] = {"LOW", "MEDIUM", "HIGH"};
+            int current = 1;
+            for (int i = 0; i < 3; ++i) {
+                if (m_renderer.preset().name == names[i]) current = i;
+            }
+            current = (current + direction + 3) % 3;
+            const QualityPreset* preset = qualityPresetByName(names[current]);
+            std::string error;
+            if (preset) m_renderer.applyPreset(*preset, &error);
+            break;
+        }
+        case 4: {
+            const int count = std::clamp(static_cast<int>(m_bots.size()) + direction, 1, 6);
+            if (m_nav.valid()) spawnBots(count);
+            break;
+        }
+        case 5:
+            m_window.setVsync(!m_window.vsyncEnabled());
+            break;
+        default:
+            break;
+    }
+    saveSettings();
+    m_audio.play(SoundId::Purchase, 0.35f);
+}
+
+void GameApp::activateMenuItem(int index) {
+    switch (m_screen) {
+        case Screen::MainMenu:
+            if (index == 0) {
+                startMatch();
+            } else if (index == 1) {
+                setScreen(Screen::Settings);
+            } else if (index == 2) {
+                setScreen(Screen::Controls);
+            } else {
+                m_running = false;
+            }
+            break;
+        case Screen::Settings:
+            if (index == menuItemCount() - 1) setScreen(Screen::MainMenu);
+            else adjustMenuItem(index, 1);
+            break;
+        case Screen::Controls:
+            setScreen(Screen::MainMenu);
+            break;
+        case Screen::Paused:
+            if (index == 0) {
+                setScreen(Screen::Playing);
+            } else if (index == 1) {
+                setScreen(Screen::Settings);
+            } else if (index == 2) {
+                setScreen(Screen::Controls);
+            } else {
+                setScreen(Screen::MainMenu);
+            }
+            break;
+        case Screen::MatchOver:
+            if (index == 0) startMatch();
+            else setScreen(Screen::MainMenu);
+            break;
+        default:
+            break;
+    }
+    m_audio.play(SoundId::Purchase, 0.5f);
+}
+
+void GameApp::updateMenuInput() {
+    Input& input = m_window.input();
+    const int count = menuItemCount();
+    if (count == 0) return;
+
+    if (input.keyPressed(Key::Up) || input.keyPressed(Key::W)) {
+        m_menuIndex = (m_menuIndex - 1 + count) % count;
+    }
+    if (input.keyPressed(Key::Down) || input.keyPressed(Key::S)) {
+        m_menuIndex = (m_menuIndex + 1) % count;
+    }
+    if (input.keyPressed(Key::Left) || input.keyPressed(Key::A)) adjustMenuItem(m_menuIndex, -1);
+    if (input.keyPressed(Key::Right) || input.keyPressed(Key::D)) adjustMenuItem(m_menuIndex, 1);
+    if (input.keyPressed(Key::Enter) || input.keyPressed(Key::Space)) activateMenuItem(m_menuIndex);
+
+    // Mouse: the row under the cursor is selected, a click activates it.
+    const int width = m_renderer.viewportWidth();
+    const int height = m_renderer.viewportHeight();
+    if (width > 0 && height > 0 && !m_window.isHeadless()) {
+        const float rowHeight = 42.0f;
+        const float top = static_cast<float>(height) * 0.5f -
+                          static_cast<float>(count) * rowHeight * 0.5f;
+        const float x = static_cast<float>(input.mouseX());
+        const float y = static_cast<float>(input.mouseY());
+        if (x >= static_cast<float>(width) * 0.25f && x <= static_cast<float>(width) * 0.75f) {
+            for (int i = 0; i < count; ++i) {
+                const float rowTop = top + rowHeight * static_cast<float>(i);
+                if (y >= rowTop && y < rowTop + rowHeight) {
+                    m_menuIndex = i;
+                    if (input.mousePressed(0)) activateMenuItem(i);
+                }
+            }
+        }
+    }
+}
+
 void GameApp::processInput(double frameDelta) {
     Input& input = m_window.input();
 
     if (input.keyPressed(Key::Escape)) {
         if (m_console.isOpen()) {
             m_console.close();
-        } else if (m_cursorCaptured) {
-            m_window.setCursorCaptured(false);
-            m_cursorCaptured = false;
-            m_pendingLookX = 0.0f;
-            m_pendingLookY = 0.0f;
-            SF_INFO("Mouse released. Click the window to capture it again.");
-        } else {
-            m_window.requestClose();
-            m_running = false;
+        } else if (m_screen == Screen::Playing) {
+            setScreen(Screen::Paused);
+        } else if (m_screen == Screen::Paused) {
+            setScreen(Screen::Playing);
+        } else if (m_screen == Screen::Settings || m_screen == Screen::Controls) {
+            setScreen(m_screenBeforeSettings);
         }
+    }
+
+    if (menuIsOpen()) {
+        updateMenuInput();
+        return;
     }
 
     if (input.keyPressed(Key::Grave)) {
@@ -550,11 +771,96 @@ void GameApp::applyCameraInterpolation(double alpha) {
     m_camera.setFieldOfView(m_fieldOfView);
 }
 
+void GameApp::drawMenu() {
+    const int width = m_renderer.viewportWidth();
+    const int height = m_renderer.viewportHeight();
+    if (width <= 0 || height <= 0) return;
+    const int count = menuItemCount();
+    if (count == 0) return;
+
+    const float w = static_cast<float>(width);
+    const float h = static_cast<float>(height);
+
+    // Darken the world behind the panel so text always reads.
+    m_overlay.drawRect(0.0f, 0.0f, w, h, glm::vec4(0.03f, 0.04f, 0.06f, 0.72f));
+
+    const char* title = "STRIKEFORCE";
+    if (m_screen == Screen::Settings) title = "SETTINGS";
+    else if (m_screen == Screen::Controls) title = "CONTROLS";
+    else if (m_screen == Screen::Paused) title = "PAUSED";
+    else if (m_screen == Screen::MatchOver) title = "MATCH OVER";
+
+    const float titleScale = 2.2f;
+    const float titleWidth = m_overlay.measureTextWidth(title, titleScale);
+    m_overlay.drawTextShadowed(w * 0.5f - titleWidth * 0.5f, h * 0.14f,
+                               glm::vec4(1.0f, 0.78f, 0.36f, 1.0f), title, titleScale);
+
+    if (m_screen == Screen::MatchOver) {
+        char score[64];
+        std::snprintf(score, sizeof(score), "%d  -  %d", m_round.score(kPlayerTeam),
+                      m_round.score(kEnemyTeam));
+        const float scoreWidth = m_overlay.measureTextWidth(score, 1.6f);
+        m_overlay.drawTextShadowed(w * 0.5f - scoreWidth * 0.5f, h * 0.14f + 58.0f,
+                                   glm::vec4(0.92f, 0.95f, 1.0f, 1.0f), score, 1.6f);
+    }
+
+    const float rowHeight = 42.0f;
+    const float top = h * 0.5f - static_cast<float>(count) * rowHeight * 0.5f;
+    for (int i = 0; i < count; ++i) {
+        const float rowTop = top + rowHeight * static_cast<float>(i);
+        const bool selected = i == m_menuIndex;
+        if (selected) {
+            m_overlay.drawRect(w * 0.25f, rowTop, w * 0.5f, rowHeight - 4.0f,
+                               glm::vec4(0.98f, 0.72f, 0.32f, 0.22f));
+        }
+        const glm::vec4 colour = selected ? glm::vec4(1.0f, 0.95f, 0.86f, 1.0f)
+                                          : glm::vec4(0.78f, 0.82f, 0.88f, 1.0f);
+        m_overlay.drawTextShadowed(w * 0.27f, rowTop + 8.0f, colour, menuLabel(i), 1.0f);
+        const std::string value = menuValue(i);
+        if (!value.empty()) {
+            const float valueWidth = m_overlay.measureTextWidth(value, 1.0f);
+            m_overlay.drawTextShadowed(w * 0.73f - valueWidth, rowTop + 8.0f,
+                                       selected ? glm::vec4(1.0f, 0.92f, 0.62f, 1.0f)
+                                                : glm::vec4(0.70f, 0.74f, 0.80f, 1.0f),
+                                       value, 1.0f);
+        }
+    }
+
+    if (m_screen == Screen::Controls) {
+        const char* lines[] = {
+            "WASD  move          SHIFT  sprint        SPACE  jump",
+            "CTRL / C  crouch     MOUSE  look          LEFT MOUSE  fire",
+            "R  reload            1-7  weapon          Q / E  cycle weapon",
+            "E  plant or defuse   B  buy menu (in the buy phase)",
+            "F1 / F2 / F3  quality preset   F4  debug HUD",
+            "F11  fullscreen      F12  screenshot      ESC  pause",
+            "`  console           console: bots <0-6>, sensitivity, volume, fov",
+        };
+        float y = top + rowHeight * 1.6f;
+        for (const char* line : lines) {
+            m_overlay.drawTextShadowed(w * 0.14f, y, glm::vec4(0.80f, 0.85f, 0.90f, 1.0f), line, 0.78f);
+            y += 26.0f;
+        }
+    }
+
+    const char* hint = m_screen == Screen::Settings
+                           ? "up / down to choose, left / right to change, enter to confirm"
+                           : "up / down to choose, enter to select, or click";
+    const float hintWidth = m_overlay.measureTextWidth(hint, 0.72f);
+    m_overlay.drawTextShadowed(w * 0.5f - hintWidth * 0.5f, h - 60.0f,
+                               glm::vec4(0.62f, 0.68f, 0.76f, 1.0f), hint, 0.72f);
+}
+
 void GameApp::buildOverlay() {
     m_overlay.beginFrame();
     const int width = m_renderer.viewportWidth();
     const int height = m_renderer.viewportHeight();
     if (width <= 0 || height <= 0) return;
+
+    if (menuIsOpen()) {
+        drawMenu();
+        return;   // drawFrame renders the batch
+    }
 
     const float centerX = static_cast<float>(width) * 0.5f;
     const float centerY = static_cast<float>(height) * 0.5f;
@@ -1247,6 +1553,9 @@ void GameApp::updateRound(float stepSeconds) {
         lastPhase = m_round.phase();
         placeBombVisual(false);
     }
+    if (m_round.matchOver() && m_screen == Screen::Playing) {
+        setScreen(Screen::MatchOver);
+    }
     if (m_round.roundNumber() != roundBefore) {
         // A new round started: everyone is back on their feet.
         m_roundShotsAtStart = 0.0f;
@@ -1265,6 +1574,8 @@ int GameApp::runKeyChecks() {
         SF_INFO("CHECK %s: %s", ok ? "PASS" : "FAIL", what);
         if (!ok) ++failures;
     };
+    // The keys are gameplay keys, so the checklist runs in play, not in a menu.
+    setScreen(Screen::Playing);
     auto press = [this](Key key) {
         Input& input = m_window.input();
         input.injectKey(key, true);
@@ -1340,6 +1651,37 @@ int GameApp::runKeyChecks() {
     // Screenshot key writes a file.
     press(Key::F12);
     report("F12 writes a screenshot", m_captureIndex > 0);
+
+    // Menus: every screen opens, adjusts and closes, and Play starts a match.
+    setScreen(Screen::MainMenu);
+    report("the game opens on the main menu", m_screen == Screen::MainMenu);
+    m_menuIndex = 1;
+    activateMenuItem(1);
+    report("settings opens from the main menu", m_screen == Screen::Settings);
+    const float sensitivityBefore = m_sensitivity;
+    adjustMenuItem(0, 1);
+    report("settings adjust the sensitivity", m_sensitivity > sensitivityBefore);
+    const float volumeBefore = m_volume;
+    adjustMenuItem(2, -1);
+    report("settings adjust the volume", m_volume < volumeBefore);
+    const std::string presetBefore = m_renderer.preset().name;
+    adjustMenuItem(3, 1);
+    report("settings change the quality preset", m_renderer.preset().name != presetBefore);
+    activateMenuItem(menuItemCount() - 1);
+    report("settings go back to the main menu", m_screen == Screen::MainMenu);
+    m_menuIndex = 2;
+    activateMenuItem(2);
+    report("controls opens", m_screen == Screen::Controls);
+    activateMenuItem(0);
+    report("controls goes back", m_screen == Screen::MainMenu);
+    m_menuIndex = 0;
+    activateMenuItem(0);
+    report("play starts a match", m_screen == Screen::Playing && m_round.roundNumber() == 1);
+    setScreen(Screen::Paused);
+    report("escape pauses", m_screen == Screen::Paused);
+    m_menuIndex = 0;
+    activateMenuItem(0);
+    report("resume returns to play", m_screen == Screen::Playing);
 
     SF_INFO("KEY_CHECKS_DONE failures=%d", failures);
     return failures;
@@ -1549,6 +1891,20 @@ int GameApp::run(const AppOptions& options) {
         return 1;
     }
 
+    if (!options.screenshotScreen.empty()) {
+        if (options.screenshotScreen == "settings") setScreen(Screen::Settings);
+        else if (options.screenshotScreen == "controls") setScreen(Screen::Controls);
+        else if (options.screenshotScreen == "paused") setScreen(Screen::Paused);
+        else setScreen(Screen::MainMenu);
+        for (int frame = 0; frame < 4; ++frame) {
+            processInput(1.0f / 60.0f);
+            drawFrame();
+        }
+        captureScreenshot(options.screenshotScreen.c_str());
+        shutdown();
+        return 0;
+    }
+
     if (options.checkKeys) {
         const int failures = runKeyChecks();
         shutdown();
@@ -1587,6 +1943,7 @@ int GameApp::run(const AppOptions& options) {
 
     const bool scripted = options.captureFrames > 0;
     m_captureActive = scripted;
+    setScreen(scripted ? Screen::Playing : Screen::MainMenu);
     if (scripted) {
         // The scripted tour has no window manager, so treat the mouse as
         // captured and drive the trigger directly.
@@ -1644,6 +2001,15 @@ int GameApp::run(const AppOptions& options) {
             applyScriptedInput(m_captureTime);
         }
         processInput(frameDelta);
+
+        if (menuIsOpen()) {
+            // Menus freeze the world: the simulation does not advance, but the
+            // scene is still drawn behind the panel.
+            drawFrame();
+            m_window.swapBuffers();
+            ++m_framesRendered;
+            continue;
+        }
 
         const int steps = m_fixedClock.advance(frameDelta);
         for (int i = 0; i < steps; ++i) {

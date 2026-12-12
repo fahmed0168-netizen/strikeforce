@@ -45,6 +45,8 @@ struct AppOptions {
     double simulateMatchSeconds = 0.0;
     /// Runs the key binding checklist and exits.
     bool checkKeys = false;
+    /// Screenshots one menu screen and exits: menu, settings, controls, paused.
+    std::string screenshotScreen;
 };
 
 /// Owns the game loop, the player controller, the collision world and the test
@@ -54,6 +56,10 @@ public:
     int run(const AppOptions& options);
 
 private:
+    /// Which screen the game is on. Everything except Playing pauses the
+    /// simulation, so the world behind the menu is a still frame.
+    enum class Screen { MainMenu, Settings, Controls, Playing, Paused, MatchOver };
+
     struct CaptureShot {
         double time = 0.0;
         const char* name = "";
@@ -77,6 +83,16 @@ private:
     void applyCameraInterpolation(double alpha);
     void drawFrame();
     void buildOverlay();
+    void updateMenuInput();
+    void drawMenu();
+    void setScreen(Screen screen);
+    void startMatch();
+    int menuItemCount() const;
+    std::string menuLabel(int index) const;
+    std::string menuValue(int index) const;
+    void activateMenuItem(int index);
+    void adjustMenuItem(int index, int direction);
+    bool menuIsOpen() const { return m_screen != Screen::Playing; }
     bool executeConsoleCommand(const std::string& command, const std::string& arguments,
                               std::string* output);
     void applyScriptedInput(double simulatedTime);
@@ -167,6 +183,9 @@ private:
     float m_fieldOfView = 75.0f;
     std::string m_settingsPath;
 
+    Screen m_screen = Screen::MainMenu;
+    int m_menuIndex = 0;
+    Screen m_screenBeforeSettings = Screen::MainMenu;
     bool m_showDebugOverlay = true;
     bool m_running = true;
     bool m_cursorCaptured = false;

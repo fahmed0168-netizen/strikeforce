@@ -46,6 +46,10 @@ int main(int argc, char** argv) {
             const char* value = nextValue("--height");
             if (!value) return 2;
             options.height = std::atoi(value);
+        } else if (argument == "--screenshot-screen") {
+            const char* value = nextValue("--screenshot-screen");
+            if (!value) return 1;
+            options.screenshotScreen = value;
         } else if (argument == "--check-keys") {
             options.checkKeys = true;
         } else if (argument == "--simulate-match") {
