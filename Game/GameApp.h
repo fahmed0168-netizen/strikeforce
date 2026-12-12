@@ -1,0 +1,107 @@
+#pragma once
+
+#include <string>
+
+#include "Core/Time.h"
+#include "Debug/Console.h"
+#include "Debug/FrameStats.h"
+#include "Game/CombatSystem.h"
+#include "Game/MapBuilder.h"
+#include "Game/PlayerController.h"
+#include "Game/Weapons.h"
+#include "Graphics/Camera.h"
+#include "Physics/Collision.h"
+#include "Platform/Window.h"
+#include "Renderer/DebugOverlay.h"
+#include "Renderer/LineRenderer.h"
+#include "Renderer/Renderer.h"
+#include "Scene/Scene.h"
+
+namespace sf {
+
+struct AppOptions {
+    int width = 1280;
+    int height = 720;
+    int msaa = 4;
+    bool vsync = true;
+    bool fullscreen = false;
+    std::string qualityPreset = "MEDIUM";
+    std::string screenshotDirectory;
+    /// Greater than zero runs the scripted verification pass and exits.
+    int captureFrames = 0;
+    /// Length of the scripted verification pass, in simulated seconds.
+    double captureSeconds = 11.0;
+};
+
+/// Owns the game loop, the player controller, the collision world and the test
+/// environment.
+class GameApp {
+public:
+    int run(const AppOptions& options);
+
+private:
+    struct CaptureShot {
+        double time = 0.0;
+        const char* name = "";
+        int presetIndex = -1; // -1 keeps the current preset
+        float yawDegrees = 9999.0f;  // 9999 keeps the current view direction
+        float pitchDegrees = 9999.0f;
+        bool fired = false;
+    };
+
+    bool initialize(const AppOptions& options);
+    void shutdown();
+    void processInput(double frameDelta);
+    void simulate(double stepSeconds);
+    void applyCameraInterpolation(double alpha);
+    void drawFrame();
+    void buildOverlay();
+    bool executeConsoleCommand(const std::string& command, const std::string& arguments,
+                              std::string* output);
+    void applyScriptedInput(double simulatedTime);
+    bool captureScreenshot(const std::string& name);
+
+    Window m_window;
+    Renderer m_renderer;
+    DebugOverlay m_overlay;
+    FrameStats m_stats;
+    Console m_console;
+    Scene m_scene;
+    CollisionWorld m_world;
+    PlayerController m_player;
+    WeaponDatabase m_weaponDatabase;
+    Arsenal m_arsenal;
+    CombatSystem m_combat;
+    LineRenderer m_lines;
+    ArenaHandles m_arenaHandles;
+    unsigned int m_randomState = 0x51ED2701u;
+    float m_muzzleFlash = 0.0f;
+    float m_weaponKick = 0.0f;
+    bool m_triggerEdge = false;
+    PlayerInputState m_playerInput;
+    Camera m_camera;
+    AppOptions m_options;
+
+    glm::vec3 m_previousEyePosition{0.0f};
+    float m_previousYawDegrees = -90.0f;
+    float m_previousPitchDegrees = 0.0f;
+
+    float m_pendingLookX = 0.0f;
+    float m_pendingLookY = 0.0f;
+    float m_sensitivity = 0.085f;
+    float m_fieldOfView = 75.0f;
+
+    bool m_showDebugOverlay = true;
+    bool m_running = true;
+    bool m_cursorCaptured = false;
+    bool m_captureActive = false;
+    double m_captureTime = 0.0;
+    double m_lastFrameSeconds = 0.0;
+    double m_maxPenetration = 0.0;
+    int m_framesRendered = 0;
+    int m_captureIndex = 0;
+
+    FixedStepClock m_fixedClock{1.0 / 120.0};
+};
+
+} // namespace sf

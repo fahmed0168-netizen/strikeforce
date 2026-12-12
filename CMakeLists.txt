@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.16)
+project(Strikeforce VERSION 0.1.0 LANGUAGES C CXX)
+
+# ---------------------------------------------------------------------------
+# STRIKEFORCE - original competitive 5v5 tactical FPS.
+# Milestone 1: engine foundation, window, OpenGL 3.3, logging, input, camera,
+# shader loading and a basic 3D scene.
+# ---------------------------------------------------------------------------
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_C_STANDARD 11)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+option(SF_BUILD_TESTS "Build the engine unit tests" ON)
+option(SF_ENABLE_COMBAT "Compile in the Milestone 3 combat systems" ON)
+option(SF_STRICT_WARNINGS "Enable strict compiler warnings" ON)
+
+# --- Third party ------------------------------------------------------------
+add_library(sf_glad STATIC third_party/glad/src/gl.c)
+target_include_directories(sf_glad PUBLIC third_party/glad/include)
+
+add_library(sf_glm INTERFACE)
+target_include_directories(sf_glm INTERFACE third_party/glm)
+
+add_library(sf_stb STATIC third_party/stb_impl.c)
+target_include_directories(sf_stb PUBLIC third_party/stb)
+
+# --- Platform backend -------------------------------------------------------
+if(WIN32)
+    set(SF_WINDOW_SOURCE Engine/Platform/Window_GLFW.cpp)
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_X11 OFF CACHE BOOL "" FORCE)
+    add_subdirectory(third_party/glfw EXCLUDE_FROM_ALL)
+    set(SF_PLATFORM_LIBS glfw)
+else()
+    # Verification build: EGL surfaceless context, no window manager required.
+    set(SF_WINDOW_SOURCE Engine/Platform/Window_Headless.cpp)
+    set(SF_PLATFORM_LIBS ${CMAKE_DL_LIBS})
+endif()
+
+# --- Engine -----------------------------------------------------------------
+set(SF_ENGINE_SOURCES
+    Engine/Core/Log.cpp
+    Engine/Core/Time.cpp
+    Engine/Core/FileSystem.cpp
+    Engine/Platform/Input.cpp
+    Engine/Physics/Collision.cpp
+    ${SF_WINDOW_SOURCE}
+    Engine/Graphics/Shader.cpp
+    Engine/Graphics/Mesh.cpp
+    Engine/Graphics/Texture.cpp
+    Engine/Graphics/Camera.cpp
+    Engine/Graphics/Frustum.cpp
+    Engine/Resources/GpuResources.cpp
+    Engine/Renderer/Renderer.cpp
+    Engine/Renderer/DebugOverlay.cpp
+    Engine/Scene/Scene.cpp
+    Game/PlayerController.cpp
+    Game/Weapons.cpp
+    Game/CombatSystem.cpp
+    Engine/Renderer/LineRenderer.cpp
+    Engine/Debug/FrameStats.cpp
+)
+
+add_library(sf_engine STATIC ${SF_ENGINE_SOURCES})
+if(SF_ENABLE_COMBAT)
+    target_compile_definitions(sf_engine PUBLIC SF_ENABLE_COMBAT=1)
+else()
+    target_compile_definitions(sf_engine PUBLIC SF_ENABLE_COMBAT=0)
+endif()
+target_include_directories(sf_engine PUBLIC Engine third_party ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(sf_engine PUBLIC sf_glad sf_glm sf_stb ${SF_PLATFORM_LIBS})
+
+if(MSVC)
+    target_compile_options(sf_engine PRIVATE /W4)
+else()
+    target_compile_options(sf_engine PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# --- Client -----------------------------------------------------------------
+add_executable(STRIKEFORCE Client/main.cpp Game/GameApp.cpp Game/MapBuilder.cpp)
+target_link_libraries(STRIKEFORCE PRIVATE sf_engine)
+target_include_directories(STRIKEFORCE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_custom_command(TARGET STRIKEFORCE POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            ${CMAKE_CURRENT_SOURCE_DIR}/Assets
+            $<TARGET_FILE_DIR:STRIKEFORCE>/Assets
+    COMMENT "Copying Assets next to the executable")
+
+# --- Tests ------------------------------------------------------------------
+if(SF_BUILD_TESTS)
+    add_executable(sf_tests Tests/test_engine.cpp)
+    target_link_libraries(sf_tests PRIVATE sf_engine)
+    target_include_directories(sf_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+endif()

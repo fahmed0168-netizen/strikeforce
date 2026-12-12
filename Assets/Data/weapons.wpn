@@ -1,0 +1,159 @@
+# STRIKEFORCE weapon data
+# One block per weapon: "weapon <id>" then key/value lines.
+# All values are fictional gameplay balance numbers, not real weapon data.
+# damage          base damage per pellet at close range
+# headshot        damage multiplier for a head hit
+# fire_interval   seconds between shots
+# fire_mode       single | auto | burst
+# magazine        rounds per magazine
+# reserve         starting reserve rounds
+# reload          reload duration in seconds
+# spread          base cone in degrees when standing still
+# move_spread     extra cone in degrees at full running speed
+# recoil          upward camera kick in degrees per shot
+# pellets         projectiles per shot
+# range           maximum damage range in metres
+# falloff_start   distance where damage starts to fall off
+# falloff_end     distance where damage reaches the minimum
+# falloff_min     damage multiplier at falloff_end
+# cost            in-game price (used from Milestone 5)
+
+weapon pistol
+name P-9 SIDEARM
+category pistol
+damage 26
+headshot 2.4
+fire_interval 0.16
+fire_mode single
+magazine 15
+reserve 90
+reload 1.55
+spread 0.7
+move_spread 1.8
+recoil 0.9
+pellets 1
+range 70
+falloff_start 18
+falloff_end 45
+falloff_min 0.55
+cost 500
+
+weapon rifle
+name VK-74 RIFLE
+category assault_rifle
+damage 33
+headshot 3.0
+fire_interval 0.1
+fire_mode auto
+magazine 30
+reserve 90
+reload 2.35
+spread 0.9
+move_spread 4.5
+recoil 1.15
+pellets 1
+range 120
+falloff_start 30
+falloff_end 80
+falloff_min 0.6
+cost 2700
+
+weapon smg
+name NX-9 SMG
+category smg
+damage 24
+headshot 2.2
+fire_interval 0.075
+fire_mode auto
+magazine 35
+reserve 105
+reload 2.1
+spread 1.5
+move_spread 2.4
+recoil 0.8
+pellets 1
+range 80
+falloff_start 14
+falloff_end 40
+falloff_min 0.5
+cost 1250
+
+weapon shotgun
+name BR-12 BREACHER
+category shotgun
+damage 17
+headshot 1.8
+fire_interval 0.75
+fire_mode single
+magazine 7
+reserve 28
+reload 3.4
+spread 5.5
+move_spread 3.0
+recoil 2.4
+pellets 8
+range 40
+falloff_start 8
+falloff_end 22
+falloff_min 0.25
+cost 1900
+
+weapon sniper
+name LR-50 LANCE
+category sniper_rifle
+damage 92
+headshot 2.6
+fire_interval 1.35
+fire_mode single
+magazine 5
+reserve 25
+reload 3.1
+spread 0.15
+move_spread 9.0
+recoil 3.2
+pellets 1
+range 250
+falloff_start 200
+falloff_end 250
+falloff_min 0.85
+cost 4700
+
+weapon machinegun
+name MG-7 BULWARK
+category machine_gun
+damage 31
+headshot 2.4
+fire_interval 0.095
+fire_mode auto
+magazine 75
+reserve 150
+reload 4.6
+spread 1.8
+move_spread 6.0
+recoil 1.35
+pellets 1
+range 120
+falloff_start 28
+falloff_end 75
+falloff_min 0.6
+cost 5200
+
+weapon knife
+name K-2 FIELD KNIFE
+category melee
+damage 42
+headshot 1.5
+fire_interval 0.55
+fire_mode single
+magazine 1
+reserve 0
+reload 0.0
+spread 0.0
+move_spread 0.0
+recoil 0.4
+pellets 1
+range 2.2
+falloff_start 2.2
+falloff_end 2.2
+falloff_min 1.0
+cost 0

@@ -1,0 +1,6 @@
+build/
+dist/
+*.o
+*.obj
+*.exe
+strikeforce-log.txt

@@ -1,0 +1,98 @@
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include <glad/gl.h>
+#include <glm/glm.hpp>
+
+#include "Debug/FrameStats.h"
+#include "Graphics/Camera.h"
+#include "Graphics/Shader.h"
+#include "Renderer/DebugOverlay.h"
+#include "Resources/GpuResources.h"
+#include "Scene/Scene.h"
+
+namespace sf {
+
+class Window;
+
+/// Scalable quality settings. LOW is tuned for OpenGL 3.3 class cards with
+/// very little fill rate, which is the primary compatibility target.
+struct QualityPreset {
+    std::string name;
+    bool shadows = true;
+    int shadowMapSize = 1024;
+    bool fog = true;
+    int maxPointLights = 4;
+    bool anisotropy = true;
+};
+
+const QualityPreset* qualityPresetByName(const std::string& name);
+std::string qualityPresetNames();
+
+/// Forward renderer: sun shadow map, procedural sky, forward lit geometry and a
+/// 2D overlay for the HUD and developer console.
+class Renderer {
+public:
+    bool init(Window& window, std::string* error);
+    void shutdown();
+
+    bool applyPreset(const QualityPreset& preset, std::string* error);
+    const QualityPreset& preset() const { return m_preset; }
+
+    /// Draws the scene. The caller builds and draws the overlay afterwards so
+    /// the HUD shows the counters of the frame it appears on.
+    void renderFrame(const Scene& scene, const Camera& camera, FrameStats& stats);
+
+    GpuResources& resources() { return m_resources; }
+
+    /// Draws the held weapon: the geometry is placed relative to the camera and
+    /// the depth buffer is cleared first so it never clips into the world.
+    void renderViewModel(const Scene& scene, const Camera& camera, uint32_t mesh,
+                         uint32_t material, const glm::mat4& viewSpaceTransform,
+                         bool clearDepth = true);
+
+    /// Pixel size of the drawable area; set once per frame from the window.
+    void setViewport(int width, int height) {
+        m_viewportWidth = width > 0 ? width : 1;
+        m_viewportHeight = height > 0 ? height : 1;
+    }
+    int viewportWidth() const { return m_viewportWidth; }
+    int viewportHeight() const { return m_viewportHeight; }
+
+private:
+    bool createShadowResources(int size, std::string* error);
+    void destroyShadowResources();
+    void updateLightMatrices(const Scene& scene, const Camera& camera);
+    void renderShadowPass(const Scene& scene, FrameStats& stats);
+    void renderSkyPass(const Camera& camera);
+    void renderGeometryPass(const Scene& scene, const Camera& camera, FrameStats& stats);
+
+    ShaderProgram m_litProgram;
+    ShaderProgram m_shadowProgram;
+    ShaderProgram m_skyProgram;
+    GpuResources m_resources;
+
+    QualityPreset m_preset;
+
+    GLuint m_shadowFramebuffer = 0;
+    GLuint m_shadowTexture = 0;
+    int m_shadowSize = 0;
+    glm::mat4 m_lightViewProj{1.0f};
+
+    GLuint m_skyVao = 0;
+    GLuint m_skyVbo = 0;
+
+    glm::vec3 m_ambientColor{0.30f, 0.36f, 0.47f};
+    float m_ambientIntensity = 0.30f;
+    glm::vec3 m_fogColor{0.58f, 0.63f, 0.70f};
+    float m_fogDensity = 0.0085f;
+    float m_gamma = 2.2f;
+    int m_lastDrawCalls = 0;
+    int m_viewportWidth = 1280;
+    int m_viewportHeight = 720;
+    glm::vec3 m_sunDirectionForSky{0.0f, -1.0f, 0.0f};
+};
+
+} // namespace sf

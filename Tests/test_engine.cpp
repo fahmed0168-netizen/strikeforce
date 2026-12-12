@@ -1,0 +1,681 @@
+// Headless unit tests for the engine systems that do not need an OpenGL context.
+// Run after every change: ./sf_tests
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "Core/Log.h"
+#include "Platform/Input.h"
+#include "Core/Math.h"
+#include "Core/Time.h"
+#include "Game/CombatSystem.h"
+#include "Game/PlayerController.h"
+#include "Game/Weapons.h"
+#include "Physics/Collision.h"
+#include "Renderer/Renderer.h"
+#include "Scene/Scene.h"
+
+namespace {
+
+int g_failures = 0;
+int g_checks = 0;
+
+void check(bool condition, const char* expression, const char* file, int line) {
+    ++g_checks;
+    if (!condition) {
+        ++g_failures;
+        std::printf("FAIL %s:%d  %s\n", file, line, expression);
+    }
+}
+
+void checkNear(double actual, double expected, double tolerance, const char* expression,
+               const char* file, int line) {
+    ++g_checks;
+    if (std::fabs(actual - expected) > tolerance) {
+        ++g_failures;
+        std::printf("FAIL %s:%d  %s (actual %.6f, expected %.6f)\n", file, line, expression, actual,
+                    expected);
+    }
+}
+
+#define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
+#define CHECK_NEAR(actual, expected, tolerance) \
+    checkNear((actual), (expected), (tolerance), #actual, __FILE__, __LINE__)
+
+// ---------------------------------------------------------------------------
+// Engine basics
+// ---------------------------------------------------------------------------
+
+void testTransform() {
+    sf::Transform transform;
+    transform.position = glm::vec3(2.0f, 1.0f, -3.0f);
+    transform.scale = glm::vec3(2.0f);
+    const glm::mat4 matrix = transform.matrix();
+    const glm::vec4 origin = matrix * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    CHECK_NEAR(origin.x, 2.0, 1e-5);
+    CHECK_NEAR(origin.y, 1.0, 1e-5);
+    CHECK_NEAR(origin.z, -3.0, 1e-5);
+
+    const glm::vec4 unitX = matrix * glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+    CHECK_NEAR(unitX.x, 4.0, 1e-5);
+
+    sf::Transform rotated;
+    rotated.rotationDegrees = glm::vec3(0.0f, 90.0f, 0.0f);
+    const glm::vec4 rotatedX = rotated.matrix() * glm::vec4(1.0f, 0.0f, 0.0f, 1.0f);
+    CHECK_NEAR(rotatedX.x, 0.0, 1e-5);
+    CHECK_NEAR(rotatedX.z, -1.0, 1e-5);
+}
+
+void testFixedStepClock() {
+    sf::FixedStepClock clock(0.01);
+    CHECK_NEAR(clock.alpha(), 0.0, 1e-9);
+    int steps = clock.advance(0.035);
+    CHECK(steps == 3);
+    CHECK_NEAR(clock.alpha(), 0.5, 1e-6);
+
+    steps = clock.advance(0.005);
+    CHECK(steps == 1);
+
+    steps = clock.advance(5.0);
+    CHECK(steps > 0 && steps <= 8);
+
+    clock.reset();
+    CHECK_NEAR(clock.alpha(), 0.0, 1e-9);
+}
+
+void testScene() {
+    sf::Scene scene;
+    const sf::EntityId first = scene.createEntity("first");
+    const sf::EntityId second = scene.createEntity("second");
+    CHECK(first == 0);
+    CHECK(second == 1);
+    CHECK(scene.entityCount() == 2);
+    CHECK(scene.valid(first));
+    CHECK(!scene.valid(999));
+
+    scene.setMesh(first, 3, 1, true);
+    CHECK(scene.entity(first).hasMesh);
+    CHECK(scene.entity(first).renderer.mesh == 3);
+    CHECK(scene.entity(first).renderer.castsShadow);
+
+    sf::Material material;
+    material.roughness = 0.25f;
+    const uint32_t materialIndex = scene.addMaterial(material);
+    CHECK_NEAR(scene.material(materialIndex).roughness, 0.25, 1e-6);
+
+    sf::PointLight light;
+    light.position = glm::vec3(1.0f, 2.0f, 3.0f);
+    scene.addPointLight(light);
+    CHECK(scene.pointLights().size() == 1);
+
+    scene.entity(first).worldBoundsCenter = glm::vec3(0.0f);
+    scene.entity(first).worldBoundsRadius = 4.0f;
+    glm::vec3 center(0.0f);
+    float radius = 0.0f;
+    scene.computeBounds(&center, &radius);
+    CHECK_NEAR(radius, 6.9282032, 1e-4);
+
+    scene.clear();
+    CHECK(scene.entityCount() == 0);
+}
+
+void testFrustum() {
+    sf::Camera camera;
+    camera.setPerspective(75.0f, 16.0f / 9.0f, 0.05f, 200.0f);
+    camera.setPosition(glm::vec3(0.0f));
+    camera.setAngles(90.0f, 0.0f); // yaw 90 looks down +Z
+    const sf::Frustum frustum = camera.frustum();
+
+    CHECK(frustum.intersectsSphere(glm::vec3(0.0f, 0.0f, 5.0f), 1.0f));
+    CHECK(!frustum.intersectsSphere(glm::vec3(0.0f, 0.0f, -50.0f), 1.0f));
+    CHECK(!frustum.intersectsSphere(glm::vec3(0.0f, 400.0f, 0.0f), 1.0f));
+}
+
+void testCameraLook() {
+    sf::Camera camera;
+    camera.setAngles(0.0f, 0.0f);
+    camera.addLook(10.0f, 0.0f, 0.1f);
+    CHECK_NEAR(camera.yaw(), 1.0, 1e-5);
+    camera.setAngles(0.0f, 0.0f);
+    camera.addLook(0.0f, 100.0f, 1.0f);
+    CHECK(camera.pitch() <= 89.0f && camera.pitch() >= -89.0f);
+    camera.setAngles(90.0f, 0.0f);
+    const glm::vec3 forward = camera.forward();
+    CHECK_NEAR(forward.z, 1.0, 1e-5);
+    CHECK_NEAR(forward.y, 0.0, 1e-5);
+}
+
+void testQualityPresets() {
+    const sf::QualityPreset* low = sf::qualityPresetByName("low");
+    CHECK(low != nullptr);
+    CHECK(low && !low->shadows);
+    CHECK(sf::qualityPresetByName("HIGH") != nullptr);
+    CHECK(sf::qualityPresetByName("nonsense") == nullptr);
+    CHECK(!sf::qualityPresetNames().empty());
+}
+
+void testMathHelpers() {
+    CHECK_NEAR(sf::clampf(5.0f, 0.0f, 1.0f), 1.0, 1e-6);
+    CHECK_NEAR(sf::lerpf(0.0f, 10.0f, 0.25f), 2.5, 1e-6);
+    CHECK_NEAR(sf::radiansf(180.0f), sf::kPi, 1e-5);
+    CHECK_NEAR(sf::degreesf(sf::kPi), 180.0, 1e-4);
+    float value = 0.0f;
+    for (int i = 0; i < 240; ++i) {
+        value = sf::smoothTowards(value, 10.0f, 8.0f, 1.0f / 120.0f);
+    }
+    CHECK(value > 9.9f && value <= 10.0f);
+}
+
+// ---------------------------------------------------------------------------
+// Collision
+// ---------------------------------------------------------------------------
+
+sf::Aabb makeBox(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+    sf::Aabb box;
+    box.min = glm::vec3(minX, minY, minZ);
+    box.max = glm::vec3(maxX, maxY, maxZ);
+    return box;
+}
+
+/// A room with a floor, four walls and a 0.3 m step, used by the movement tests.
+sf::CollisionWorld makeTestRoom() {
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-10.0f, -1.0f, -10.0f, 10.0f, 0.0f, 10.0f)); // floor
+    world.addBox(makeBox(-10.0f, 0.0f, 9.6f, 10.0f, 4.0f, 10.4f));    // wall +Z
+    world.addBox(makeBox(-10.0f, 0.0f, -10.4f, 10.0f, 4.0f, -9.6f));  // wall -Z
+    world.addBox(makeBox(9.6f, 0.0f, -10.0f, 10.4f, 4.0f, 10.0f));    // wall +X
+    world.addBox(makeBox(-10.4f, 0.0f, -10.0f, -9.6f, 4.0f, 10.0f));  // wall -X
+    return world;
+}
+
+void testCollisionResolve() {
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-1.0f, 0.0f, -1.0f, 1.0f, 2.0f, 1.0f));
+
+    sf::CapsuleShape shape;
+    const glm::vec3 feet(0.9f, 0.0f, 0.0f);
+    CHECK(world.overlaps(feet, shape));
+    CHECK(world.deepestPenetration(feet, shape) > 0.0f);
+
+    glm::vec3 corrected = feet;
+    sf::MoveResult result;
+    const glm::vec3 push = world.resolve(&corrected, shape, &result);
+    CHECK(glm::length(push) > 0.0f);
+    CHECK(!world.overlaps(corrected, shape));
+    CHECK_NEAR(world.deepestPenetration(corrected, shape), 0.0, 1e-5);
+}
+
+void testNoTunnelling() {
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-5.0f, -1.0f, -5.0f, 5.0f, 0.0f, 5.0f));   // floor
+    world.addBox(makeBox(-5.0f, 0.0f, -0.1f, 5.0f, 4.0f, 0.1f));    // thin wall
+
+    sf::CapsuleShape shape;
+    const glm::vec3 start(0.0f, 0.0f, 2.0f);
+    // 60 m/s for one step would cross the wall five times over.
+    const sf::MoveResult result = world.move(start, shape, glm::vec3(0.0f, 0.0f, -60.0f), 0.42f, 0.7f);
+    CHECK(result.position.z > 0.1f);
+    CHECK_NEAR(world.deepestPenetration(result.position, shape), 0.0, 1e-4);
+}
+
+void testGroundAndStep() {
+    sf::CollisionWorld world = makeTestRoom();
+    world.addBox(makeBox(-2.0f, 0.0f, -2.0f, 2.0f, 0.3f, 2.0f)); // 0.3 m step
+
+    sf::CapsuleShape shape;
+    // Standing on the floor.
+    sf::MoveResult grounded = world.move(glm::vec3(0.0f, 0.2f, 5.0f), shape, glm::vec3(0.0f, -0.2f, 0.0f), 0.42f, 0.7f);
+    CHECK(grounded.grounded);
+    CHECK_NEAR(grounded.position.y, 0.0, 0.02);
+
+    // Walking into the step from the floor climbs it instead of sticking.
+    sf::MoveResult climbed = world.move(glm::vec3(0.0f, 0.0f, 3.0f), shape, glm::vec3(0.0f, 0.0f, -1.6f), 0.42f, 0.7f);
+    CHECK(climbed.position.y > 0.2f);
+    CHECK_NEAR(world.deepestPenetration(climbed.position, shape), 0.0, 1e-4);
+
+    // A wall that is too high to step stops the player.
+    sf::MoveResult blocked = world.move(glm::vec3(0.0f, 0.0f, 8.5f), shape, glm::vec3(0.0f, 0.0f, 2.0f), 0.42f, 0.7f);
+    CHECK(blocked.hitWall);
+    CHECK(blocked.position.z < 9.6f);
+}
+
+// ---------------------------------------------------------------------------
+// Player controller
+// ---------------------------------------------------------------------------
+
+/// Runs the controller with a constant wish direction for a number of seconds.
+glm::vec3 runController(sf::PlayerController& player, const glm::vec3& wish, float seconds,
+                        float fixedStep, bool sprint = false) {
+    sf::PlayerInputState input;
+    input.wishDirection = wish;
+    input.sprint = sprint;
+    const int steps = static_cast<int>(std::lround(seconds / fixedStep));
+    for (int i = 0; i < steps; ++i) {
+        player.update(input, fixedStep);
+    }
+    return player.feetPosition();
+}
+
+void testControllerGravityAndJump() {
+    sf::CollisionWorld world = makeTestRoom();
+    sf::PlayerController player;
+    player.setWorld(&world);
+    player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), -90.0f, 0.0f);
+
+    sf::PlayerInputState idle;
+    for (int i = 0; i < 240; ++i) player.update(idle, 1.0f / 120.0f);
+    CHECK(player.grounded());
+    CHECK_NEAR(player.feetPosition().y, 0.0, 0.01);
+    CHECK(player.state() == sf::PlayerState::Standing);
+
+    sf::PlayerInputState jump;
+    jump.jump = true;
+    player.update(jump, 1.0f / 120.0f);
+    CHECK(!player.grounded());
+    CHECK(player.velocity().y > 0.0f);
+    CHECK(player.state() == sf::PlayerState::Jumping);
+
+    // Falls back to the floor and lands.
+    for (int i = 0; i < 240; ++i) player.update(idle, 1.0f / 120.0f);
+    CHECK(player.grounded());
+    CHECK_NEAR(player.feetPosition().y, 0.0, 0.02);
+}
+
+void testControllerCrouchHeadroom() {
+    sf::CollisionWorld world = makeTestRoom();
+    // Low ceiling 1.30 m above the floor.
+    world.addBox(makeBox(-3.0f, 1.30f, -3.0f, 3.0f, 1.60f, 3.0f));
+
+    sf::PlayerController player;
+    player.setWorld(&world);
+    player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), -90.0f, 0.0f);
+    sf::PlayerInputState crouch;
+    crouch.crouch = true;
+    for (int i = 0; i < 60; ++i) player.update(crouch, 1.0f / 120.0f);
+    CHECK(player.crouched());
+    CHECK(player.state() == sf::PlayerState::Crouching);
+
+    // Releasing crouch under the ceiling must not stand up into the geometry.
+    sf::PlayerInputState idle;
+    for (int i = 0; i < 120; ++i) player.update(idle, 1.0f / 120.0f);
+    CHECK(player.crouched());
+
+    // Walking out from under the ceiling allows standing again.
+    crouch.crouch = true;
+    crouch.wishDirection = glm::vec3(0.0f, 0.0f, 1.0f);
+    for (int i = 0; i < 240; ++i) player.update(crouch, 1.0f / 120.0f);
+    for (int i = 0; i < 120; ++i) player.update(idle, 1.0f / 120.0f);
+    CHECK(!player.crouched());
+}
+
+void testControllerFrameRateIndependence() {
+    // The same two seconds of running into the far wall must land in the same
+    // place whether the simulation steps at 60, 120 or 240 Hz.
+    sf::CollisionWorld world = makeTestRoom();
+    glm::vec3 results[3];
+    const float steps[3] = {1.0f / 60.0f, 1.0f / 120.0f, 1.0f / 240.0f};
+    for (int i = 0; i < 3; ++i) {
+        sf::PlayerController player;
+        player.setWorld(&world);
+        player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 90.0f, 0.0f);
+        results[i] = runController(player, glm::vec3(0.0f, 0.0f, 1.0f), 2.0f, steps[i], true);
+    }
+    for (int i = 1; i < 3; ++i) {
+        CHECK_NEAR(results[i].z, results[0].z, 0.02);
+        CHECK_NEAR(results[i].y, results[0].y, 0.01);
+    }
+    // And it really did reach the wall instead of stopping early.
+    CHECK(results[0].z > 9.0f);
+}
+
+void testControllerVariableFrameDeltas() {
+    // Frame deltas of a 30, 60 and 144 Hz display fed through the fixed step
+    // clock must produce the same simulation result.
+    sf::CollisionWorld world = makeTestRoom();
+    const double frameDeltas[3] = {1.0 / 30.0, 1.0 / 60.0, 1.0 / 144.0};
+    glm::vec3 results[3];
+    for (int i = 0; i < 3; ++i) {
+        sf::PlayerController player;
+        player.setWorld(&world);
+        player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 90.0f, 0.0f);
+        sf::FixedStepClock clock(1.0 / 120.0);
+        sf::PlayerInputState input;
+        input.wishDirection = glm::vec3(0.0f, 0.0f, 1.0f);
+        input.sprint = true;
+        const int frames = static_cast<int>(std::lround(2.0 / frameDeltas[i]));
+        for (int frame = 0; frame < frames; ++frame) {
+            const int steps = clock.advance(frameDeltas[i]);
+            for (int step = 0; step < steps; ++step) player.update(input, clock.step());
+        }
+        results[i] = player.feetPosition();
+    }
+    for (int i = 1; i < 3; ++i) {
+        CHECK_NEAR(results[i].z, results[0].z, 0.05);
+    }
+    CHECK(results[0].z > 9.0f);
+}
+
+void testControllerNeverEntersGeometry() {
+    // Twenty seconds of driving the player into every wall of the room, in
+    // rotating directions, must never leave the capsule inside a box.
+    sf::CollisionWorld world = makeTestRoom();
+    sf::PlayerController player;
+    player.setWorld(&world);
+    player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f);
+
+    float worstPenetration = 0.0f;
+    const float step = 1.0f / 120.0f;
+    const int totalSteps = static_cast<int>(20.0f / step);
+    for (int i = 0; i < totalSteps; ++i) {
+        const float angle = static_cast<float>(i) * 0.01f;
+        sf::PlayerInputState input;
+        input.wishDirection = glm::vec3(std::cos(angle), 0.0f, std::sin(angle));
+        input.sprint = true;
+        input.jump = (i % 300) < 12;
+        player.update(input, step);
+        worstPenetration = std::max(worstPenetration,
+                                    world.deepestPenetration(player.feetPosition(), player.capsule()));
+    }
+    CHECK(worstPenetration < 0.001f);
+    // Still inside the room.
+    const glm::vec3 feet = player.feetPosition();
+    CHECK(feet.x > -10.0f && feet.x < 10.0f);
+    CHECK(feet.z > -10.0f && feet.z < 10.0f);
+    CHECK(feet.y >= -0.01f);
+}
+
+void testControllerStates() {
+    // Open floor so the player can actually reach running speed.
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-60.0f, -1.0f, -60.0f, 60.0f, 0.0f, 60.0f));
+    sf::PlayerController player;
+    player.setWorld(&world);
+    player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 90.0f, 0.0f);
+
+    sf::PlayerInputState idle;
+    for (int i = 0; i < 60; ++i) player.update(idle, 1.0f / 120.0f);
+    CHECK(player.state() == sf::PlayerState::Standing);
+
+    sf::PlayerInputState walk;
+    walk.wishDirection = glm::vec3(0.0f, 0.0f, 1.0f);
+    for (int i = 0; i < 60; ++i) player.update(walk, 1.0f / 120.0f);
+    CHECK(player.state() == sf::PlayerState::Walking);
+
+    walk.sprint = true;
+    for (int i = 0; i < 120; ++i) player.update(walk, 1.0f / 120.0f);
+    CHECK(player.state() == sf::PlayerState::Running);
+    CHECK(glm::length(player.velocity()) > player.config().walkSpeed);
+
+    // Walking off the step edge must report falling, then land again.
+    sf::PlayerController faller;
+    faller.setWorld(&world);
+    faller.spawn(glm::vec3(0.0f, 3.0f, 0.0f), 90.0f, 0.0f);
+    faller.update(idle, 1.0f / 120.0f);
+    CHECK(faller.state() == sf::PlayerState::Falling);
+}
+
+
+// ---------------------------------------------------------------------------
+// Weapons and combat
+// ---------------------------------------------------------------------------
+
+void testWeaponData() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    CHECK(database.size() >= 7);
+
+    const sf::WeaponDefinition* pistol = database.find("pistol");
+    const sf::WeaponDefinition* rifle = database.find("rifle");
+    const sf::WeaponDefinition* shotgun = database.find("shotgun");
+    const sf::WeaponDefinition* knife = database.find("knife");
+    CHECK(pistol != nullptr);
+    CHECK(rifle != nullptr);
+    CHECK(shotgun != nullptr);
+    CHECK(knife != nullptr);
+    if (!pistol || !rifle || !shotgun || !knife) return;
+
+    CHECK(pistol->fireMode == sf::FireMode::Single);
+    CHECK(rifle->fireMode == sf::FireMode::Auto);
+    CHECK(shotgun->pellets == 8);
+    CHECK(knife->category == "melee");
+
+    const float close = pistol->damageAtDistance(5.0f, false);
+    const float far = pistol->damageAtDistance(pistol->falloffEnd + 5.0f, false);
+    CHECK_NEAR(close, pistol->damage, 1e-4);
+    CHECK(far < close);
+    CHECK_NEAR(pistol->damageAtDistance(5.0f, true), close * pistol->headshotMultiplier, 1e-4);
+}
+
+void testArsenalFireAndReload() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    sf::Arsenal arsenal;
+    arsenal.reset(database);
+    CHECK(arsenal.equipById("rifle"));
+    CHECK(arsenal.current().id == "rifle");
+    arsenal.update(0.4f); // a weapon switch takes a moment
+
+    const int magazineSize = arsenal.current().magazine;
+    CHECK(arsenal.magazineAmmo() == magazineSize);
+
+    sf::ShotRequest shot;
+    CHECK(arsenal.updateTrigger(true, true, 0.0f, &shot));
+    CHECK(shot.fired);
+    CHECK(shot.pellets == 1);
+    CHECK(arsenal.magazineAmmo() == magazineSize - 1);
+
+    sf::ShotRequest blocked;
+    CHECK(!arsenal.updateTrigger(true, true, 0.0f, &blocked));
+    CHECK(!blocked.fired);
+
+    arsenal.update(arsenal.current().fireInterval + 0.001f);
+    CHECK(arsenal.updateTrigger(true, false, 0.0f, &shot));
+
+    const int ammoBeforeReload = arsenal.magazineAmmo();
+    const int reserveBefore = arsenal.reserveAmmo();
+    CHECK(arsenal.startReload());
+    CHECK(arsenal.reloading());
+    CHECK(!arsenal.updateTrigger(true, true, 0.0f, &shot));
+    arsenal.update(arsenal.current().reloadTime + 0.01f);
+    CHECK(!arsenal.reloading());
+    CHECK(arsenal.magazineAmmo() == magazineSize);
+    CHECK(arsenal.reserveAmmo() == reserveBefore - (magazineSize - ammoBeforeReload));
+
+    CHECK(arsenal.equipById("pistol"));
+    arsenal.update(1.0f);
+    CHECK(arsenal.updateTrigger(true, true, 0.0f, &shot));
+    arsenal.update(arsenal.current().fireInterval + 0.001f);
+    CHECK(!arsenal.updateTrigger(true, false, 0.0f, &shot));
+
+    CHECK(arsenal.equipById("knife"));
+    arsenal.update(1.0f);
+    const int meleeAmmo = arsenal.magazineAmmo();
+    CHECK(arsenal.updateTrigger(true, true, 0.0f, &shot));
+    CHECK(arsenal.magazineAmmo() == meleeAmmo);
+
+    CHECK(arsenal.equipById("rifle"));
+    CHECK(arsenal.magazineAmmo() == magazineSize);
+}
+
+void testCombatHitscan() {
+    sf::Scene scene;
+    sf::CollisionWorld world;
+    sf::CombatSystem combat;
+    world.addBox(makeBox(-50.0f, -1.0f, -50.0f, 50.0f, 0.0f, 50.0f));
+    combat.buildTargets(scene, 0, 0, {glm::vec3(0.0f, 0.0f, 0.0f)});
+    CHECK(combat.aliveTargetCount() == 1);
+
+    sf::ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 1;
+    shot.spreadDegrees = 0.0f;
+    shot.damage = 40.0f;
+    shot.headshotMultiplier = 3.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 50.0f;
+    shot.falloffEnd = 90.0f;
+    shot.falloffMin = 0.5f;
+
+    sf::ShotOutcome body = combat.resolveShot(shot, glm::vec3(0.0f, 1.0f, 10.0f),
+                                             glm::vec3(0.0f, 0.0f, -1.0f), world, nullptr);
+    CHECK(body.hitTarget);
+    CHECK(!body.headshot);
+    CHECK_NEAR(body.damage, 40.0, 1e-3);
+    CHECK(combat.hits() == 1);
+
+    sf::ShotOutcome head = combat.resolveShot(shot, glm::vec3(0.0f, 1.62f, 10.0f),
+                                             glm::vec3(0.0f, 0.0f, -1.0f), world, nullptr);
+    CHECK(head.hitTarget);
+    CHECK(head.headshot);
+    CHECK_NEAR(head.damage, 120.0, 1e-3);
+    CHECK(head.killed);
+    CHECK(combat.kills() == 1);
+    CHECK(combat.aliveTargetCount() == 0);
+
+    sf::ShotOutcome again = combat.resolveShot(shot, glm::vec3(0.0f, 1.0f, 10.0f),
+                                              glm::vec3(0.0f, 0.0f, -1.0f), world, nullptr);
+    CHECK(!again.hitTarget);
+
+    for (int i = 0; i < 60; ++i) combat.update(0.1f, scene);
+    CHECK(combat.aliveTargetCount() == 1);
+}
+
+void testCombatWallBlocksShots() {
+    sf::Scene scene;
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-50.0f, -1.0f, -50.0f, 50.0f, 0.0f, 50.0f));
+    world.addBox(makeBox(-5.0f, 0.0f, 4.0f, 5.0f, 4.0f, 5.0f));
+    sf::CombatSystem combat;
+    combat.buildTargets(scene, 0, 0, {glm::vec3(0.0f, 0.0f, 0.0f)});
+
+    sf::ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 1;
+    shot.damage = 40.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 50.0f;
+    shot.falloffEnd = 90.0f;
+    shot.falloffMin = 0.5f;
+    const sf::ShotOutcome outcome = combat.resolveShot(shot, glm::vec3(0.0f, 1.0f, 10.0f),
+                                                      glm::vec3(0.0f, 0.0f, -1.0f), world,
+                                                      nullptr);
+    CHECK(!outcome.hitTarget);
+    CHECK(combat.hits() == 0);
+}
+
+void testArsenalSpreadGrowsWithSpeed() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    sf::Arsenal still;
+    sf::Arsenal running;
+    still.reset(database);
+    running.reset(database);
+    still.equipById("smg");
+    running.equipById("smg");
+    still.update(0.4f);
+    running.update(0.4f);
+    sf::ShotRequest shotA;
+    sf::ShotRequest shotB;
+    CHECK(still.updateTrigger(true, true, 0.0f, &shotA));
+    CHECK(running.updateTrigger(true, true, 7.6f, &shotB));
+    CHECK(shotB.spreadDegrees > shotA.spreadDegrees);
+}
+
+
+// ---------------------------------------------------------------------------
+// Mouse look
+// ---------------------------------------------------------------------------
+
+void testMouseDeltaFromCursorPositions() {
+    sf::Input input;
+    input.setMouseRelative(true);
+    // The platform reports a cursor position, never motion. The first position
+    // after a capture is a baseline: it must not be read as movement. Treating
+    // it as movement is what used to slam the view into the floor.
+    input.onMouseMove(640.0, 360.0);
+    CHECK_NEAR(input.mouseDeltaY(), 0.0, 1e-9);
+    CHECK_NEAR(input.mouseDeltaX(), 0.0, 1e-9);
+
+    input.onMouseMove(640.0, 400.0);
+    CHECK_NEAR(input.mouseDeltaY(), 40.0, 1e-9);
+    input.onMouseMove(645.0, 460.0);
+    CHECK_NEAR(input.mouseDeltaY(), 100.0, 1e-9);
+    CHECK_NEAR(input.mouseDeltaX(), 5.0, 1e-9);
+
+    input.beginFrame();
+    CHECK_NEAR(input.mouseDeltaY(), 0.0, 1e-9);
+
+    // Absolute positions summed as deltas would report 900 here.
+    input.onMouseMove(640.0, 900.0);
+    CHECK_NEAR(input.mouseDeltaY(), 440.0, 1e-9);
+
+    // Losing and regaining focus must not produce a jump.
+    input.resetMouseTracking();
+    input.onMouseMove(100.0, 100.0);
+    CHECK_NEAR(input.mouseDeltaY(), 0.0, 1e-9);
+    CHECK_NEAR(input.mouseDeltaX(), 0.0, 1e-9);
+}
+
+void testPitchClampAndSensitivity() {
+    sf::PlayerController player;
+    player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f);
+
+    // Ten pixels of downward mouse movement tilts the view by
+    // 10 * sensitivity degrees, not by the raw pixel count.
+    player.addLook(0.0f, 10.0f, 0.085f);
+    CHECK_NEAR(player.pitch(), -0.85, 1e-3);
+
+    // A runaway delta stops at the clamp instead of wrapping or flipping.
+    for (int i = 0; i < 200; ++i) player.addLook(0.0f, 500.0f, 0.085f);
+    CHECK_NEAR(player.pitch(), -89.0, 1e-3);
+
+    // And the view comes back up.
+    for (int i = 0; i < 200; ++i) player.addLook(0.0f, -500.0f, 0.085f);
+    CHECK_NEAR(player.pitch(), 89.0, 1e-3);
+
+    // Yaw wraps instead of growing without bound.
+    player.addLook(100000.0f, 0.0f, 0.085f);
+    CHECK(player.yaw() >= -180.0f && player.yaw() <= 180.0f);
+}
+
+} // namespace
+
+int main() {
+    sf::Log::setEchoToConsole(false);
+    testTransform();
+    testFixedStepClock();
+    testScene();
+    testFrustum();
+    testCameraLook();
+    testQualityPresets();
+    testMathHelpers();
+
+    testCollisionResolve();
+    testNoTunnelling();
+    testGroundAndStep();
+
+    testControllerGravityAndJump();
+    testControllerCrouchHeadroom();
+    testControllerFrameRateIndependence();
+    testControllerVariableFrameDeltas();
+    testControllerNeverEntersGeometry();
+    testControllerStates();
+
+    testWeaponData();
+    testArsenalFireAndReload();
+    testCombatHitscan();
+    testCombatWallBlocksShots();
+    testArsenalSpreadGrowsWithSpeed();
+
+    testMouseDeltaFromCursorPositions();
+    testPitchClampAndSensitivity();
+
+    std::printf("%d checks, %d failures\n", g_checks, g_failures);
+    return g_failures == 0 ? 0 : 1;
+}

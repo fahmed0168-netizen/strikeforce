@@ -1,0 +1,349 @@
+#include "Renderer/Renderer.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+
+#include <glm/gtc/matrix_inverse.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "Core/Log.h"
+#include "Platform/Window.h"
+
+namespace sf {
+namespace {
+
+const QualityPreset kPresets[] = {
+    {"LOW", false, 512, true, 2, false},
+    {"MEDIUM", true, 1024, true, 4, true},
+    {"HIGH", true, 2048, true, 8, true},
+};
+
+bool equalsIgnoreCase(const std::string& a, const std::string& b) {
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) !=
+            std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
+const QualityPreset* qualityPresetByName(const std::string& name) {
+    for (const QualityPreset& preset : kPresets) {
+        if (equalsIgnoreCase(preset.name, name)) return &preset;
+    }
+    return nullptr;
+}
+
+std::string qualityPresetNames() {
+    std::string names;
+    for (const QualityPreset& preset : kPresets) {
+        if (!names.empty()) names += ", ";
+        names += preset.name;
+    }
+    return names;
+}
+
+bool Renderer::init(Window& window, std::string* error) {
+    if (!ShaderLibrary::load("lit", m_litProgram, error)) return false;
+    if (!ShaderLibrary::load("shadow", m_shadowProgram, error)) return false;
+    if (!ShaderLibrary::load("sky", m_skyProgram, error)) return false;
+
+    // Full screen triangle for the sky pass.
+    const float skyVertices[] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
+    glGenVertexArrays(1, &m_skyVao);
+    glGenBuffers(1, &m_skyVbo);
+    glBindVertexArray(m_skyVao);
+    glBindBuffer(GL_ARRAY_BUFFER, m_skyVbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(skyVertices), skyVertices, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+    glBindVertexArray(0);
+
+    const QualityPreset* medium = qualityPresetByName("MEDIUM");
+    m_preset = medium ? *medium : kPresets[1];
+    if (!createShadowResources(m_preset.shadowMapSize, error)) return false;
+
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_MULTISAMPLE);
+
+    SF_INFO("Renderer ready: preset %s, shadow map %d, max point lights %d", m_preset.name.c_str(),
+            m_preset.shadowMapSize, m_preset.maxPointLights);
+    (void)window;
+    return true;
+}
+
+void Renderer::shutdown() {
+    destroyShadowResources();
+    m_resources.clear();
+    m_litProgram.destroy();
+    m_shadowProgram.destroy();
+    m_skyProgram.destroy();
+    if (m_skyVbo) glDeleteBuffers(1, &m_skyVbo);
+    if (m_skyVao) glDeleteVertexArrays(1, &m_skyVao);
+    m_skyVao = m_skyVbo = 0;
+}
+
+bool Renderer::createShadowResources(int size, std::string* error) {
+    destroyShadowResources();
+    m_shadowSize = std::max(256, size);
+    glGenTextures(1, &m_shadowTexture);
+    glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, m_shadowSize, m_shadowSize, 0,
+                 GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    glGenFramebuffers(1, &m_shadowFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, m_shadowTexture, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        if (error) *error = "Shadow framebuffer is incomplete";
+        SF_ERROR("Shadow framebuffer is incomplete (status 0x%X)", status);
+        return false;
+    }
+    return true;
+}
+
+void Renderer::destroyShadowResources() {
+    if (m_shadowFramebuffer) glDeleteFramebuffers(1, &m_shadowFramebuffer);
+    if (m_shadowTexture) glDeleteTextures(1, &m_shadowTexture);
+    m_shadowFramebuffer = m_shadowTexture = 0;
+    m_shadowSize = 0;
+}
+
+bool Renderer::applyPreset(const QualityPreset& preset, std::string* error) {
+    const bool needsShadowRebuild = preset.shadowMapSize != m_shadowSize;
+    m_preset = preset;
+    if (needsShadowRebuild) {
+        if (!createShadowResources(preset.shadowMapSize, error)) return false;
+    }
+    SF_INFO("Quality preset: %s (shadows %s, fog %s, point lights %d)", preset.name.c_str(),
+            preset.shadows ? "on" : "off", preset.fog ? "on" : "off", preset.maxPointLights);
+    return true;
+}
+
+void Renderer::updateLightMatrices(const Scene& scene, const Camera& camera) {
+    glm::vec3 center(0.0f);
+    float radius = 40.0f;
+    scene.computeBounds(&center, &radius);
+    radius = std::max(radius, 12.0f);
+
+    const glm::vec3 direction = glm::normalize(scene.sun().direction);
+    const glm::vec3 lightPosition = center - direction * (radius * 1.8f);
+    const glm::mat4 lightView =
+        glm::lookAt(lightPosition, center, glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::mat4 lightProjection =
+        glm::ortho(-radius, radius, -radius, radius, 0.5f, radius * 2.6f);
+    m_lightViewProj = lightProjection * lightView;
+    (void)camera;
+}
+
+void Renderer::renderShadowPass(const Scene& scene, FrameStats& stats) {
+    if (!m_preset.shadows) {
+        stats.setShadowDrawCalls(0);
+        return;
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFramebuffer);
+    glViewport(0, 0, m_shadowSize, m_shadowSize);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glCullFace(GL_FRONT);
+
+    m_shadowProgram.use();
+    m_shadowProgram.setMat4("u_lightViewProj", m_lightViewProj);
+
+    int drawCalls = 0;
+    for (const Entity& entity : scene.entities()) {
+        if (!entity.hasMesh || !entity.renderer.visible || !entity.renderer.castsShadow) continue;
+        m_shadowProgram.setMat4("u_model", entity.transform.matrix());
+        m_resources.mesh(entity.renderer.mesh).draw();
+        ++drawCalls;
+    }
+    glCullFace(GL_BACK);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    stats.setShadowDrawCalls(drawCalls);
+}
+
+void Renderer::renderSkyPass(const Camera& camera) {
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glCullFace(GL_FRONT);
+
+    m_skyProgram.use();
+    const glm::mat4 viewProj = camera.projectionMatrix() * camera.viewMatrix();
+    m_skyProgram.setMat4("u_inverseViewProj", glm::inverse(viewProj));
+    m_skyProgram.setVec3("u_cameraPosition", camera.position());
+    m_skyProgram.setVec3("u_sunDirection", glm::normalize(m_sunDirectionForSky));
+    m_skyProgram.setVec3("u_horizonColor", m_fogColor);
+    m_skyProgram.setVec3("u_zenithColor", glm::vec3(0.30f, 0.45f, 0.68f));
+    m_skyProgram.setVec3("u_groundColor", glm::vec3(0.26f, 0.25f, 0.24f));
+    m_skyProgram.setFloat("u_gamma", m_gamma);
+
+    glBindVertexArray(m_skyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindVertexArray(0);
+
+    glCullFace(GL_BACK);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
+void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, FrameStats& stats) {
+    m_litProgram.use();
+    const glm::mat4 viewProj = camera.projectionMatrix() * camera.viewMatrix();
+    m_litProgram.setMat4("u_viewProj", viewProj);
+    m_litProgram.setMat4("u_lightViewProj", m_lightViewProj);
+    m_litProgram.setVec3("u_cameraPosition", camera.position());
+
+    const glm::vec3 sunDirection = glm::normalize(scene.sun().direction);
+    m_litProgram.setVec3("u_sunDirection", sunDirection);
+    m_litProgram.setVec3("u_sunColor", scene.sun().color);
+    m_litProgram.setFloat("u_sunIntensity", scene.sun().intensity);
+    m_litProgram.setVec3("u_ambientColor", m_ambientColor);
+    m_litProgram.setFloat("u_ambientIntensity", m_ambientIntensity);
+    m_litProgram.setFloat("u_gamma", m_gamma);
+    m_litProgram.setFloat("u_fogDensity", m_fogDensity);
+    m_litProgram.setVec3("u_fogColor", m_fogColor);
+    m_litProgram.setInt("u_fogEnabled", m_preset.fog ? 1 : 0);
+    m_litProgram.setInt("u_shadowsEnabled", m_preset.shadows ? 1 : 0);
+    m_litProgram.setFloat("u_shadowTexelSize",
+                          m_shadowSize > 0 ? 1.0f / static_cast<float>(m_shadowSize) : 0.0f);
+
+    // Point lights: nearest to the camera first so a reduced budget keeps the
+    // lights the player can actually see.
+    std::vector<const PointLight*> lights;
+    for (const PointLight& light : scene.pointLights()) {
+        lights.push_back(&light);
+    }
+    std::sort(lights.begin(), lights.end(), [&camera](const PointLight* a, const PointLight* b) {
+        const float da = glm::dot(a->position - camera.position(), a->position - camera.position());
+        const float db = glm::dot(b->position - camera.position(), b->position - camera.position());
+        return da < db;
+    });
+    const int lightCount =
+        std::min<int>(static_cast<int>(lights.size()), m_preset.maxPointLights);
+    m_litProgram.setInt("u_pointLightCount", lightCount);
+    for (int i = 0; i < lightCount; ++i) {
+        char name[64];
+        std::snprintf(name, sizeof(name), "u_pointLightPosition[%d]", i);
+        m_litProgram.setVec3(name, lights[static_cast<size_t>(i)]->position);
+        std::snprintf(name, sizeof(name), "u_pointLightColor[%d]", i);
+        m_litProgram.setVec3(name, lights[static_cast<size_t>(i)]->color *
+                                       lights[static_cast<size_t>(i)]->intensity);
+        std::snprintf(name, sizeof(name), "u_pointLightRadius[%d]", i);
+        m_litProgram.setFloat(name, lights[static_cast<size_t>(i)]->radius);
+    }
+
+    m_litProgram.setInt("u_albedo", 0);
+    m_litProgram.setInt("u_shadowMap", 1);
+
+    if (m_shadowTexture) {
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, m_shadowTexture);
+        glActiveTexture(GL_TEXTURE0);
+    }
+
+    const Frustum frustum = camera.frustum();
+    int drawCalls = 0;
+    int triangles = 0;
+    int culled = 0;
+
+    for (const Entity& entity : scene.entities()) {
+        if (!entity.hasMesh || !entity.renderer.visible) continue;
+        if (!frustum.intersectsSphere(entity.worldBoundsCenter, entity.worldBoundsRadius)) {
+            ++culled;
+            continue;
+        }
+        const Material& material = scene.material(entity.renderer.material);
+        m_litProgram.setMat4("u_model", entity.transform.matrix());
+        m_litProgram.setMat3(
+            "u_normalMatrix",
+            glm::inverseTranspose(glm::mat3(entity.transform.matrix())));
+        m_litProgram.setVec3("u_tint", material.tint);
+        m_litProgram.setVec3("u_emissive", material.emissive);
+        m_litProgram.setFloat("u_roughness", material.roughness);
+        m_litProgram.setFloat("u_specular", material.specular);
+        m_litProgram.setFloat("u_uvScale", material.uvScale);
+
+        const Texture& albedo = m_resources.texture(material.albedoTexture);
+        albedo.bind(0);
+        const Mesh& mesh = m_resources.mesh(entity.renderer.mesh);
+        mesh.draw();
+        ++drawCalls;
+        triangles += static_cast<int>(mesh.indexCount() / 3);
+    }
+
+    stats.setDrawCalls(drawCalls);
+    stats.setTriangles(triangles);
+    stats.setEntitiesDrawn(drawCalls);
+    stats.setEntitiesCulled(culled);
+}
+
+void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_t mesh,
+                               uint32_t material, const glm::mat4& viewSpaceTransform,
+                               bool clearDepth) {
+    const Mesh& weaponMesh = m_resources.mesh(mesh);
+    if (!weaponMesh.valid()) return;
+
+    if (clearDepth) glClear(GL_DEPTH_BUFFER_BIT);
+    m_litProgram.use();
+    const glm::mat4 view = camera.viewMatrix();
+    m_litProgram.setMat4("u_viewProj", camera.projectionMatrix() * view);
+    m_litProgram.setMat4("u_lightViewProj", m_lightViewProj);
+    m_litProgram.setVec3("u_cameraPosition", camera.position());
+    m_litProgram.setVec3("u_sunDirection", glm::normalize(scene.sun().direction));
+    m_litProgram.setVec3("u_sunColor", scene.sun().color);
+    m_litProgram.setFloat("u_sunIntensity", scene.sun().intensity);
+    m_litProgram.setVec3("u_ambientColor", m_ambientColor);
+    m_litProgram.setFloat("u_ambientIntensity", m_ambientIntensity + 0.15f);
+    m_litProgram.setFloat("u_gamma", m_gamma);
+    m_litProgram.setInt("u_fogEnabled", 0);
+    m_litProgram.setInt("u_shadowsEnabled", 0);
+    m_litProgram.setInt("u_pointLightCount", 0);
+
+    const Material& weaponMaterial = scene.material(material);
+    const glm::mat4 model = glm::inverse(view) * viewSpaceTransform;
+    m_litProgram.setMat4("u_model", model);
+    m_litProgram.setMat3("u_normalMatrix", glm::inverseTranspose(glm::mat3(model)));
+    m_litProgram.setVec3("u_tint", weaponMaterial.tint);
+    m_litProgram.setVec3("u_emissive", weaponMaterial.emissive);
+    m_litProgram.setFloat("u_roughness", weaponMaterial.roughness);
+    m_litProgram.setFloat("u_specular", weaponMaterial.specular);
+    m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
+    m_resources.texture(weaponMaterial.albedoTexture).bind(0);
+    weaponMesh.draw();
+}
+
+void Renderer::renderFrame(const Scene& scene, const Camera& camera, FrameStats& stats) {
+    m_sunDirectionForSky = scene.sun().direction;
+    updateLightMatrices(scene, camera);
+    renderShadowPass(scene, stats);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(0, 0, m_viewportWidth, m_viewportHeight);
+    glClearColor(m_fogColor.r, m_fogColor.g, m_fogColor.b, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    renderSkyPass(camera);
+    renderGeometryPass(scene, camera, stats);
+
+    m_lastDrawCalls = stats.drawCalls();
+}
+
+} // namespace sf

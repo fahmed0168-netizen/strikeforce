@@ -1,0 +1,800 @@
+#include "GameApp.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+#include <glad/gl.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "Core/FileSystem.h"
+#include "Core/Log.h"
+#include "Core/Math.h"
+#include "Game/MapBuilder.h"
+
+namespace sf {
+namespace {
+
+constexpr float kLookSmoothing = 26.0f;
+
+// Milestone 3 combat can be compiled out so a build can ship the earlier
+// milestone's behaviour unchanged.
+#if defined(SF_ENABLE_COMBAT)
+constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
+#else
+constexpr bool kCombatEnabled = true;
+#endif
+
+std::string formatFloat(float value, int decimals = 1) {
+    char buffer[64];
+    std::snprintf(buffer, sizeof(buffer), "%.*f", decimals, static_cast<double>(value));
+    return buffer;
+}
+
+} // namespace
+
+bool GameApp::initialize(const AppOptions& options) {
+    m_options = options;
+
+    WindowConfig config;
+    config.width = options.width;
+    config.height = options.height;
+    config.title = kCombatEnabled ? "STRIKEFORCE - Milestone 3" : "STRIKEFORCE - Milestone 2";
+    config.vsync = options.vsync;
+    config.msaaSamples = options.msaa;
+    config.fullscreen = options.fullscreen;
+
+    std::string error;
+    if (!m_window.create(config, &error)) {
+        SF_ERROR("Window creation failed: %s", error.c_str());
+        return false;
+    }
+    SF_INFO("Window created: %dx%d (headless=%s)", m_window.width(), m_window.height(),
+            m_window.isHeadless() ? "yes" : "no");
+
+    if (!m_renderer.init(m_window, &error)) {
+        SF_ERROR("Renderer initialisation failed: %s", error.c_str());
+        return false;
+    }
+    if (!m_overlay.init(&error)) {
+        SF_ERROR("Overlay initialisation failed: %s", error.c_str());
+        return false;
+    }
+
+    const QualityPreset* preset = qualityPresetByName(options.qualityPreset);
+    if (!preset) {
+        SF_WARN("Unknown quality preset '%s'; available: %s", options.qualityPreset.c_str(),
+                qualityPresetNames().c_str());
+        preset = qualityPresetByName("MEDIUM");
+    }
+    if (preset && !m_renderer.applyPreset(*preset, &error)) {
+        SF_ERROR("Could not apply the quality preset: %s", error.c_str());
+        return false;
+    }
+
+    const SpawnPoint spawn = buildTestArena(m_scene, m_renderer.resources(), m_world,
+                                            m_renderer.preset().anisotropy, &m_arenaHandles);
+
+    if (kCombatEnabled) {
+        if (!m_weaponDatabase.loadDefault(&error)) {
+            SF_ERROR("Weapon data could not be loaded: %s", error.c_str());
+            return false;
+        }
+        m_arsenal.reset(m_weaponDatabase);
+        m_arsenal.equipById("rifle");
+
+        m_combat.buildTargets(m_scene, m_arenaHandles.boxMesh, m_arenaHandles.targetMaterial,
+                              {glm::vec3(-9.0f, 0.0f, 12.0f), glm::vec3(-12.0f, 0.0f, 14.0f),
+                               glm::vec3(-15.0f, 0.0f, 11.0f), glm::vec3(-11.0f, 0.0f, 17.0f)});
+
+        if (!m_lines.init(&error)) {
+            SF_ERROR("Line renderer initialisation failed: %s", error.c_str());
+            return false;
+        }
+    }
+
+    m_player.configure(PlayerConfig());
+    m_player.setWorld(&m_world);
+    m_player.spawn(spawn.feetPosition, spawn.yawDegrees, spawn.pitchDegrees);
+    m_previousEyePosition = m_player.eyePosition();
+    m_previousYawDegrees = m_player.yaw();
+    m_previousPitchDegrees = m_player.pitch();
+
+    m_camera.setPerspective(m_fieldOfView, m_window.aspect(), 0.05f, 400.0f);
+    m_camera.setPosition(m_player.eyePosition());
+    m_camera.setAngles(m_player.yaw(), m_player.pitch());
+
+    m_console.setCommandHandler(
+        [this](const std::string& command, const std::string& arguments, std::string* output) {
+            return executeConsoleCommand(command, arguments, output);
+        });
+    Log::addSink([this](const std::string& line) {
+        if (m_console.isOpen()) m_console.addLine(line);
+    });
+
+    if (!m_window.isHeadless()) {
+        m_window.setCursorCaptured(true);
+        m_cursorCaptured = true;
+    }
+
+    m_lastFrameSeconds = nowSeconds();
+    SF_INFO("STRIKEFORCE Milestone 3 ready. Controls: WASD move, mouse look, Shift sprint, "
+            "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-5 weapon, Q/E cycle, "
+            "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
+    return true;
+}
+
+void GameApp::shutdown() {
+    if (kCombatEnabled) m_lines.shutdown();
+    m_overlay.shutdown();
+    m_renderer.shutdown();
+    m_window.destroy();
+}
+
+void GameApp::processInput(double frameDelta) {
+    Input& input = m_window.input();
+
+    if (input.keyPressed(Key::Escape)) {
+        if (m_console.isOpen()) {
+            m_console.close();
+        } else if (m_cursorCaptured) {
+            m_window.setCursorCaptured(false);
+            m_cursorCaptured = false;
+            m_pendingLookX = 0.0f;
+            m_pendingLookY = 0.0f;
+            SF_INFO("Mouse released. Click the window to capture it again.");
+        } else {
+            m_window.requestClose();
+            m_running = false;
+        }
+    }
+
+    if (input.keyPressed(Key::Grave)) {
+        m_console.toggle();
+        if (m_console.isOpen() && m_cursorCaptured) {
+            m_window.setCursorCaptured(false);
+            m_cursorCaptured = false;
+        }
+    }
+
+    if (m_console.isOpen()) {
+        for (unsigned int codepoint : input.typedCharacters()) {
+            m_console.handleCharacter(codepoint);
+        }
+        if (input.keyPressed(Key::Backspace)) m_console.handleKey(Key::Backspace);
+        if (input.keyPressed(Key::Enter)) m_console.handleKey(Key::Enter);
+        return;
+    }
+
+    if (!m_cursorCaptured && input.mousePressed(0) && !m_window.isHeadless()) {
+        m_window.setCursorCaptured(true);
+        m_cursorCaptured = true;
+    }
+
+    if (input.keyPressed(Key::F1)) {
+        const QualityPreset* preset = qualityPresetByName("LOW");
+        std::string error;
+        if (preset) m_renderer.applyPreset(*preset, &error);
+    }
+    if (input.keyPressed(Key::F2)) {
+        const QualityPreset* preset = qualityPresetByName("MEDIUM");
+        std::string error;
+        if (preset) m_renderer.applyPreset(*preset, &error);
+    }
+    if (input.keyPressed(Key::F3)) {
+        const QualityPreset* preset = qualityPresetByName("HIGH");
+        std::string error;
+        if (preset) m_renderer.applyPreset(*preset, &error);
+    }
+    if (input.keyPressed(Key::F4)) {
+        m_showDebugOverlay = !m_showDebugOverlay;
+    }
+    if (input.keyPressed(Key::F11)) {
+        m_window.setFullscreen(!m_window.fullscreen());
+    }
+    if (input.keyPressed(Key::F12)) {
+        captureScreenshot("screenshot");
+    }
+
+    if (kCombatEnabled) {
+        if (input.keyPressed(Key::R)) m_arsenal.startReload();
+        if (input.keyPressed(Key::Digit1)) m_arsenal.equipById("pistol");
+        if (input.keyPressed(Key::Digit2)) m_arsenal.equipById("rifle");
+        if (input.keyPressed(Key::Digit3)) m_arsenal.equipById("smg");
+        if (input.keyPressed(Key::Digit4)) m_arsenal.equipById("shotgun");
+        if (input.keyPressed(Key::Digit5)) m_arsenal.equipById("sniper");
+        if (input.keyPressed(Key::Q)) m_arsenal.cycleWeapon(-1);
+        if (input.keyPressed(Key::E)) m_arsenal.cycleWeapon(1);
+        if (input.mousePressed(0)) m_triggerEdge = true;
+    }
+
+    if (m_cursorCaptured) {
+        m_pendingLookX += static_cast<float>(input.mouseDeltaX());
+        m_pendingLookY += static_cast<float>(input.mouseDeltaY());
+        // A single absurd delta (a driver hiccup, a stuck cursor, a debugger
+        // pause) must not be able to spin the view: cap the look applied per
+        // frame at a value far above any real mouse movement.
+        const float maxLookPerFrame = 450.0f;
+        m_pendingLookX = clampf(m_pendingLookX, -maxLookPerFrame, maxLookPerFrame);
+        m_pendingLookY = clampf(m_pendingLookY, -maxLookPerFrame, maxLookPerFrame);
+    } else {
+        m_pendingLookX = 0.0f;
+        m_pendingLookY = 0.0f;
+    }
+    (void)frameDelta;
+}
+
+void GameApp::simulate(double stepSeconds) {
+    const float step = static_cast<float>(stepSeconds);
+    const Input& input = m_window.input();
+
+    // Mouse look is smoothed a little so a cheap mouse does not feel twitchy.
+    if (m_pendingLookX != 0.0f || m_pendingLookY != 0.0f) {
+        const float sensitivity = m_sensitivity;
+        const float targetYaw = m_player.yaw() + m_pendingLookX * sensitivity;
+        const float targetPitch = m_player.pitch() - m_pendingLookY * sensitivity;
+        const float smoothedYaw = smoothTowards(m_player.yaw(), targetYaw, kLookSmoothing, step);
+        const float smoothedPitch = clampf(
+            smoothTowards(m_player.pitch(), targetPitch, kLookSmoothing, step), -89.0f, 89.0f);
+        // Looking must never touch movement state: this used to go through
+        // teleport(), which zeroed the velocity every time the mouse moved.
+        m_player.applySmoothedLook(smoothedYaw, smoothedPitch);
+        m_pendingLookX = 0.0f;
+        m_pendingLookY = 0.0f;
+    }
+
+    // Wish direction in world space from the current yaw.
+    const float yawRadians = radiansf(m_player.yaw());
+    const glm::vec3 forward(std::cos(yawRadians), 0.0f, std::sin(yawRadians));
+    const glm::vec3 right(-std::sin(yawRadians), 0.0f, std::cos(yawRadians));
+
+    glm::vec3 wish(0.0f);
+    if (input.keyDown(Key::W)) wish += forward;
+    if (input.keyDown(Key::S)) wish -= forward;
+    if (input.keyDown(Key::D)) wish += right;
+    if (input.keyDown(Key::A)) wish -= right;
+
+    m_playerInput.wishDirection = wish;
+    m_playerInput.sprint = input.keyDown(Key::LeftShift);
+    m_playerInput.jump = input.keyDown(Key::Space);
+    m_playerInput.crouch = input.keyDown(Key::LeftControl) || input.keyDown(Key::C);
+
+    m_previousEyePosition = m_player.eyePosition();
+    m_previousYawDegrees = m_player.yaw();
+    m_previousPitchDegrees = m_player.pitch();
+
+    m_player.update(m_playerInput, step);
+
+    // --- Combat ---
+    if (!kCombatEnabled) {
+        m_combat.update(step, m_scene);
+        return;
+    }
+    m_arsenal.update(step);
+    if (m_muzzleFlash > 0.0f) m_muzzleFlash = std::max(0.0f, m_muzzleFlash - step);
+    m_weaponKick = std::max(0.0f, m_weaponKick - step * 6.0f);
+
+    const Input& rawInput = m_window.input();
+    const bool triggerHeld = rawInput.mouseDown(0) && m_cursorCaptured;
+    const bool triggerPressed = m_triggerEdge && m_cursorCaptured;
+    m_triggerEdge = false;
+
+    const glm::vec3 playerVelocity = m_player.velocity();
+    const float horizontalSpeed =
+        std::sqrt(playerVelocity.x * playerVelocity.x + playerVelocity.z * playerVelocity.z);
+    ShotRequest shot;
+    if (m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot)) {
+        const float yawRadians = radiansf(m_player.yaw());
+        const float pitchRadians = radiansf(m_player.pitch());
+        const glm::vec3 forward(std::cos(yawRadians) * std::cos(pitchRadians),
+                                std::sin(pitchRadians),
+                                std::sin(yawRadians) * std::cos(pitchRadians));
+        const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
+        const glm::vec3 muzzleOffset = CombatSystem::muzzleOffsetFromEye();
+        const glm::vec3 muzzle =
+            m_player.eyePosition() + right * muzzleOffset.x + glm::vec3(0.0f, muzzleOffset.y, 0.0f);
+
+        m_combat.resolveShot(shot, muzzle, forward, m_world, &m_lines);
+        m_muzzleFlash = 0.055f;
+        m_weaponKick = std::min(1.0f, m_weaponKick + 0.35f);
+        // Recoil kicks the view up; the player brings it back down.
+        m_player.setViewAngles(
+            m_player.yaw() + (Arsenal::nextRandom(&m_randomState) - 0.5f) * 0.35f,
+            m_player.pitch() + shot.recoilDegrees);
+    }
+    if (m_arsenal.magazineAmmo() == 0 && !m_arsenal.reloading()) {
+        m_arsenal.startReload();
+    }
+    m_combat.update(step, m_scene);
+
+    // Verification: the capsule must never end a step inside geometry.
+    const float penetration = m_world.deepestPenetration(m_player.feetPosition(),
+                                                         m_player.capsule());
+    m_maxPenetration = std::max(m_maxPenetration, static_cast<double>(penetration));
+}
+
+void GameApp::applyCameraInterpolation(double alpha) {
+    const float t = static_cast<float>(clampf(static_cast<float>(alpha), 0.0f, 1.0f));
+    const glm::vec3 eye = m_previousEyePosition + (m_player.eyePosition() - m_previousEyePosition) * t;
+    const float yaw = m_previousYawDegrees + (m_player.yaw() - m_previousYawDegrees) * t;
+    const float pitch = m_previousPitchDegrees + (m_player.pitch() - m_previousPitchDegrees) * t;
+
+    m_camera.setPosition(eye);
+    m_camera.setAngles(yaw, pitch);
+    m_camera.setAspect(m_window.aspect());
+    m_camera.setFieldOfView(m_fieldOfView);
+}
+
+void GameApp::buildOverlay() {
+    m_overlay.beginFrame();
+    const int width = m_renderer.viewportWidth();
+    const int height = m_renderer.viewportHeight();
+    if (width <= 0 || height <= 0) return;
+
+    const float centerX = static_cast<float>(width) * 0.5f;
+    const float centerY = static_cast<float>(height) * 0.5f;
+    const glm::vec4 crosshairColor(0.90f, 0.95f, 0.98f, 0.85f);
+    // The gap grows with the weapon's cone so the crosshair reads the spread.
+    const glm::vec3 playerVelocity = m_player.velocity();
+    const float speed = std::sqrt(playerVelocity.x * playerVelocity.x +
+                                  playerVelocity.z * playerVelocity.z);
+    const float speedFraction = std::clamp(speed / 7.6f, 0.0f, 1.0f);
+    const float cone = kCombatEnabled ? m_arsenal.current().spreadDegrees +
+                                            m_arsenal.current().moveSpreadDegrees * speedFraction
+                                      : 0.0f;
+    const float gap = 4.0f + cone * 2.4f;
+    const float arm = 6.0f;
+    m_overlay.drawRect(centerX - gap - arm, centerY - 0.5f, arm, 1.0f, crosshairColor);
+    m_overlay.drawRect(centerX + gap, centerY - 0.5f, arm, 1.0f, crosshairColor);
+    m_overlay.drawRect(centerX - 0.5f, centerY - gap - arm, 1.0f, arm, crosshairColor);
+    m_overlay.drawRect(centerX - 0.5f, centerY + gap, 1.0f, arm, crosshairColor);
+
+    // Hit marker.
+    if (kCombatEnabled && m_combat.hitMarkerTimer() > 0.0f) {
+        const glm::vec4 marker = m_combat.lastHitWasHeadshot() ? glm::vec4(1.0f, 0.35f, 0.25f, 0.95f)
+                                                               : glm::vec4(1.0f, 0.95f, 0.85f, 0.9f);
+        const float inner = 5.0f;
+        const float outer = 12.0f;
+        m_overlay.drawRect(centerX + inner, centerY + inner, outer - inner, 1.5f, marker);
+        m_overlay.drawRect(centerX + inner, centerY + inner, 1.5f, outer - inner, marker);
+        m_overlay.drawRect(centerX - outer, centerY + inner, outer - inner, 1.5f, marker);
+        m_overlay.drawRect(centerX - outer, centerY + inner, 1.5f, outer - inner, marker);
+        m_overlay.drawRect(centerX + inner, centerY - outer, outer - inner, 1.5f, marker);
+        m_overlay.drawRect(centerX + outer - 1.5f, centerY - outer, 1.5f, outer - inner, marker);
+        m_overlay.drawRect(centerX - outer, centerY - outer, outer - inner, 1.5f, marker);
+        m_overlay.drawRect(centerX - outer, centerY - outer, 1.5f, outer - inner, marker);
+    }
+
+    if (!m_showDebugOverlay) {
+        m_console.draw(m_overlay, width, height);
+        return;
+    }
+
+    const glm::vec4 titleColor(0.98f, 0.72f, 0.32f, 1.0f);
+    const glm::vec4 textColor(0.86f, 0.90f, 0.94f, 1.0f);
+    const glm::vec4 dimColor(0.68f, 0.74f, 0.80f, 1.0f);
+    const float scale = 0.72f;
+    const float lineHeight = m_overlay.lineHeight(scale) + 2.0f;
+    float y = 10.0f;
+    const float x = 12.0f;
+
+    m_overlay.drawTextShadowed(x, y, titleColor,
+                               kCombatEnabled ? "STRIKEFORCE  MILESTONE 3"
+                                              : "STRIKEFORCE  MILESTONE 2",
+                               scale + 0.28f);
+    y += lineHeight + 4.0f;
+
+    char buffer[256];
+    std::snprintf(buffer, sizeof(buffer), "FPS %.0f   frame %.2f ms   cpu %.2f ms",
+                  m_stats.framesPerSecond(), m_stats.frameMilliseconds(), m_stats.cpuMilliseconds());
+    m_overlay.drawTextShadowed(x, y, textColor, buffer, scale);
+    y += lineHeight;
+
+    std::snprintf(buffer, sizeof(buffer), "draws %d   tris %d   culled %d   shadow draws %d",
+                  m_stats.drawCalls(), m_stats.triangles(), m_stats.entitiesCulled(),
+                  m_stats.shadowDrawCalls());
+    m_overlay.drawTextShadowed(x, y, textColor, buffer, scale);
+    y += lineHeight;
+
+    std::snprintf(buffer, sizeof(buffer), "preset %s   %dx%d   vsync %s",
+                  m_renderer.preset().name.c_str(), width, height,
+                  m_window.vsyncEnabled() ? "on" : "off");
+    m_overlay.drawTextShadowed(x, y, textColor, buffer, scale);
+    y += lineHeight;
+
+    const glm::vec3 feet = m_player.feetPosition();
+    const glm::vec3 velocity = m_player.velocity();
+    std::snprintf(buffer, sizeof(buffer), "state %s   grounded %s   crouched %s   speed %.1f m/s",
+                  playerStateName(m_player.state()), m_player.grounded() ? "yes" : "no",
+                  m_player.crouched() ? "yes" : "no",
+                  std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z));
+    m_overlay.drawTextShadowed(x, y, titleColor, buffer, scale);
+    y += lineHeight;
+
+    std::snprintf(buffer, sizeof(buffer), "feet %.2f %.2f %.2f   vy %.2f   yaw %.0f   pitch %.0f",
+                  feet.x, feet.y, feet.z, velocity.y, m_player.yaw(), m_player.pitch());
+    m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
+    y += lineHeight;
+
+    std::snprintf(buffer, sizeof(buffer), "collision boxes %zu   deepest penetration %.4f m",
+                  m_world.boxCount(), m_world.deepestPenetration(feet, m_player.capsule()));
+    m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
+    y += lineHeight;
+
+    if (!kCombatEnabled) {
+        m_console.draw(m_overlay, width, height);
+        return;
+    }
+
+    const WeaponDefinition& weapon = m_arsenal.current();
+    if (m_arsenal.reloading()) {
+        std::snprintf(buffer, sizeof(buffer), "%s   RELOADING %.0f%%", weapon.displayName.c_str(),
+                      m_arsenal.reloadProgress() * 100.0f);
+    } else {
+        std::snprintf(buffer, sizeof(buffer), "%s   %d / %d   %s", weapon.displayName.c_str(),
+                      m_arsenal.magazineAmmo(), m_arsenal.reserveAmmo(),
+                      fireModeName(weapon.fireMode));
+    }
+    m_overlay.drawTextShadowed(x, y, glm::vec4(1.0f, 0.86f, 0.45f, 1.0f), buffer, scale);
+    y += lineHeight;
+
+    std::snprintf(buffer, sizeof(buffer),
+                  "shots %d   hits %d   headshots %d   kills %d   damage %.0f   targets alive %d",
+                  m_combat.shotsFired(), m_combat.hits(), m_combat.headshots(), m_combat.kills(),
+                  m_combat.totalDamage(), m_combat.aliveTargetCount());
+    m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
+
+    // Ammo block, bottom right.
+    char ammo[64];
+    std::snprintf(ammo, sizeof(ammo), "%d", m_arsenal.magazineAmmo());
+    const float ammoScale = 1.5f;
+    const float ammoWidth = m_overlay.measureTextWidth(ammo, ammoScale);
+    m_overlay.drawTextShadowed(static_cast<float>(width) - ammoWidth - 24.0f,
+                               static_cast<float>(height) - 96.0f,
+                               glm::vec4(1.0f, 0.95f, 0.88f, 1.0f), ammo, ammoScale);
+    char reserve[64];
+    std::snprintf(reserve, sizeof(reserve), "/ %d", m_arsenal.reserveAmmo());
+    m_overlay.drawTextShadowed(static_cast<float>(width) - ammoWidth - 20.0f,
+                               static_cast<float>(height) - 62.0f,
+                               glm::vec4(0.78f, 0.80f, 0.84f, 1.0f), reserve, 0.62f);
+
+    // Kill feed, top right.
+    float feedY = 12.0f;
+    const std::vector<std::string>& feed = m_combat.killFeed();
+    for (auto it = feed.rbegin(); it != feed.rend(); ++it) {
+        const float textWidth = m_overlay.measureTextWidth(*it, 0.62f);
+        m_overlay.drawTextShadowed(static_cast<float>(width) - textWidth - 16.0f, feedY,
+                                   glm::vec4(1.0f, 0.72f, 0.45f, 1.0f), *it, 0.62f);
+        feedY += lineHeight;
+    }
+
+    const char* controls[] = {
+        "WASD move   mouse look   Shift sprint   Space jump   Ctrl or C crouch",
+        "F1 LOW   F2 MEDIUM   F3 HIGH   F4 debug HUD   F11 fullscreen   F12 screenshot",
+        "` console   Esc release mouse / quit",
+        "Milestone 3: data driven weapons, hitscan fire, damage, headshots, reload and targets.",
+    };
+    float hintY = static_cast<float>(height) - 12.0f - lineHeight * 4.0f;
+    for (const char* line : controls) {
+        m_overlay.drawTextShadowed(x, hintY, dimColor, line, 0.62f);
+        hintY += lineHeight;
+    }
+
+    m_console.draw(m_overlay, width, height);
+}
+
+void GameApp::drawFrame() {
+    m_renderer.setViewport(m_window.width(), m_window.height());
+    m_stats.beginFrame(nowSeconds());
+    m_renderer.renderFrame(m_scene, m_camera, m_stats);
+    if (!kCombatEnabled) {
+        buildOverlay();
+        m_overlay.render(m_renderer.viewportWidth(), m_renderer.viewportHeight());
+        m_stats.endFrame();
+        return;
+    }
+    m_lines.render(m_camera);
+
+    // Held weapon: three boxes (body, barrel, magazine) placed in view space
+    // after the depth buffer is cleared, so it never clips into the world.
+    const bool heavy = m_arsenal.current().category == "machine_gun" ||
+                       m_arsenal.current().category == "sniper_rifle";
+    const float kick = m_weaponKick * 0.035f;
+    const glm::vec3 base(0.26f, -0.23f + kick * 0.4f, -0.62f + kick);
+
+    glm::mat4 body(1.0f);
+    body = glm::translate(body, base);
+    body = glm::scale(body, heavy ? glm::vec3(0.075f, 0.095f, 0.40f)
+                                  : glm::vec3(0.06f, 0.08f, 0.32f));
+    m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                               m_arenaHandles.weaponMaterial, body, true);
+
+    glm::mat4 barrel(1.0f);
+    barrel = glm::translate(barrel, base + glm::vec3(0.0f, 0.015f, heavy ? -0.30f : -0.24f));
+    barrel = glm::scale(barrel, glm::vec3(0.028f, 0.028f, heavy ? 0.30f : 0.22f));
+    m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                               m_arenaHandles.weaponMaterial, barrel, false);
+
+    glm::mat4 magazine(1.0f);
+    magazine = glm::translate(magazine, base + glm::vec3(0.0f, -0.075f, 0.02f));
+    magazine = glm::scale(magazine, glm::vec3(0.045f, 0.10f, 0.06f));
+    magazine = glm::rotate(magazine, glm::radians(12.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                               m_arenaHandles.weaponMaterial, magazine, false);
+
+    if (m_muzzleFlash > 0.0f) {
+        glm::mat4 flash(1.0f);
+        flash = glm::translate(flash, base + glm::vec3(0.0f, 0.015f, heavy ? -0.48f : -0.38f));
+        flash = glm::scale(flash, glm::vec3(0.05f, 0.05f, 0.055f));
+        m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                                   m_arenaHandles.targetMaterial, flash, false);
+    }
+
+    buildOverlay();
+    m_overlay.render(m_renderer.viewportWidth(), m_renderer.viewportHeight());
+    m_stats.endFrame();
+}
+
+bool GameApp::captureScreenshot(const std::string& name) {
+    char filename[256];
+    std::snprintf(filename, sizeof(filename), "%s-%03d.png", name.c_str(), m_captureIndex++);
+    const std::string directory =
+        m_options.screenshotDirectory.empty() ? fsutil::executableDirectory()
+                                              : m_options.screenshotDirectory;
+    if (!directory.empty()) fsutil::ensureDirectory(directory);
+    const std::string path = fsutil::joinPath(directory, filename);
+    if (!m_window.saveScreenshot(path)) {
+        SF_ERROR("Could not write the screenshot %s", path.c_str());
+        return false;
+    }
+    SF_INFO("Screenshot written: %s", path.c_str());
+    return true;
+}
+
+bool GameApp::executeConsoleCommand(const std::string& command, const std::string& arguments,
+                                    std::string* output) {
+    auto setOutput = [output](const std::string& text) {
+        if (output) *output = text;
+    };
+
+    if (command == "help") {
+        setOutput("commands: help, preset <low|medium|high>, vsync <on|off>, sensitivity <deg/px>, "
+                  "fov <degrees>, stats, pos, screenshot, quit");
+        return true;
+    }
+    if (command == "preset") {
+        const QualityPreset* preset = qualityPresetByName(arguments);
+        if (!preset) {
+            setOutput("unknown preset; available: " + qualityPresetNames());
+            return true;
+        }
+        std::string error;
+        if (!m_renderer.applyPreset(*preset, &error)) setOutput(error);
+        return true;
+    }
+    if (command == "vsync") {
+        const bool enabled = arguments != "off" && arguments != "0" && arguments != "false";
+        m_window.setVsync(enabled);
+        setOutput(enabled ? "vsync on" : "vsync off");
+        return true;
+    }
+    if (command == "sensitivity") {
+        const float value = static_cast<float>(std::atof(arguments.c_str()));
+        if (value > 0.0f) m_sensitivity = clampf(value, 0.01f, 0.6f);
+        setOutput("sensitivity " + formatFloat(m_sensitivity, 3));
+        return true;
+    }
+    if (command == "fov") {
+        const float value = static_cast<float>(std::atof(arguments.c_str()));
+        if (value > 0.0f) m_fieldOfView = clampf(value, 60.0f, 110.0f);
+        setOutput("fov " + formatFloat(m_fieldOfView));
+        return true;
+    }
+    if (command == "stats") {
+        char buffer[256];
+        std::snprintf(buffer, sizeof(buffer),
+                      "fps %.1f frame %.2f ms cpu %.2f ms draws %d tris %d", m_stats.framesPerSecond(),
+                      m_stats.frameMilliseconds(), m_stats.cpuMilliseconds(), m_stats.drawCalls(),
+                      m_stats.triangles());
+        setOutput(buffer);
+        return true;
+    }
+    if (command == "pos") {
+        const glm::vec3 feet = m_player.feetPosition();
+        char buffer[200];
+        std::snprintf(buffer, sizeof(buffer),
+                      "feet %.2f %.2f %.2f yaw %.1f pitch %.1f state %s grounded %s", feet.x, feet.y,
+                      feet.z, m_player.yaw(), m_player.pitch(), playerStateName(m_player.state()),
+                      m_player.grounded() ? "yes" : "no");
+        setOutput(buffer);
+        return true;
+    }
+    if (command == "screenshot") {
+        setOutput(captureScreenshot("screenshot") ? "screenshot written" : "screenshot failed");
+        return true;
+    }
+    if (command == "quit") {
+        m_running = false;
+        m_window.requestClose();
+        return true;
+    }
+    setOutput("unknown command '" + command + "', try help");
+    return false;
+}
+
+void GameApp::applyScriptedInput(double simulatedTime) {
+    Input& input = m_window.input();
+
+    // Walk forward from the spawn, up the three steps, across the deck and into
+    // the back wall. Timing is in simulated seconds, so the tour behaves the
+    // same no matter how fast the frames arrive.
+    const bool walking = simulatedTime >= 0.5 && simulatedTime < 4.0;
+    input.injectKey(Key::W, walking);
+
+    // Jump while standing on the deck.
+    input.injectKey(Key::Space, simulatedTime >= 4.05 && simulatedTime < 4.35);
+
+    // Crouch afterwards.
+    input.injectKey(Key::LeftControl, simulatedTime >= 4.7 && simulatedTime < 5.9);
+
+    // Mouse look regression: feed the input layer real cursor positions the way
+    // a driver reports them while the cursor is captured, and sweep across the
+    // screen. Before the fix this drove the pitch to the bottom clamp.
+    if (simulatedTime >= 0.6 && simulatedTime < 1.9) {
+        const double sweep = (simulatedTime - 0.6) / 1.3; // 0..1
+        input.onMouseMove(320.0 + sweep * 640.0, 700.0 - sweep * 340.0);
+    }
+
+    // Combat sequence: stand on the firing line and shoot the practice targets.
+    if (simulatedTime >= 7.9 && simulatedTime < 8.02) {
+        m_player.teleport(glm::vec3(-2.0f, 0.0f, 19.0f), -150.0f, -1.0f);
+        m_previousEyePosition = m_player.eyePosition();
+        m_previousYawDegrees = -150.0f;
+        m_previousPitchDegrees = -1.0f;
+    }
+    const bool firing = simulatedTime >= 8.2 && simulatedTime < 9.6;
+    input.onMouseButton(0, firing);
+    if (firing) {
+        // Compensate the recoil kick the way a player would, so the tour keeps
+        // the target in the sights while holding the trigger.
+        m_player.setViewAngles(-153.4f, -4.4f);
+        m_previousYawDegrees = -153.4f;
+        m_previousPitchDegrees = -4.4f;
+    }
+    if (simulatedTime >= 9.9 && simulatedTime < 10.05) {
+        input.injectKey(Key::R, true);
+    } else {
+        input.injectKey(Key::R, false);
+    }
+}
+
+int GameApp::run(const AppOptions& options) {
+    if (!initialize(options)) {
+        shutdown();
+        return 1;
+    }
+
+    const bool scripted = options.captureFrames > 0;
+    m_captureActive = scripted;
+    if (scripted) {
+        // The scripted tour has no window manager, so treat the mouse as
+        // captured and drive the trigger directly.
+        m_cursorCaptured = true;
+    }
+
+    // The tour only chooses the view direction for each capture so the shot
+    // shows the level; position, state and collision numbers come from the
+    // running simulation.
+    CaptureShot shots[] = {
+        {0.40, "01-standing", -1, 9999.0f, 9999.0f, false},
+        {1.85, "01b-mouse-sweep", -1, 9999.0f, 9999.0f, false},
+        {2.20, "02-climbed-steps", -1, 9999.0f, 9999.0f, false},
+        {3.90, "03-blocked-by-wall", -1, 9999.0f, 9999.0f, false},
+        {4.25, "04-jumping", -1, 40.0f, -10.0f, false},
+        {5.70, "05-crouched", -1, 130.0f, -6.0f, false},
+        {6.40, "06-preset-low", 0, 150.0f, -12.0f, false},
+        {7.10, "07-preset-high", 2, 150.0f, -12.0f, false},
+        {8.60, "08-firing", -1, 9999.0f, 9999.0f, false},
+        {9.60, "09-kill-feed", -1, 9999.0f, 9999.0f, false},
+        {10.60, "10-reload", -1, 9999.0f, 9999.0f, false},
+    };
+
+    while (m_running && !m_window.shouldClose()) {
+        m_window.pollEvents();
+
+        const double now = nowSeconds();
+        double frameDelta = now - m_lastFrameSeconds;
+        m_lastFrameSeconds = now;
+        if (frameDelta <= 0.0) frameDelta = 1.0 / 60.0;
+
+        if (scripted) {
+            applyScriptedInput(m_captureTime);
+        }
+        processInput(frameDelta);
+
+        const int steps = m_fixedClock.advance(frameDelta);
+        for (int i = 0; i < steps; ++i) {
+            simulate(m_fixedClock.step());
+            if (scripted) m_captureTime += m_fixedClock.step();
+        }
+        applyCameraInterpolation(m_fixedClock.alpha());
+        drawFrame();
+
+        if (scripted) {
+            for (CaptureShot& shot : shots) {
+                if (shot.fired || m_captureTime < shot.time) continue;
+                if (!kCombatEnabled && shot.time > 7.5) {
+                    shot.fired = true;
+                    continue;
+                }
+                shot.fired = true;
+                if (shot.yawDegrees < 9000.0f) {
+                    m_player.setViewAngles(shot.yawDegrees, shot.pitchDegrees);
+                    m_previousYawDegrees = shot.yawDegrees;
+                    m_previousPitchDegrees = shot.pitchDegrees;
+                    applyCameraInterpolation(1.0);
+                }
+                if (shot.presetIndex >= 0) {
+                    static const char* kPresetNames[] = {"LOW", "MEDIUM", "HIGH"};
+                    const QualityPreset* preset =
+                        qualityPresetByName(kPresetNames[shot.presetIndex]);
+                    std::string presetError;
+                    if (preset) m_renderer.applyPreset(*preset, &presetError);
+                }
+                drawFrame();
+                char statsLine[320];
+                const glm::vec3 feet = m_player.feetPosition();
+                std::snprintf(statsLine, sizeof(statsLine),
+                              "shot %s t=%.2fs: state %s grounded %s crouched %s feet %.2f %.2f "
+                              "%.2f speed %.2f draws %d tris %d shadow draws %d preset %s "
+                              "penetration %.4f",
+                              shot.name, m_captureTime, playerStateName(m_player.state()),
+                              m_player.grounded() ? "yes" : "no", m_player.crouched() ? "yes" : "no",
+                              feet.x, feet.y, feet.z,
+                              std::sqrt(m_player.velocity().x * m_player.velocity().x +
+                                        m_player.velocity().z * m_player.velocity().z),
+                              m_stats.drawCalls(), m_stats.triangles(), m_stats.shadowDrawCalls(),
+                              m_renderer.preset().name.c_str(),
+                              m_world.deepestPenetration(feet, m_player.capsule()));
+                char combatLine[256];
+                std::snprintf(combatLine, sizeof(combatLine),
+                              "  combat: shots %d hits %d headshots %d kills %d damage %.0f "
+                              "ammo %d/%d weapon %s",
+                              m_combat.shotsFired(), m_combat.hits(), m_combat.headshots(),
+                              m_combat.kills(), m_combat.totalDamage(), m_arsenal.magazineAmmo(),
+                              m_arsenal.reserveAmmo(), m_arsenal.current().id.c_str());
+                SF_INFO("%s", combatLine);
+                SF_INFO("%s", statsLine);
+                captureScreenshot(shot.name);
+            }
+        }
+
+        m_window.swapBuffers();
+        ++m_framesRendered;
+
+        if (scripted && (m_captureTime >= options.captureSeconds ||
+                         m_framesRendered >= options.captureFrames)) {
+            break;
+        }
+    }
+
+    if (scripted) {
+        char summary[320];
+        std::snprintf(summary, sizeof(summary),
+                      "RENDER_CHECK_OK frames=%d simulated=%.2fs avg_fps=%.1f draws=%d tris=%d "
+                      "max_penetration=%.5fm collision_boxes=%zu final_feet=%.2f,%.2f,%.2f",
+                      m_framesRendered, m_captureTime, m_stats.framesPerSecond(), m_stats.drawCalls(),
+                      m_stats.triangles(), m_maxPenetration, m_world.boxCount(),
+                      m_player.feetPosition().x, m_player.feetPosition().y,
+                      m_player.feetPosition().z);
+        SF_INFO("%s", summary);
+        std::printf("%s\n", summary);
+    }
+
+    shutdown();
+    return 0;
+}
+
+} // namespace sf

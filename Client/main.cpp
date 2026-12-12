@@ -1,0 +1,94 @@
+// STRIKEFORCE client entry point.
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+
+#include "Core/FileSystem.h"
+#include "Core/Log.h"
+#include "Game/GameApp.h"
+
+namespace {
+
+void printUsage() {
+    std::printf("STRIKEFORCE - Milestone 1\n"
+                "  --width <px>        window width (default 1280)\n"
+                "  --height <px>       window height (default 720)\n"
+                "  --msaa <0|2|4>      multisample count requested at startup (default 4)\n"
+                "  --preset <name>     LOW, MEDIUM or HIGH (default MEDIUM)\n"
+                "  --fullscreen        start fullscreen\n"
+                "  --no-vsync          disable vertical sync\n"
+                "  --capture-frames N  run the scripted verification pass and exit\n"
+                "  --capture-dir PATH  where the verification screenshots are written\n"
+                "  --capture-seconds S length of the scripted verification pass\n");
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    sf::AppOptions options;
+
+    for (int i = 1; i < argc; ++i) {
+        const std::string argument = argv[i];
+        auto nextValue = [&](const char* name) -> const char* {
+            if (i + 1 >= argc) {
+                std::fprintf(stderr, "%s needs a value\n", name);
+                return nullptr;
+            }
+            return argv[++i];
+        };
+
+        if (argument == "--width") {
+            const char* value = nextValue("--width");
+            if (!value) return 2;
+            options.width = std::atoi(value);
+        } else if (argument == "--height") {
+            const char* value = nextValue("--height");
+            if (!value) return 2;
+            options.height = std::atoi(value);
+        } else if (argument == "--msaa") {
+            const char* value = nextValue("--msaa");
+            if (!value) return 2;
+            options.msaa = std::atoi(value);
+        } else if (argument == "--preset") {
+            const char* value = nextValue("--preset");
+            if (!value) return 2;
+            options.qualityPreset = value;
+        } else if (argument == "--fullscreen") {
+            options.fullscreen = true;
+        } else if (argument == "--no-vsync") {
+            options.vsync = false;
+        } else if (argument == "--capture-frames") {
+            const char* value = nextValue("--capture-frames");
+            if (!value) return 2;
+            options.captureFrames = std::atoi(value);
+        } else if (argument == "--capture-seconds") {
+            const char* value = nextValue("--capture-seconds");
+            if (!value) return 2;
+            options.captureSeconds = std::atof(value);
+        } else if (argument == "--capture-dir") {
+            const char* value = nextValue("--capture-dir");
+            if (!value) return 2;
+            options.screenshotDirectory = value;
+        } else if (argument == "--help" || argument == "-h") {
+            printUsage();
+            return 0;
+        } else {
+            std::fprintf(stderr, "Unknown argument: %s\n", argument.c_str());
+            printUsage();
+            return 2;
+        }
+    }
+
+    const std::string logPath =
+        sf::fsutil::joinPath(sf::fsutil::executableDirectory(), "strikeforce-log.txt");
+    sf::Log::init(logPath);
+    SF_INFO("STRIKEFORCE %s starting (log: %s)", "0.1.0-milestone1", logPath.c_str());
+    SF_INFO("Asset root: %s", sf::fsutil::assetRoot().c_str());
+
+    sf::GameApp app;
+    const int exitCode = app.run(options);
+    SF_INFO("STRIKEFORCE exiting with code %d", exitCode);
+    sf::Log::shutdown();
+    return exitCode;
+}

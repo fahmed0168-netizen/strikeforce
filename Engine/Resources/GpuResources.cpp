@@ -1,0 +1,42 @@
+#include "Resources/GpuResources.h"
+
+#include "Core/Log.h"
+
+namespace sf {
+
+GpuResources::~GpuResources() { clear(); }
+
+uint32_t GpuResources::addMesh(const MeshData& data) {
+    auto mesh = std::make_unique<Mesh>();
+    if (!mesh->upload(data)) {
+        SF_ERROR("Failed to upload mesh");
+    }
+    m_meshes.push_back(std::move(mesh));
+    return static_cast<uint32_t>(m_meshes.size() - 1);
+}
+
+uint32_t GpuResources::addTexture(const TextureData& data, bool useAnisotropy) {
+    auto texture = std::make_unique<Texture>();
+    if (!texture->upload(data, true, useAnisotropy)) {
+        SF_ERROR("Failed to upload texture");
+    }
+    m_textures.push_back(std::move(texture));
+    return static_cast<uint32_t>(m_textures.size() - 1);
+}
+
+const Mesh& GpuResources::mesh(uint32_t index) const {
+    static const Mesh empty;
+    return index < m_meshes.size() ? *m_meshes[index] : empty;
+}
+
+const Texture& GpuResources::texture(uint32_t index) const {
+    static const Texture empty;
+    return index < m_textures.size() ? *m_textures[index] : empty;
+}
+
+void GpuResources::clear() {
+    m_meshes.clear();
+    m_textures.clear();
+}
+
+} // namespace sf
