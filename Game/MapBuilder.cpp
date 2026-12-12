@@ -166,6 +166,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
         textures::asphalt(1024, 1337u, glm::vec3(0.165f, 0.163f, 0.168f)), useAnisotropy);
     floor.roughness = 0.95f;
     floor.specular = 0.05f;
+    floor.bumpStrength = 0.40f;
     floor.uvScale = 6.0f;
     materials->floor = scene.addMaterial(floor);
 }
@@ -175,6 +176,7 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
         textures::brick(1024, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)), useAnisotropy);
     wall.roughness = 0.90f;
     wall.specular = 0.08f;
+    wall.bumpStrength = 0.22f;
     wall.uvScale = 7.0f;
     materials->wall = scene.addMaterial(wall);
 }
@@ -363,7 +365,7 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
             textures::gunmetal(512, 31337u), useAnisotropy);
         weapon.roughness = 0.54f;
         weapon.specular = 0.28f;
-        weapon.tint = glm::vec3(0.62f, 0.63f, 0.66f);
+        weapon.tint = glm::vec3(0.45f, 0.46f, 0.50f);
         weapon.uvScale = 6.0f;
         const uint32_t weaponMaterial = scene.addMaterial(weapon);
 
@@ -550,7 +552,7 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
             for (int beam = 0; beam < 5; ++beam) {
                 const float z = -18.4f + 2.3f * static_cast<float>(beam);
                 addDecor(scene, meshes, materials.metal, glm::vec3(centreX, wallHeight - 0.16f, z),
-                         glm::vec3(9.4f, 0.32f, 0.26f), 0.0f, true, "site-beam");
+                         glm::vec3(9.4f, 0.32f, 0.26f), 0.0f, false, "site-beam");
             }
             // Skirting and cornice on the three walls of the room.
             addWallBands(scene, meshes, materials,
@@ -564,12 +566,12 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
             for (int bag = 0; bag < 4; ++bag) {
                 const float x = centreX - 2.4f + 1.6f * static_cast<float>(bag);
                 addDecor(scene, meshes, materials.sandbag,
-                         glm::vec3(x, 0.30f, -8.4f), glm::vec3(1.55f, 0.60f, 0.85f), 0.0f, true,
+                         glm::vec3(x, 0.30f, -8.4f), glm::vec3(1.55f, 0.60f, 0.85f), 0.0f, false,
                          "sandbags");
                 if (bag < 3) {
                     addDecor(scene, meshes, materials.sandbag,
                              glm::vec3(x + 0.8f, 0.85f, -8.4f), glm::vec3(1.55f, 0.55f, 0.80f),
-                             0.0f, true, "sandbags");
+                             0.0f, false, "sandbags");
                 }
             }
         }
@@ -578,35 +580,34 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
         // the inside of a hall with a high roof rather than as open ground.
         const float soffitY = wallHeight - 0.35f;
         addDecor(scene, meshes, materials.wall, glm::vec3(0.0f, soffitY, -halfZ + 1.6f),
-                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, true, "soffit-north");
+                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, false, "soffit-north");
         addDecor(scene, meshes, materials.wall, glm::vec3(0.0f, soffitY, halfZ - 1.6f),
-                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, true, "soffit-south");
+                 glm::vec3(halfX * 2.0f, 0.50f, 3.2f), 0.0f, false, "soffit-south");
         addDecor(scene, meshes, materials.wall, glm::vec3(-halfX + 1.6f, soffitY, 0.0f),
-                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, true, "soffit-west");
+                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, false, "soffit-west");
         addDecor(scene, meshes, materials.wall, glm::vec3(halfX - 1.6f, soffitY, 0.0f),
-                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, true, "soffit-east");
+                 glm::vec3(3.2f, 0.50f, halfZ * 2.0f), 0.0f, false, "soffit-east");
 
         // Roof beams spanning the hall, high enough to walk under.
         for (int beam = 0; beam < 6; ++beam) {
             const float z = -17.0f + 7.0f * static_cast<float>(beam);
             addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, wallHeight - 0.22f, z),
-                     glm::vec3(halfX * 2.0f, 0.34f, 0.30f), 0.0f, true, "roof-beam");
+                     glm::vec3(halfX * 2.0f, 0.34f, 0.30f), 0.0f, false, "roof-beam");
         }
 
         // Pipe runs along both sides and across the roof, with brackets.
         for (int side = -1; side <= 1; side += 2) {
             const float x = side * (halfX - 3.4f);
-            addDecorCylinder(scene, meshes, materials.metal, glm::vec3(x, wallHeight - 0.75f, 0.0f),
-                             glm::vec3(0.30f, halfZ * 1.85f, 0.30f), true, "pipe-run");
-            addDecorCylinder(scene, meshes, materials.hazard,
-                             glm::vec3(x + side * 0.42f, wallHeight - 1.15f, 0.0f),
-                             glm::vec3(0.16f, halfZ * 1.85f, 0.16f), true, "pipe-run");
+            addDecor(scene, meshes, materials.metal, glm::vec3(x, wallHeight - 0.75f, 0.0f),
+                     glm::vec3(0.46f, 0.46f, halfZ * 1.85f), 0.0f, false, "duct-run");
+            addDecor(scene, meshes, materials.hazard,
+                     glm::vec3(x + side * 0.40f, wallHeight - 1.20f, 0.0f),
+                     glm::vec3(0.24f, 0.24f, halfZ * 1.85f), 0.0f, false, "duct-run");
         }
         for (int run = 0; run < 3; ++run) {
             const float z = -14.0f + 14.0f * static_cast<float>(run);
-            addDecorCylinder(scene, meshes, materials.metal,
-                             glm::vec3(0.0f, wallHeight - 0.62f, z),
-                             glm::vec3(0.22f, halfX * 1.9f, 0.22f), true, "pipe-cross");
+            addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, wallHeight - 0.62f, z),
+                     glm::vec3(halfX * 1.9f, 0.34f, 0.34f), 0.0f, false, "duct-cross");
         }
 
         // Skirting and cornice along the perimeter and the mid wall.
@@ -637,17 +638,56 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
                     addDecor(scene, meshes, materials.metal,
                              cover.position + glm::vec3(0.0f, band * cover.scale.y * 0.28f, 0.0f),
                              glm::vec3(cover.scale.x + 0.04f, 0.09f, cover.scale.z + 0.04f),
-                             0.0f, true, "crate-band");
+                             0.0f, false, "crate-band");
                 }
             }
         }
     }
 
+
+        // Covered arcades along both perimeter lanes: pillars carrying a roof,
+        // so the side routes are corridors rather than open ground. Decoration,
+        // so the lane keeps the width it always had.
+        for (int side = -1; side <= 1; side += 2) {
+            const float x = side * (halfX - 3.2f);
+            for (int pillar = 0; pillar < 6; ++pillar) {
+                const float z = -17.5f + 7.0f * static_cast<float>(pillar);
+                addDecor(scene, meshes, materials.metal, glm::vec3(x, 1.85f, z),
+                         glm::vec3(0.44f, 3.70f, 0.44f), 0.0f, false, "arcade-pillar");
+                addDecor(scene, meshes, materials.metal, glm::vec3(x, 3.72f, z),
+                         glm::vec3(0.70f, 0.26f, 0.70f), 0.0f, false, "arcade-capital");
+            }
+            addDecor(scene, meshes, materials.wall,
+                     glm::vec3(x, 3.98f, 0.0f), glm::vec3(3.0f, 0.28f, halfZ * 1.9f), 0.0f, false,
+                     "arcade-roof");
+            // A low parapet on the open side of the arcade.
+            addDecor(scene, meshes, materials.wall,
+                     glm::vec3(x - side * 1.35f, 0.52f, 0.0f),
+                     glm::vec3(0.30f, 1.04f, halfZ * 1.9f), 0.0f, false, "arcade-parapet");
+        }
+
+        // A catwalk over the mid doorway, on four legs, which gives the middle
+        // of the map something above eye level to read.
+        addDecor(scene, meshes, materials.metal, glm::vec3(0.0f, 3.55f, 0.0f),
+                 glm::vec3(14.0f, 0.30f, 2.6f), 0.0f, false, "catwalk");
+        for (int leg = 0; leg < 4; ++leg) {
+            const float x = (leg < 2) ? -6.2f : 6.2f;
+            const float z = (leg % 2 == 0) ? -1.0f : 1.0f;
+            addDecor(scene, meshes, materials.metal, glm::vec3(x, 1.7f, z),
+                     glm::vec3(0.26f, 3.4f, 0.26f), 0.0f, false, "catwalk-leg");
+        }
+        for (int rail = -1; rail <= 1; rail += 2) {
+            addDecor(scene, meshes, materials.hazard, glm::vec3(0.0f, 4.30f, rail * 1.28f),
+                     glm::vec3(14.0f, 0.10f, 0.10f), 0.0f, false, "catwalk-rail");
+            addDecor(scene, meshes, materials.hazard, glm::vec3(0.0f, 3.95f, rail * 1.28f),
+                     glm::vec3(14.0f, 0.08f, 0.08f), 0.0f, false, "catwalk-rail");
+        }
+
     // Lamps light the two sites and the mid.
     addLampPost(scene, world, meshes, materials, glm::vec3(-18.0f, 0.0f, -10.0f));
     addLampPost(scene, world, meshes, materials, glm::vec3(18.0f, 0.0f, -10.0f));
-    addLampPost(scene, world, meshes, materials, glm::vec3(-4.6f, 0.0f, 12.0f));
-    addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, -4.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(-10.5f, 0.0f, 11.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(9.5f, 0.0f, -4.0f));
 
     SpawnPoint spawn;
     spawn.feetPosition = glm::vec3(0.0f, 0.0f, 18.0f);

@@ -383,7 +383,7 @@ TextureData asphalt(int size, uint32_t seed, const glm::vec3& baseColor) {
                                fbm(u * 90.0f, v * 90.0f, seed + 9u, 2) * 0.4f;
             const float speckle = hashCell(x, y, seed + 13u);
             const float patch = fbm(u * 5.0f, v * 5.0f, seed + 3u, 4);
-            float shade = 0.68f + cell * 0.34f + patch * 0.22f;
+            float shade = 0.58f + cell * 0.30f + patch * 0.46f;
             if (speckle > 0.965f) shade += 0.35f;   // a bright stone
             if (speckle < 0.02f) shade -= 0.18f;    // a dark stone
             const glm::vec3 colour = baseColor * shade;
@@ -439,11 +439,11 @@ TextureData gunmetal(int size, uint32_t seed) {
             const float blotch = fbm(u * 9.0f, v * 9.0f, seed + 41u, 4);
             const float pits = fbm(u * 70.0f, v * 70.0f, seed + 77u, 2);
             // Steel is dark, and only the worn patches are bright.
-            float shade = 0.34f + brushed * 0.16f + blotch * 0.22f + pits * 0.10f;
+            float shade = 0.22f + brushed * 0.12f + blotch * 0.16f + pits * 0.08f;
             const float worn = std::clamp((blotch - 0.58f) * 3.2f, 0.0f, 1.0f);
-            shade += worn * 0.62f;
+            shade += worn * 0.34f;
             // Faint warm grime in the pits, so it is not a flat grey.
-            glm::vec3 colour(0.148f, 0.152f, 0.163f);
+            glm::vec3 colour(0.105f, 0.110f, 0.122f);
             colour *= shade;
             const glm::vec3 grime(0.20f, 0.165f, 0.125f);
             colour = colour * (1.0f - worn * 0.35f) + grime * (worn * 0.10f);

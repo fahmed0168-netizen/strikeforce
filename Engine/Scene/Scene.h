@@ -33,6 +33,10 @@ struct Material {
     float roughness = 0.65f;
     float specular = 0.25f;
     float uvScale = 1.0f;
+    /// Strength of the relief derived from the albedo's own detail. Zero means
+    /// a flat surface; 0.3 to 0.5 gives a floor or wall something for the light
+    /// to catch without a normal map or tangents.
+    float bumpStrength = 0.0f;
     glm::vec3 emissive{0.0f};
 };
 

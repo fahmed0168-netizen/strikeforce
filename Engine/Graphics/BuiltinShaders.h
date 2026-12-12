@@ -54,6 +54,7 @@ uniform vec3 u_emissive;
 uniform float u_roughness;
 uniform float u_specular;
 uniform float u_uvScale;
+uniform float u_bumpStrength;
 
 uniform vec3 u_cameraPosition;
 uniform vec3 u_sunDirection;
@@ -102,6 +103,21 @@ float sampleShadow(vec4 lightSpacePosition, float ndotl) {
 void main() {
     vec3 albedo = texture(u_albedo, v_uv * u_uvScale).rgb * u_tint;
     vec3 normal = normalize(v_normal);
+
+    // Relief from the albedo's own detail: the height is the luminance, and the
+    // screen space derivatives of the surface give a tangent frame, so no
+    // tangent attribute and no second texture are needed.
+    if (u_bumpStrength > 0.0) {
+        float height = dot(albedo, vec3(0.299, 0.587, 0.114));
+        vec3 dpdx = dFdx(v_worldPosition);
+        vec3 dpdy = dFdy(v_worldPosition);
+        float dhdx = dFdx(height);
+        float dhdy = dFdy(height);
+        vec3 tangentX = cross(dpdy, normal);
+        vec3 tangentY = cross(normal, dpdx);
+        vec3 gradient = dhdx * tangentX + dhdy * tangentY;
+        normal = normalize(normal - u_bumpStrength * 12.0 * gradient);
+    }
     vec3 viewDirection = normalize(u_cameraPosition - v_worldPosition);
 
     float ndotl = max(dot(normal, -u_sunDirection), 0.0);

@@ -280,6 +280,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         m_litProgram.setFloat("u_roughness", material.roughness);
         m_litProgram.setFloat("u_specular", material.specular);
         m_litProgram.setFloat("u_uvScale", material.uvScale);
+        m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
 
         const Texture& albedo = m_resources.texture(material.albedoTexture);
         albedo.bind(0);
@@ -311,7 +312,7 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setVec3("u_sunColor", scene.sun().color);
     m_litProgram.setFloat("u_sunIntensity", scene.sun().intensity);
     m_litProgram.setVec3("u_ambientColor", m_ambientColor);
-    m_litProgram.setFloat("u_ambientIntensity", m_ambientIntensity + 0.15f);
+    m_litProgram.setFloat("u_ambientIntensity", m_ambientIntensity * 0.75f);
     m_litProgram.setFloat("u_gamma", m_gamma);
     m_litProgram.setInt("u_fogEnabled", 0);
     m_litProgram.setInt("u_shadowsEnabled", 0);
@@ -326,6 +327,7 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_roughness", weaponMaterial.roughness);
     m_litProgram.setFloat("u_specular", weaponMaterial.specular);
     m_litProgram.setFloat("u_uvScale", weaponMaterial.uvScale);
+    m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
     m_resources.texture(weaponMaterial.albedoTexture).bind(0);
     weaponMesh.draw();
 }
