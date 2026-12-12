@@ -72,6 +72,7 @@ set(SF_ENGINE_SOURCES
     Engine/Resources/BuiltinAssets.cpp
     Engine/Renderer/Renderer.cpp
     Engine/Renderer/DebugOverlay.cpp
+    Engine/Renderer/Ui.cpp
     Engine/Scene/Scene.cpp
     Game/PlayerController.cpp
     Game/Weapons.cpp

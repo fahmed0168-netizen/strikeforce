@@ -1,5 +1,7 @@
 #include "Renderer/DebugOverlay.h"
 
+#include <cmath>
+
 #include <cstdio>
 #include <cstring>
 
@@ -124,7 +126,11 @@ void DebugOverlay::drawText(float x, float y, const glm::vec4& color, const std:
     const float atlasWidth = static_cast<float>(hudfont::kAtlasWidth);
     const float atlasHeight = static_cast<float>(hudfont::kAtlasHeight);
 
-    float penX = x;
+    // Snap to whole pixels: a fractional pen makes glyph quads land between
+    // texels, and with linear filtering that pulls a sliver of the neighbouring
+    // atlas cell in as a stray dot.
+    float penX = std::floor(x + 0.5f);
+    const float snappedY = std::floor(y + 0.5f);
     for (char character : text) {
         const HudGlyph* glyph = findGlyph(character);
         if (!glyph) {
@@ -136,17 +142,37 @@ void DebugOverlay::drawText(float x, float y, const glm::vec4& color, const std:
                               hudfont::kFirstCharacter;
             const int column = index % hudfont::kColumns;
             const int row = index / hudfont::kColumns;
-            const float u0 = (static_cast<float>(column) * static_cast<float>(hudfont::kCellWidth)) / atlasWidth;
-            const float v0 = (static_cast<float>(row) * static_cast<float>(hudfont::kCellHeight)) / atlasHeight;
-            const float u1 = u0 + static_cast<float>(hudfont::kCellWidth) / atlasWidth;
-            const float v1 = v0 + static_cast<float>(hudfont::kCellHeight) / atlasHeight;
+            const float halfU = 0.5f / atlasWidth;
+            const float halfV = 0.5f / atlasHeight;
+            const float u0 = (static_cast<float>(column) * static_cast<float>(hudfont::kCellWidth)) / atlasWidth + halfU;
+            const float v0 = (static_cast<float>(row) * static_cast<float>(hudfont::kCellHeight)) / atlasHeight + halfV;
+            const float u1 = u0 + static_cast<float>(hudfont::kCellWidth) / atlasWidth - 2.0f * halfU;
+            const float v1 = v0 + static_cast<float>(hudfont::kCellHeight) / atlasHeight - 2.0f * halfV;
 
-            m_textVertices.push_back({{penX, y}, {u0, v0}, color});
-            m_textVertices.push_back({{penX + cellWidth, y}, {u1, v0}, color});
-            m_textVertices.push_back({{penX + cellWidth, y + cellHeight}, {u1, v1}, color});
-            m_textVertices.push_back({{penX, y}, {u0, v0}, color});
-            m_textVertices.push_back({{penX + cellWidth, y + cellHeight}, {u1, v1}, color});
-            m_textVertices.push_back({{penX, y + cellHeight}, {u0, v1}, color});
+            // Most glyphs have no ink below the baseline, and the few stray
+            // pixels that live down there show up as specks at the end of a
+            // word. Only the characters that really descend keep those rows.
+            const bool descends = character == 'g' || character == 'j' || character == 'p' ||
+                                  character == 'q' || character == 'y' || character == ',' ||
+                                  character == ';' || character == '(' || character == ')' ||
+                                  character == '[' || character == ']' || character == '{' ||
+                                  character == '}' || character == '/' || character == '@' ||
+                                  character == '_' || character == '%' || character == 'Q';
+            const float vBottom = descends
+                                      ? v1
+                                      : v0 + static_cast<float>(hudfont::kCellHeight - 3) / atlasHeight;
+            // Snap every glyph, not just the first: the advances accumulate in
+            // fractions, and a glyph that starts between texels picks up a
+            // sliver of the neighbouring atlas cell.
+            const float glyphX = std::floor(penX + 0.5f);
+            const float right = glyphX + std::floor(cellWidth + 0.5f);
+            const float bottom = snappedY + std::floor(cellHeight + 0.5f);
+            m_textVertices.push_back({{glyphX, snappedY}, {u0, v0}, color});
+            m_textVertices.push_back({{right, snappedY}, {u1, v0}, color});
+            m_textVertices.push_back({{right, bottom}, {u1, vBottom}, color});
+            m_textVertices.push_back({{glyphX, snappedY}, {u0, v0}, color});
+            m_textVertices.push_back({{right, bottom}, {u1, vBottom}, color});
+            m_textVertices.push_back({{glyphX, bottom}, {u0, vBottom}, color});
         }
         penX += glyph->advance * scale;
     }

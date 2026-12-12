@@ -403,7 +403,7 @@ std::string GameApp::menuLabel(int index) const {
                 case 1: return "Field of view";
                 case 2: return "Volume";
                 case 3: return "Quality preset";
-                case 4: return "Bots";
+                case 4: return "Bots per match";
                 case 5: return "Debug overlay";
                 case 6: return "V-Sync";
                 default: return "BACK";
@@ -439,8 +439,8 @@ std::string GameApp::menuValue(int index) const {
         case 4:
             std::snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(m_bots.size()));
             return buffer;
-        case 5: return m_showDebugOverlay ? "on" : "off";
-        case 6: return m_window.vsyncEnabled() ? "on" : "off";
+        case 5: return m_showDebugOverlay ? "ON" : "OFF";
+        case 6: return m_window.vsyncEnabled() ? "ON" : "OFF";
         default: return std::string();
     }
 }
@@ -546,21 +546,24 @@ void GameApp::updateMenuInput() {
     if (input.keyPressed(Key::Right) || input.keyPressed(Key::D)) adjustMenuItem(m_menuIndex, 1);
     if (input.keyPressed(Key::Enter) || input.keyPressed(Key::Space)) activateMenuItem(m_menuIndex);
 
-    // Mouse: the row under the cursor is selected, a click activates it.
-    const int width = m_renderer.viewportWidth();
-    const int height = m_renderer.viewportHeight();
-    if (width > 0 && height > 0 && !m_window.isHeadless()) {
-        const float rowHeight = 42.0f;
-        const float top = static_cast<float>(height) * 0.5f -
-                          static_cast<float>(count) * rowHeight * 0.5f;
+    // Mouse: the row under the cursor is selected, a click activates it. The
+    // rectangles come from the last drawn frame, so the hit test cannot drift
+    // away from the layout.
+    if (!m_window.isHeadless()) {
         const float x = static_cast<float>(input.mouseX());
         const float y = static_cast<float>(input.mouseY());
-        if (x >= static_cast<float>(width) * 0.25f && x <= static_cast<float>(width) * 0.75f) {
-            for (int i = 0; i < count; ++i) {
-                const float rowTop = top + rowHeight * static_cast<float>(i);
-                if (y >= rowTop && y < rowTop + rowHeight) {
-                    m_menuIndex = i;
-                    if (input.mousePressed(0)) activateMenuItem(i);
+        for (const UiHit& hit : m_menuHits) {
+            if (x >= hit.x && x <= hit.x + hit.width && y >= hit.y && y <= hit.y + hit.height) {
+                m_menuIndex = hit.index;
+                break;
+            }
+        }
+        if (input.mousePressed(0)) {
+            for (const UiHit& hit : m_menuHits) {
+                if (x >= hit.x && x <= hit.x + hit.width && y >= hit.y && y <= hit.y + hit.height) {
+                    m_menuIndex = hit.index;
+                    activateMenuItem(hit.index);
+                    break;
                 }
             }
         }
@@ -648,28 +651,46 @@ void GameApp::processInput(double frameDelta) {
         if (input.keyPressed(Key::E) && !canUseBomb()) m_arsenal.cycleWeapon(1);
         if (input.keyPressed(Key::G) && m_playerAlive && m_bombCarrier == -1)
             dropBombAt(m_player.feetPosition());
-        if (input.mousePressed(0)) m_triggerEdge = true;
+        if (input.mousePressed(0) && !m_buyMenuOpen) m_triggerEdge = true;
 
         // Buy menu: only during the buy phase, and it pauses nothing else.
         if (m_round.phase() == RoundPhase::Buy) {
             if (input.keyPressed(Key::B)) m_buyMenuOpen = !m_buyMenuOpen;
+            const int count = static_cast<int>(m_buyMenu.itemCount());
+            if (m_buyMenuOpen && count > 0) {
+                m_buyIndex = std::clamp(m_buyIndex, 0, count - 1);
+                if (input.keyPressed(Key::Right) || input.keyPressed(Key::D))
+                    m_buyIndex = (m_buyIndex + 1) % count;
+                if (input.keyPressed(Key::Left) || input.keyPressed(Key::A))
+                    m_buyIndex = (m_buyIndex - 1 + count) % count;
+                if (input.keyPressed(Key::Down) || input.keyPressed(Key::S))
+                    m_buyIndex = (m_buyIndex + 4) % count;
+                if (input.keyPressed(Key::Up) || input.keyPressed(Key::W))
+                    m_buyIndex = (m_buyIndex - 4 + count * 2) % count;
+                if (input.keyPressed(Key::Enter) || input.keyPressed(Key::Space))
+                    buyItem(static_cast<std::size_t>(m_buyIndex));
+                if (input.keyPressed(Key::Escape)) m_buyMenuOpen = false;
+
+                // Mouse: hover selects, click buys.
+                if (!m_window.isHeadless()) {
+                    const float mx = static_cast<float>(input.mouseX());
+                    const float my = static_cast<float>(input.mouseY());
+                    for (const UiHit& hit : m_buyHits) {
+                        if (mx >= hit.x && mx <= hit.x + hit.width && my >= hit.y &&
+                            my <= hit.y + hit.height) {
+                            m_buyIndex = hit.index;
+                            if (input.mousePressed(0)) buyItem(static_cast<std::size_t>(hit.index));
+                            break;
+                        }
+                    }
+                }
+            }
             for (int row = 0; row < 8; ++row) {
                 const Key key = static_cast<Key>(static_cast<int>(Key::Digit1) + row);
                 if (!input.keyPressed(key)) continue;
                 if (row >= static_cast<int>(m_buyMenu.itemCount())) continue;
-                const std::string bought = m_buyMenu.purchase(static_cast<size_t>(row), &m_playerMoney);
-                if (bought.empty()) {
-                    SF_INFO("Buy refused: %s", m_buyMenu.item(static_cast<size_t>(row)).label.c_str());
-                    continue;
-                }
-                if (bought == "armour") {
-                    m_playerArmour = 100.0f;
-                } else {
-                    m_arsenal.refillWeapon(bought);
-                    m_arsenal.equipById(bought);
-                }
-                m_audio.play(SoundId::Purchase, 0.6f);
-                SF_INFO("Bought %s, $%d left", bought.c_str(), m_playerMoney);
+                m_buyIndex = row;
+                buyItem(static_cast<std::size_t>(row));
             }
         } else {
             m_buyMenuOpen = false;
@@ -903,77 +924,353 @@ void GameApp::drawMenu() {
     const int count = menuItemCount();
     if (count == 0) return;
 
+    const UiTheme theme = UiTheme::fromHeight(height);
     const float w = static_cast<float>(width);
     const float h = static_cast<float>(height);
+    const float margin = theme.px(48.0f);
 
-    // Darken the world behind the panel so text always reads.
-    m_overlay.drawRect(0.0f, 0.0f, w, h, glm::vec4(0.03f, 0.04f, 0.06f, 0.72f));
+    // One flat wash behind the panels. No blur, no animated backdrop: this has
+    // to stay cheap on a card with no real GPU.
+    m_overlay.drawRect(0.0f, 0.0f, w, h, glm::vec4(0.02f, 0.025f, 0.035f, 0.82f));
 
     const char* title = "STRIKEFORCE";
-    if (m_screen == Screen::Settings) title = "SETTINGS";
-    else if (m_screen == Screen::Controls) title = "CONTROLS";
-    else if (m_screen == Screen::Paused) title = "PAUSED";
-    else if (m_screen == Screen::MatchOver) title = "MATCH OVER";
-
-    const float titleScale = 2.2f;
-    const float titleWidth = m_overlay.measureTextWidth(title, titleScale);
-    m_overlay.drawTextShadowed(w * 0.5f - titleWidth * 0.5f, h * 0.14f,
-                               glm::vec4(1.0f, 0.78f, 0.36f, 1.0f), title, titleScale);
-
-    if (m_screen == Screen::MatchOver) {
-        char score[64];
-        std::snprintf(score, sizeof(score), "%d  -  %d", m_round.playerScore(),
-                      m_round.opponentScore());
-        const float scoreWidth = m_overlay.measureTextWidth(score, 1.6f);
-        m_overlay.drawTextShadowed(w * 0.5f - scoreWidth * 0.5f, h * 0.14f + 58.0f,
-                                   glm::vec4(0.92f, 0.95f, 1.0f, 1.0f), score, 1.6f);
+    const char* subtitle = "TACTICAL DEFUSAL";
+    if (m_screen == Screen::Settings) {
+        title = "SETTINGS";
+        subtitle = "MOUSE   AUDIO   VIDEO   GAME";
+    } else if (m_screen == Screen::Controls) {
+        title = "CONTROLS";
+        subtitle = "KEYBOARD AND MOUSE";
+    } else if (m_screen == Screen::Paused) {
+        title = "PAUSED";
+        subtitle = "MATCH SUSPENDED";
+    } else if (m_screen == Screen::MatchOver) {
+        title = "MATCH OVER";
+        subtitle = m_round.playerScore() > m_round.opponentScore() ? "VICTORY" : "DEFEAT";
     }
+    uiTitle(m_overlay, theme, margin, theme.px(58.0f), title, subtitle);
 
-    const float rowHeight = 42.0f;
-    const float top = h * 0.5f - static_cast<float>(count) * rowHeight * 0.5f;
-    for (int i = 0; i < count; ++i) {
-        const float rowTop = top + rowHeight * static_cast<float>(i);
-        const bool selected = i == m_menuIndex;
-        if (selected) {
-            m_overlay.drawRect(w * 0.25f, rowTop, w * 0.5f, rowHeight - 4.0f,
-                               glm::vec4(0.98f, 0.72f, 0.32f, 0.22f));
-        }
-        const glm::vec4 colour = selected ? glm::vec4(1.0f, 0.95f, 0.86f, 1.0f)
-                                          : glm::vec4(0.78f, 0.82f, 0.88f, 1.0f);
-        m_overlay.drawTextShadowed(w * 0.27f, rowTop + 8.0f, colour, menuLabel(i), 1.0f);
-        const std::string value = menuValue(i);
-        if (!value.empty()) {
-            const float valueWidth = m_overlay.measureTextWidth(value, 1.0f);
-            m_overlay.drawTextShadowed(w * 0.73f - valueWidth, rowTop + 8.0f,
-                                       selected ? glm::vec4(1.0f, 0.92f, 0.62f, 1.0f)
-                                                : glm::vec4(0.70f, 0.74f, 0.80f, 1.0f),
-                                       value, 1.0f);
-        }
-    }
+    const float listWidth = std::min(theme.px(420.0f), w * 0.42f);
+    const float columnGap = theme.px(18.0f);
+    const float sideX = margin + listWidth + columnGap;
+    const float sideWidth = w - sideX - margin;
+    const float top = theme.px(148.0f);
+    const float rowGap = theme.px(4.0f);
+
+    m_menuHits.clear();
 
     if (m_screen == Screen::Controls) {
-        const char* lines[] = {
-            "WASD  move          SHIFT  sprint        SPACE  jump",
-            "CTRL / C  crouch     MOUSE  look          LEFT MOUSE  fire",
-            "R  reload            1-7  weapon          Q / E  cycle weapon",
-            "E  pick up / plant / defuse bomb   G  drop it   B  buy menu",
-            "F1 / F2 / F3  quality preset   F4  debug overlay (also in settings)",
-            "F11  fullscreen      F12  screenshot      ESC  pause",
-            "`  console           console: bots <0-9>, sensitivity, volume, fov",
-        };
-        float y = top + rowHeight * 1.6f;
-        for (const char* line : lines) {
-            m_overlay.drawTextShadowed(w * 0.14f, y, glm::vec4(0.80f, 0.85f, 0.90f, 1.0f), line, 0.78f);
-            y += 26.0f;
+        const float bindingsHeight = theme.px(330.0f);
+        drawBindings(theme, margin, top, w - margin * 2.0f);
+        const float backY = top + bindingsHeight + theme.px(18.0f);
+        const float rowHeight = uiRow(m_overlay, theme, margin, backY, listWidth, "BACK", "",
+                                      UiState::Selected);
+        m_menuHits.push_back({margin, backY, listWidth, rowHeight, 0});
+        const float hintWidth = m_overlay.measureTextWidth("ENTER OR CLICK TO GO BACK", theme.px(0.75f));
+        uiText(m_overlay, theme, (w - hintWidth) * 0.5f, h - theme.px(52.0f), theme.textFaint,
+               "ENTER OR CLICK TO GO BACK", 0.66f);
+        return;
+    }
+
+    const float listHeight = theme.px(28.0f) + static_cast<float>(count) * (theme.px(44.0f) + rowGap);
+    // The context panel is never shorter than its own content.
+    const float sideHeight = std::max(listHeight, theme.px(m_screen == Screen::Settings ? 220.0f : 310.0f));
+    uiPanel(m_overlay, theme, margin, top, listWidth, listHeight);
+
+    float y = top + theme.px(14.0f);
+    for (int i = 0; i < count; ++i) {
+        const UiState state = i == m_menuIndex ? UiState::Selected : UiState::Normal;
+        const float rowHeight = uiRow(m_overlay, theme, margin + theme.px(8.0f), y,
+                                      listWidth - theme.px(16.0f), menuLabel(i), menuValue(i), state);
+        m_menuHits.push_back({margin + theme.px(8.0f), y, listWidth - theme.px(16.0f), rowHeight, i});
+        y += rowHeight + rowGap;
+    }
+
+    // Context panel: what the highlighted row means, or what the match looks like.
+    uiPanel(m_overlay, theme, sideX, top, sideWidth, sideHeight, theme.px(30.0f));
+    const float innerX = sideX + theme.px(18.0f);
+    const float innerWidth = sideWidth - theme.px(36.0f);
+    float innerY = top + theme.px(44.0f);
+
+    const auto stat = [&](const char* label, const std::string& value) {
+        uiStatLine(m_overlay, theme, innerX, innerY, innerWidth, label, value);
+        innerY += theme.px(24.0f);
+    };
+    const auto paragraph = [&](const std::vector<std::string>& lines) {
+        for (const std::string& line : lines) {
+            uiText(m_overlay, theme, innerX, innerY, theme.textDim, line, 0.72f);
+            innerY += theme.px(20.0f);
         }
+    };
+
+    if (m_screen == Screen::MainMenu) {
+        uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "MATCH");
+        innerY += theme.px(28.0f);
+        stat("MODE", "DEFUSAL");
+        stat("MAP", "YARD");
+        stat("SQUADS", "5 V 5");
+        stat("ROUNDS", "FIRST TO 7");
+        stat("SIDES SWITCH", "AFTER 6");
+        innerY += theme.px(10.0f);
+        paragraph({"You start on the attack, carrying the bomb.",
+                   "G drops it, E plants it. After six rounds",
+                   "the sides switch and you defend."});
+    } else if (m_screen == Screen::Settings) {
+        uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, menuLabel(m_menuIndex));
+        innerY += theme.px(28.0f);
+        switch (m_menuIndex) {
+            case 0:
+                paragraph({"How far the view turns for each pixel of",
+                           "mouse movement. Higher is faster."});
+                break;
+            case 1:
+                paragraph({"Vertical field of view in degrees.",
+                           "Wider shows more, and costs a little more to",
+                           "draw on a slow card."});
+                break;
+            case 2:
+                paragraph({"Master volume for every sound in the game."});
+                break;
+            case 3:
+                paragraph({"LOW is built for a weak card: fewer",
+                           "shadows and effects. HIGH adds detail."});
+                break;
+            case 4:
+                paragraph({"How many bots fill the match. They split",
+                           "into two squads; 9 makes it five a side.",
+                           "Only changes between rounds."});
+                break;
+            case 5:
+                paragraph({"Shows frame time, draw calls, bot states",
+                           "and tracer lines over the match. Off is the",
+                           "normal view. F4 toggles it mid-round."});
+                break;
+            case 6:
+                paragraph({"Locks the frame rate to the monitor.",
+                           "Leave it on unless the game feels heavy."});
+                break;
+            default:
+                paragraph({"Return to the previous screen."});
+                break;
+        }
+    } else if (m_screen == Screen::Paused) {
+        uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "MATCH");
+        innerY += theme.px(28.0f);
+        char buffer[64];
+        std::snprintf(buffer, sizeof(buffer), "%d", m_round.roundNumber());
+        stat("ROUND", buffer);
+        std::snprintf(buffer, sizeof(buffer), "%d - %d", m_round.playerScore(), m_round.opponentScore());
+        stat("SCORE", buffer);
+        stat("YOUR SIDE", playerRole() == RoundManager::kAttackingTeam ? "ATTACK" : "DEFEND");
+        std::snprintf(buffer, sizeof(buffer), "$%d", m_playerMoney);
+        stat("WALLET", buffer);
+        const float clock = std::max(0.0f, m_round.timeRemaining());
+        std::snprintf(buffer, sizeof(buffer), "%d:%02d", static_cast<int>(clock) / 60,
+                      static_cast<int>(clock) % 60);
+        stat(roundPhaseName(m_round.phase()), buffer);
+    } else {
+        uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "RESULT");
+        innerY += theme.px(28.0f);
+        char buffer[64];
+        std::snprintf(buffer, sizeof(buffer), "%d - %d", m_round.playerScore(), m_round.opponentScore());
+        stat("FINAL SCORE", buffer);
+        stat("OUTCOME", m_round.playerScore() > m_round.opponentScore() ? "YOU WON"
+                          : m_round.playerScore() < m_round.opponentScore() ? "YOU LOST"
+                                                                            : "DRAW");
+        stat("ROUNDS PLAYED", std::to_string(m_round.roundNumber() - 1));
+        innerY += theme.px(10.0f);
+        paragraph({"Play again starts a fresh match with the",
+                   "same settings, back on the attacking side."});
     }
 
     const char* hint = m_screen == Screen::Settings
-                           ? "up / down to choose, left / right to change, enter to confirm"
-                           : "up / down to choose, enter to select, or click";
-    const float hintWidth = m_overlay.measureTextWidth(hint, 0.72f);
-    m_overlay.drawTextShadowed(w * 0.5f - hintWidth * 0.5f, h - 60.0f,
-                               glm::vec4(0.62f, 0.68f, 0.76f, 1.0f), hint, 0.72f);
+                           ? "UP / DOWN CHOOSE      LEFT / RIGHT CHANGE      ENTER CONFIRM"
+                           : "UP / DOWN CHOOSE      ENTER SELECT      OR USE THE MOUSE";
+    const float hintWidth = m_overlay.measureTextWidth(hint, theme.px(0.75f));
+    uiText(m_overlay, theme, (w - hintWidth) * 0.5f, h - theme.px(52.0f), theme.textFaint, hint, 0.66f);
+}
+
+void GameApp::drawBindings(const UiTheme& theme, float x, float y, float width) {
+    struct Binding {
+        const char* key;
+        const char* action;
+    };
+    const Binding movement[] = {
+        {"W A S D", "MOVE"},        {"SHIFT", "SPRINT"},        {"SPACE", "JUMP"},
+        {"CTRL / C", "CROUCH"},     {"MOUSE", "LOOK"},          {"LEFT MOUSE", "FIRE"},
+    };
+    const Binding combat[] = {
+        {"R", "RELOAD"},            {"1 - 7", "WEAPON SLOT"},   {"Q / E", "NEXT / PREVIOUS"},
+        {"E", "PICK UP / PLANT / DEFUSE"},                     {"G", "DROP THE BOMB"},
+        {"B", "BUY MENU (BUY PHASE)"},
+    };
+    const Binding system[] = {
+        {"F1 F2 F3", "QUALITY PRESET"}, {"F4", "DEBUG OVERLAY"}, {"F11", "FULLSCREEN"},
+        {"F12", "SCREENSHOT"},          {"ESC", "PAUSE"},        {"TILDE", "CONSOLE"},
+    };
+
+    const float gap = theme.px(18.0f);
+    const float panelWidth = (width - gap * 2.0f) / 3.0f;
+    const float panelHeight = theme.px(330.0f);
+    const Binding* groups[3] = {movement, combat, system};
+    const char* headers[3] = {"MOVEMENT", "WEAPONS AND BOMB", "SYSTEM"};
+    const int counts[3] = {6, 6, 6};
+
+    for (int group = 0; group < 3; ++group) {
+        const float panelX = x + static_cast<float>(group) * (panelWidth + gap);
+        uiPanel(m_overlay, theme, panelX, y, panelWidth, panelHeight, theme.px(30.0f));
+        uiSectionLabel(m_overlay, theme, panelX + theme.px(16.0f), y + theme.px(9.0f),
+                       panelWidth - theme.px(32.0f), headers[group]);
+        float rowY = y + theme.px(46.0f);
+        const float actionX = panelX + theme.px(16.0f) + theme.px(146.0f);
+        for (int i = 0; i < counts[group]; ++i) {
+            uiChip(m_overlay, theme, panelX + theme.px(16.0f), rowY, groups[group][i].key,
+                   theme.accent, false);
+            m_overlay.drawTextShadowed(actionX, rowY + theme.px(5.0f), theme.text,
+                                       groups[group][i].action, theme.px(0.75f));
+            rowY += theme.px(44.0f);
+        }
+    }
+}
+
+bool GameApp::buyItem(std::size_t index) {
+    if (index >= m_buyMenu.itemCount()) return false;
+    const std::string bought = m_buyMenu.purchase(index, &m_playerMoney);
+    if (bought.empty()) {
+        SF_INFO("Buy refused: %s", m_buyMenu.item(index).label.c_str());
+        return false;
+    }
+    if (bought == "armour") {
+        m_playerArmour = 100.0f;
+    } else {
+        m_arsenal.refillWeapon(bought);
+        m_arsenal.equipById(bought);
+    }
+    m_audio.play(SoundId::Purchase, 0.6f);
+    SF_INFO("Bought %s, $%d left", bought.c_str(), m_playerMoney);
+    return true;
+}
+
+void GameApp::drawBuyMenu() {
+    const int width = m_renderer.viewportWidth();
+    const int height = m_renderer.viewportHeight();
+    if (width <= 0 || height <= 0) return;
+
+    const UiTheme theme = UiTheme::fromHeight(height);
+    const float w = static_cast<float>(width);
+    const float h = static_cast<float>(height);
+    const std::size_t count = m_buyMenu.itemCount();
+    if (count == 0) return;
+
+    const int columns = 4;
+    const int rows = static_cast<int>((count + columns - 1) / columns);
+    const float bandHeight = theme.px(38.0f);
+    const float cardGap = theme.px(10.0f);
+    const float panelWidth = std::min(theme.px(900.0f), w - theme.px(64.0f));
+    const float innerWidth = panelWidth - theme.px(36.0f);
+    const float cardWidth = (innerWidth - cardGap * static_cast<float>(columns - 1)) /
+                            static_cast<float>(columns);
+    const float cardHeight = theme.px(96.0f);
+    const float footerHeight = theme.px(46.0f);
+    const float panelHeight = bandHeight + theme.px(16.0f) +
+                              static_cast<float>(rows) * cardHeight +
+                              static_cast<float>(rows - 1) * cardGap + footerHeight;
+    const float x = (w - panelWidth) * 0.5f;
+    const float y = (h - panelHeight) * 0.5f - theme.px(16.0f);
+
+    uiPanel(m_overlay, theme, x, y, panelWidth, panelHeight, bandHeight);
+
+    uiText(m_overlay, theme, x + theme.px(18.0f), y + theme.px(9.0f), theme.accent, "BUY", 0.86f);
+    const float clock = std::max(0.0f, m_round.timeRemaining());
+    char buffer[96];
+    std::snprintf(buffer, sizeof(buffer), "BUY PHASE CLOSES IN %d:%02d", static_cast<int>(clock) / 60,
+                  static_cast<int>(clock) % 60);
+    uiText(m_overlay, theme, x + theme.px(80.0f), y + theme.px(11.0f), theme.textDim, buffer, 0.66f);
+
+    std::snprintf(buffer, sizeof(buffer), "$%d", m_playerMoney);
+    const float walletWidth = m_overlay.measureTextWidth(buffer, theme.px(1.0f));
+    uiText(m_overlay, theme, x + panelWidth - walletWidth - theme.px(18.0f), y + theme.px(8.0f),
+           theme.good, buffer, 0.94f);
+    const std::string held = m_arsenal.current().displayName;
+    const float heldWidth = m_overlay.measureTextWidth(held, theme.px(0.75f));
+    uiText(m_overlay, theme, x + panelWidth - heldWidth - theme.px(18.0f) - walletWidth -
+                               theme.px(26.0f),
+           y + theme.px(11.0f), theme.textDim, held, 0.66f);
+
+    m_buyHits.clear();
+    const float gridTop = y + bandHeight + theme.px(16.0f);
+    for (std::size_t i = 0; i < count; ++i) {
+        const BuyItem& item = m_buyMenu.item(i);
+        const int column = static_cast<int>(i) % columns;
+        const int row = static_cast<int>(i) / columns;
+        const float cardX = x + theme.px(18.0f) +
+                            static_cast<float>(column) * (cardWidth + cardGap);
+        const float cardY = gridTop + static_cast<float>(row) * (cardHeight + cardGap);
+        m_buyHits.push_back({cardX, cardY, cardWidth, cardHeight, static_cast<int>(i)});
+
+        const bool selected = static_cast<int>(i) == m_buyIndex;
+        const bool affordable = m_playerMoney >= item.price;
+        const bool inHand = !item.isArmour && item.id == m_arsenal.current().id;
+
+        m_overlay.drawRect(cardX, cardY, cardWidth, cardHeight,
+                           selected ? glm::vec4(0.10f, 0.12f, 0.15f, 0.98f) : theme.panelDeep);
+        m_overlay.drawBorder(cardX, cardY, cardWidth, cardHeight, theme.px(1.0f),
+                             selected ? theme.accent
+                                      : glm::vec4(theme.border.r, theme.border.g, theme.border.b,
+                                                  affordable ? 0.95f : 0.45f));
+        if (selected) {
+            m_overlay.drawRect(cardX, cardY, cardWidth, theme.px(3.0f), theme.accent);
+        }
+
+        char slot[8];
+        std::snprintf(slot, sizeof(slot), "%zu", i + 1);
+        uiChip(m_overlay, theme, cardX + theme.px(10.0f), cardY + theme.px(10.0f), slot,
+               selected ? theme.accent : theme.textDim, true);
+
+        if (inHand) {
+            const std::string label = "IN HAND";
+            const float chipWidth = uiChipWidth(m_overlay, theme, label);
+            uiChip(m_overlay, theme, cardX + cardWidth - chipWidth - theme.px(10.0f),
+                   cardY + theme.px(10.0f), label, theme.good, true);
+        } else if (!affordable) {
+            const std::string label = "SHORT";
+            const float chipWidth = uiChipWidth(m_overlay, theme, label);
+            uiChip(m_overlay, theme, cardX + cardWidth - chipWidth - theme.px(10.0f),
+                   cardY + theme.px(10.0f), label, theme.bad, true);
+        }
+
+        std::string name = item.label;
+        for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        const glm::vec4 nameColour = affordable ? theme.text : theme.textFaint;
+        m_overlay.drawTextShadowed(cardX + theme.px(10.0f), cardY + theme.px(44.0f), nameColour,
+                                   name, theme.px(0.75f));
+
+        std::snprintf(buffer, sizeof(buffer), "$%d", item.price);
+        m_overlay.drawTextShadowed(cardX + theme.px(10.0f), cardY + theme.px(68.0f),
+                                   affordable ? theme.good : theme.bad, buffer, theme.px(0.75f));
+
+        const char* kind = item.isArmour ? "ARMOUR" : "WEAPON";
+        const float kindWidth = m_overlay.measureTextWidth(kind, theme.px(0.75f));
+        m_overlay.drawTextShadowed(cardX + cardWidth - kindWidth - theme.px(10.0f),
+                                   cardY + theme.px(70.0f), theme.textFaint, kind, theme.px(0.75f));
+    }
+
+    const float footerY = y + panelHeight - footerHeight + theme.px(6.0f);
+    m_overlay.drawRect(x + theme.px(1.0f), footerY - theme.px(4.0f), panelWidth - theme.px(2.0f),
+                       theme.px(1.0f), theme.border);
+    if (m_buyIndex >= 0 && static_cast<std::size_t>(m_buyIndex) < count) {
+        const BuyItem& item = m_buyMenu.item(m_buyIndex);
+        std::string name = item.label;
+        for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        std::snprintf(buffer, sizeof(buffer), "%s   %s", name.c_str(),
+                      m_playerMoney >= item.price ? "ENTER OR CLICK TO BUY" : "NOT ENOUGH MONEY");
+        uiText(m_overlay, theme, x + theme.px(18.0f), footerY + theme.px(6.0f),
+               m_playerMoney >= item.price ? theme.text : theme.textDim, buffer, 0.70f);
+    }
+    const char* hint = "1-7 BUY    B CLOSE";
+    const float hintWidth = m_overlay.measureTextWidth(hint, theme.px(0.75f));
+    uiText(m_overlay, theme, x + panelWidth - hintWidth - theme.px(18.0f), footerY + theme.px(8.0f),
+           theme.textFaint, hint, 0.60f);
 }
 
 void GameApp::buildOverlay() {
@@ -1105,25 +1402,7 @@ void GameApp::buildOverlay() {
                                        "press  B  to buy", 0.72f);
         }
     }
-    if (m_buyMenuOpen) {
-        const float panelWidth = 380.0f;
-        const float panelHeight = 34.0f + 24.0f * static_cast<float>(m_buyMenu.itemCount());
-        const float panelX = centerX - panelWidth * 0.5f;
-        const float panelY = centerY - panelHeight * 0.5f - 40.0f;
-        m_overlay.drawRect(panelX, panelY, panelWidth, panelHeight, glm::vec4(0.05f, 0.06f, 0.08f, 0.86f));
-        m_overlay.drawTextShadowed(panelX + 14.0f, panelY + 8.0f, glm::vec4(1.0f, 0.92f, 0.72f, 1.0f),
-                                   "BUY  (number keys, B to close)", 0.78f);
-        for (size_t i = 0; i < m_buyMenu.itemCount(); ++i) {
-            const BuyItem& item = m_buyMenu.item(i);
-            const bool affordable = m_playerMoney >= item.price;
-            char row[128];
-            std::snprintf(row, sizeof(row), "%zu   %-16s $%d", i + 1, item.label.c_str(), item.price);
-            m_overlay.drawTextShadowed(panelX + 18.0f, panelY + 32.0f + 24.0f * static_cast<float>(i),
-                                       affordable ? glm::vec4(0.90f, 0.94f, 0.98f, 1.0f)
-                                                  : glm::vec4(0.48f, 0.50f, 0.54f, 1.0f),
-                                       row, 0.74f);
-        }
-    }
+    if (m_buyMenuOpen) drawBuyMenu();
 
     // The real HUD, always on: ammo, kill feed and health.
     {
@@ -2967,7 +3246,14 @@ int GameApp::run(const AppOptions& options) {
         if (options.screenshotScreen == "settings") setScreen(Screen::Settings);
         else if (options.screenshotScreen == "controls") setScreen(Screen::Controls);
         else if (options.screenshotScreen == "paused") setScreen(Screen::Paused);
-        else setScreen(Screen::MainMenu);
+        else if (options.screenshotScreen == "buy") {
+            // The buy menu lives over the match, so this frame is the real one.
+            setScreen(Screen::Playing);
+            m_buyMenuOpen = true;
+            m_buyIndex = 1;
+        } else if (options.screenshotScreen == "matchover") {
+            setScreen(Screen::MatchOver);
+        } else setScreen(Screen::MainMenu);
         for (int frame = 0; frame < 4; ++frame) {
             processInput(1.0f / 60.0f);
             drawFrame();

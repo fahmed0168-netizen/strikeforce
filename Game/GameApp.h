@@ -25,6 +25,7 @@
 #include "Physics/Collision.h"
 #include "Platform/Window.h"
 #include "Renderer/DebugOverlay.h"
+#include "Renderer/Ui.h"
 #include "Renderer/LineRenderer.h"
 #include "Renderer/Renderer.h"
 #include "Scene/Scene.h"
@@ -107,6 +108,21 @@ private:
     void buildOverlay();
     void updateMenuInput();
     void drawMenu();
+    void drawBuyMenu();
+    void drawBindings(const UiTheme& theme, float x, float y, float width);
+    bool buyItem(std::size_t index);
+    /// Screen-space rectangles of the last frame's rows and cards, so the mouse
+    /// hit tests the same layout that was drawn.
+    struct UiHit {
+        float x = 0.0f;
+        float y = 0.0f;
+        float width = 0.0f;
+        float height = 0.0f;
+        int index = 0;
+    };
+    std::vector<UiHit> m_menuHits;
+    std::vector<UiHit> m_buyHits;
+    int m_buyIndex = 0;
     void setScreen(Screen screen);
     void startMatch();
     int menuItemCount() const;
