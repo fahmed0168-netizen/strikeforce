@@ -422,6 +422,38 @@ void testControllerStates() {
 // Weapons and combat
 // ---------------------------------------------------------------------------
 
+void testSpawnedInsideWallIsResolved() {
+    // A player can be put inside geometry without walking there: a spawn point
+    // that clips a wall, a teleport, a level change. The resolver must push the
+    // capsule back out instead of leaving it stuck inside the box, which is what
+    // a 0.15 m reading on the close-up capture was asking about.
+    sf::CollisionWorld world = makeTestRoom();
+    sf::PlayerController player;
+    player.setWorld(&world);
+
+    const float wallFace = 9.6f;
+    const float overlap = 0.15f;
+    const float startX = wallFace - player.capsule().radius + overlap;
+    player.spawn(glm::vec3(startX, 0.0f, 0.0f), 0.0f, 0.0f);
+
+    // It really does start inside the wall.
+    const float startPenetration = world.deepestPenetration(player.feetPosition(), player.capsule());
+    CHECK(startPenetration > 0.10f);
+
+    const float step = 1.0f / 120.0f;
+    sf::PlayerInputState idle;
+    for (int i = 0; i < 60; ++i) player.update(idle, step);
+
+    // Half a second of simulation is enough to end up outside the wall, and the
+    // player must not be flung through it or dropped out of the room.
+    const float settled = world.deepestPenetration(player.feetPosition(), player.capsule());
+    CHECK(settled < 0.001f);
+    // Pushed away from the wall, and only as far as the overlap needed.
+    CHECK(player.feetPosition().x < wallFace);
+    CHECK(player.feetPosition().x > startX - 0.5f);
+    CHECK(player.feetPosition().y >= -0.01f);
+}
+
 void testWeaponData() {
     sf::WeaponDatabase database;
     std::string error;
@@ -709,6 +741,7 @@ int main() {
     testControllerVariableFrameDeltas();
     testControllerNeverEntersGeometry();
     testControllerStates();
+    testSpawnedInsideWallIsResolved();
 
     testWeaponData();
     testArsenalFireAndReload();

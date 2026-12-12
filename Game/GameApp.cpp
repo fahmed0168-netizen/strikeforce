@@ -798,6 +798,12 @@ int GameApp::run(const AppOptions& options) {
                 if (shot.hasPosition) {
                     m_player.teleport(shot.position, shot.yawDegrees, shot.pitchDegrees);
                     m_previousEyePosition = m_player.eyePosition();
+                    // Settle for half a second of simulation, the way a frame of
+                    // play would, so the logged pose and penetration are what a
+                    // player standing there would actually get.
+                    const PlayerInputState idle;
+                    for (int settle = 0; settle < 60; ++settle) simulate(m_fixedClock.step());
+                    m_previousEyePosition = m_player.eyePosition();
                 }
                 if (shot.yawDegrees < 9000.0f) {
                     m_player.setViewAngles(shot.yawDegrees, shot.pitchDegrees);
