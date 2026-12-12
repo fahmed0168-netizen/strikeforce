@@ -314,6 +314,16 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
         }
     }
 
+    // --- textures ----------------------------------------------------------
+    std::vector<int> textureSources;
+    if (const JsonValue* textures = document.find("textures")) {
+        if (textures->isArray()) {
+            for (std::size_t i = 0; i < textures->size(); ++i) {
+                textureSources.push_back(integerOr(textures->at(i), "source", -1));
+            }
+        }
+    }
+
     // --- materials ---------------------------------------------------------
     if (const JsonValue* materials = document.find("materials")) {
         for (std::size_t i = 0; i < materials->size(); ++i) {
@@ -334,10 +344,27 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
                 info.metallic = static_cast<float>(
                     pbr->find("metallicFactor") ? pbr->find("metallicFactor")->numOr(0.0) : 0.0);
                 if (const JsonValue* texture = pbr->find("baseColorTexture")) {
-                    info.baseColorTexture = std::to_string(integerOr(texture, "index", -1));
+                    info.baseColorTexture = integerOr(texture, "index", -1);
                 }
             }
+            if (info.baseColorTexture >= 0 &&
+                static_cast<std::size_t>(info.baseColorTexture) < textureSources.size()) {
+                info.baseColorImage = textureSources[static_cast<std::size_t>(info.baseColorTexture)];
+            }
             m_materials.push_back(info);
+        }
+    }
+
+    // --- images ------------------------------------------------------------
+    if (const JsonValue* images = document.find("images")) {
+        if (images->isArray()) {
+            for (std::size_t i = 0; i < images->size(); ++i) {
+                const JsonValue* image = images->at(i);
+                ImageRef entry;
+                entry.bufferView = integerOr(image, "bufferView", -1);
+                entry.mimeType = stringOr(image, "mimeType", std::string());
+                m_images.push_back(entry);
+            }
         }
     }
 
@@ -560,6 +587,24 @@ bool GltfModel::parseDocument(const std::string& json, const std::string& binary
             }
         }
     }
+    return true;
+}
+
+bool GltfModel::imageBytes(std::size_t index, std::vector<unsigned char>* out) const {
+    if (!out) return fail("no output for the image bytes");
+    if (index >= m_images.size()) return fail("image index out of range");
+    const ImageRef& image = m_images[index];
+    if (image.bufferView < 0) return fail("image is stored in an external file, which is not read");
+    if (static_cast<std::size_t>(image.bufferView) >= m_views.size()) {
+        return fail("image points at a bufferView that does not exist");
+    }
+    const BufferView& view = m_views[static_cast<std::size_t>(image.bufferView)];
+    const std::vector<unsigned char>& buffer = m_buffers[static_cast<std::size_t>(view.buffer)];
+    if (view.byteOffset + view.byteLength > buffer.size()) {
+        return fail("image data runs past the end of its buffer");
+    }
+    out->assign(buffer.begin() + static_cast<std::ptrdiff_t>(view.byteOffset),
+                buffer.begin() + static_cast<std::ptrdiff_t>(view.byteOffset + view.byteLength));
     return true;
 }
 

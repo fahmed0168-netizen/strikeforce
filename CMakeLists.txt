@@ -79,6 +79,7 @@ set(SF_ENGINE_SOURCES
     Game/Bot.cpp
     Game/CharacterModel.cpp
     Game/WeaponModels.cpp
+    Game/ImportedWeapon.cpp
     Game/Economy.cpp
     Game/Round.cpp
     Game/BuyMenu.cpp

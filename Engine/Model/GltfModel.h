@@ -79,7 +79,9 @@ struct GltfAnimation {
 struct GltfMaterialInfo {
     std::string name;
     glm::vec4 baseColor{1.0f};
-    std::string baseColorTexture;
+    int baseColorTexture = -1;
+    /// Image index of the base colour texture, or -1 when the material has none.
+    int baseColorImage = -1;
     float roughness = 0.7f;
     float metallic = 0.0f;
 };
@@ -120,6 +122,9 @@ public:
     /// shader.
     bool skinMatrices(int skinIndex, const std::vector<glm::mat4>& world,
                       std::vector<glm::mat4>* out) const;
+    /// Raw bytes of an image stored inside the file, ready for an image decoder.
+    std::size_t imageCount() const { return m_images.size(); }
+    bool imageBytes(std::size_t index, std::vector<unsigned char>* out) const;
 
 private:
     struct BufferView {
@@ -153,6 +158,11 @@ private:
     std::vector<GltfSkin> m_skins;
     std::vector<GltfAnimation> m_animations;
     std::vector<GltfMaterialInfo> m_materials;
+    struct ImageRef {
+        int bufferView = -1;
+        std::string mimeType;
+    };
+    std::vector<ImageRef> m_images;
     int m_rootNode = -1;
 
     bool fail(const std::string& message) const {

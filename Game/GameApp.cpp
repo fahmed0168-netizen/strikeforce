@@ -14,6 +14,7 @@
 #include "Core/Log.h"
 #include "Core/Math.h"
 #include "Game/MapBuilder.h"
+#include "Game/ImportedWeapon.h"
 #include "Graphics/Texture.h"
 
 namespace sf {
@@ -1210,8 +1211,10 @@ void GameApp::drawFrame() {
             model = glm::rotate(model, glm::radians(-5.0f), glm::vec3(1.0f, 0.0f, 0.0f));
             model = glm::rotate(model, glm::radians(11.0f), glm::vec3(0.0f, 1.0f, 0.0f));
             model = glm::scale(model, glm::vec3(0.82f));
-            m_renderer.renderViewModel(m_scene, m_camera, held->bodyMesh,
-                                       m_arenaHandles.weaponMaterial, model, true);
+            const uint32_t bodyMaterial =
+                held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
+            m_renderer.renderViewModel(m_scene, m_camera, held->bodyMesh, bodyMaterial, model,
+                                       true);
             if (held->handsMesh != 0) {
                 m_renderer.renderViewModel(m_scene, m_camera, held->handsMesh, m_gloveMaterial,
                                            model, false);
@@ -1249,6 +1252,29 @@ void GameApp::buildHeldWeapons() {
         held.handsMesh = resources.addMesh(buildWeaponHandsMesh(held.id));
         totalTriangles += static_cast<std::size_t>(held.geometry.triangleCount);
         m_heldWeapons.push_back(held);
+    }
+
+    // A real weapon mesh replaces the procedural rifle when the file is there.
+    // A missing or broken file leaves the procedural rifle in place and says so
+    // in the log; it never leaves the player holding nothing.
+    const std::string importedPath = fsutil::assetPath("Models/rifle.glb");
+    ImportedWeapon imported;
+    std::string importError;
+    if (fsutil::fileExists(importedPath)) {
+        if (loadImportedWeapon(resources, m_scene, importedPath, 0.86f, useAnisotropy, &imported,
+                               &importError)) {
+            for (HeldWeapon& held : m_heldWeapons) {
+                if (held.id == "rifle") {
+                    held.bodyMesh = imported.mesh;
+                    held.material = imported.material;
+                }
+            }
+            SF_INFO("Imported weapon '%s': %zu triangles, long axis %s, source length %.3f",
+                    importedPath.c_str(), imported.triangles, imported.sourceAxis.c_str(),
+                    imported.sourceLength);
+        } else {
+            SF_WARN("Imported weapon '%s' not used: %s", importedPath.c_str(), importError.c_str());
+        }
     }
 
     // Gloves and sleeves: dark fabric, so the hands read as cloth rather than

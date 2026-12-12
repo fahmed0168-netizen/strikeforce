@@ -180,6 +180,8 @@ private:
         std::string id;
         uint32_t bodyMesh = 0;
         uint32_t handsMesh = 0;
+        /// Material for an imported body mesh; zero uses the procedural one.
+        uint32_t material = 0;
         WeaponGeometry geometry;
     };
     std::vector<HeldWeapon> m_heldWeapons;

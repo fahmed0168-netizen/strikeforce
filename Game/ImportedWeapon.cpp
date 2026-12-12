@@ -1,0 +1,138 @@
+#include "Game/ImportedWeapon.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <vector>
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#include "Graphics/Mesh.h"
+#include "Graphics/Texture.h"
+#include "Model/GltfModel.h"
+#include "Resources/GpuResources.h"
+#include "Scene/Scene.h"
+
+namespace sf {
+namespace {
+
+glm::mat4 fitTransform(const glm::vec3& minimum, const glm::vec3& maximum, float targetLength,
+                       std::string* axisOut) {
+    const glm::vec3 size = maximum - minimum;
+    glm::vec3 axis(0.0f, 0.0f, 1.0f);
+    float longest = size.z;
+    *axisOut = "z";
+    if (size.x > longest) {
+        longest = size.x;
+        axis = glm::vec3(1.0f, 0.0f, 0.0f);
+        *axisOut = "x";
+    }
+    if (size.y > longest) {
+        longest = size.y;
+        axis = glm::vec3(0.0f, 1.0f, 0.0f);
+        *axisOut = "y";
+    }
+    const glm::vec3 centre = (minimum + maximum) * 0.5f;
+    const float scale = longest > 0.00001f ? targetLength / longest : 1.0f;
+
+    // Scale, then turn the model's long axis to point down -Z (forward for the
+    // view model), then move it so its centre lands on the origin. The centre
+    // has to be transformed by the same rotation and scale first, or the weapon
+    // ends up offset by however far its own centre was from its origin.
+    glm::mat4 orient = glm::scale(glm::mat4(1.0f), glm::vec3(scale));
+    if (axis.x > 0.5f) {
+        orient = glm::rotate(orient, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    } else if (axis.y > 0.5f) {
+        orient = glm::rotate(orient, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    }
+    const glm::vec3 movedCentre = glm::vec3(orient * glm::vec4(centre, 1.0f));
+    glm::mat4 transform = glm::translate(glm::mat4(1.0f), -movedCentre) * orient;
+    return transform;
+}
+
+} // namespace
+
+bool loadImportedWeapon(GpuResources& resources, Scene& scene, const std::string& path,
+                        float targetLength, bool useAnisotropy, ImportedWeapon* out,
+                        std::string* error) {
+    if (!out) return false;
+    std::string message;
+    model::GltfModel gltf;
+    if (!gltf.loadFromFile(path, &message)) {
+        if (error) *error = message;
+        return false;
+    }
+    if (gltf.primitives().empty()) {
+        if (error) *error = "the model has no primitives";
+        return false;
+    }
+
+    // Every primitive of the file goes into one mesh so the weapon is still a
+    // single draw call, which is what the frame budget depends on.
+    glm::vec3 minimum(std::numeric_limits<float>::max());
+    glm::vec3 maximum(-std::numeric_limits<float>::max());
+    for (const model::GltfPrimitive& primitive : gltf.primitives()) {
+        for (const model::GltfVertex& vertex : primitive.vertices) {
+            minimum = glm::min(minimum, vertex.position);
+            maximum = glm::max(maximum, vertex.position);
+        }
+    }
+    if (minimum.x > maximum.x) {
+        if (error) *error = "the model has no vertices";
+        return false;
+    }
+
+    std::string axis;
+    const glm::mat4 fit = fitTransform(minimum, maximum, targetLength, &axis);
+    const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(fit)));
+
+    MeshData mesh;
+    for (const model::GltfPrimitive& primitive : gltf.primitives()) {
+        const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+        for (const model::GltfVertex& vertex : primitive.vertices) {
+            Vertex out_vertex;
+            out_vertex.position = glm::vec3(fit * glm::vec4(vertex.position, 1.0f));
+            out_vertex.normal = glm::normalize(normalMatrix * vertex.normal);
+            out_vertex.uv = vertex.uv;
+            mesh.vertices.push_back(out_vertex);
+        }
+        for (const uint32_t index : primitive.indices) {
+            mesh.indices.push_back(base + index);
+        }
+    }
+    mesh.boundsCenter = glm::vec3(0.0f);
+    mesh.boundsRadius = targetLength;
+
+    out->mesh = resources.addMesh(mesh);
+    out->triangles = mesh.indices.size() / 3;
+    out->sourceLength = std::max(maximum.x - minimum.x,
+                                 std::max(maximum.y - minimum.y, maximum.z - minimum.z));
+    out->sourceAxis = axis;
+
+    Material material;
+    material.tint = glm::vec3(1.0f);
+    material.roughness = 0.55f;
+    material.specular = 0.30f;
+    material.uvScale = 1.0f;
+    int imageIndex = gltf.imageCount() > 0 ? 0 : -1;
+    if (!gltf.materials().empty() && gltf.materials()[0].baseColorImage >= 0) {
+        imageIndex = gltf.materials()[0].baseColorImage;
+    }
+    if (imageIndex >= 0) {
+        std::vector<unsigned char> bytes;
+        if (gltf.imageBytes(static_cast<std::size_t>(imageIndex), &bytes)) {
+            const TextureData texture = loadTextureFromMemory(bytes.data(),
+                                                             static_cast<int>(bytes.size()));
+            if (texture.valid()) {
+                material.albedoTexture = resources.addTexture(texture, useAnisotropy);
+            }
+        }
+    }
+    if (!gltf.materials().empty()) {
+        material.roughness = std::clamp(gltf.materials()[0].roughness, 0.15f, 1.0f);
+    }
+    out->material = scene.addMaterial(material);
+    return true;
+}
+
+} // namespace sf
