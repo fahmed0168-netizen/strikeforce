@@ -26,6 +26,43 @@ MeshData makeBoxMesh(const glm::vec3& size);
 MeshData makePlaneMesh(float size, float uvTiles);
 MeshData makeCylinderMesh(float radius, float height, int segments);
 
+/// Accumulates many shaped pieces into a single mesh, so a detailed prop such
+/// as a weapon costs one draw call instead of one per piece. Faces are given
+/// flat normals computed from the geometry, which is what makes a chamfer or a
+/// taper read as a different surface rather than as a smooth smear.
+class MeshBuilder {
+public:
+    void clear();
+
+    /// An axis aligned box of `size`, placed by `transform`.
+    void addBox(const glm::mat4& transform, const glm::vec3& size, float uvTiles = 1.0f);
+
+    /// A box whose two ends differ: `sizeBack` at +Z, `sizeFront` at -Z. This is
+    /// how a stock, a grip or a magazine gets a taper instead of a slab.
+    void addTaperedBox(const glm::mat4& transform, const glm::vec3& sizeBack,
+                       const glm::vec3& sizeFront, float uvTiles = 1.0f);
+
+    /// A tube along -Z, from z = 0 to z = -height, optionally tapered.
+    void addCylinder(const glm::mat4& transform, float radiusBack, float radiusFront, float height,
+                     int segments);
+
+    /// A flat plate, useful for blades, guards and rails.
+    void addWedge(const glm::mat4& transform, const glm::vec3& sizeBack,
+                  const glm::vec3& sizeFront, float uvTiles = 1.0f);
+
+    MeshData build() const;
+
+    std::size_t triangleCount() const { return m_indices.size() / 3; }
+
+private:
+    void addQuad(const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3,
+                 const glm::vec2& uv0, const glm::vec2& uv1, const glm::vec2& uv2,
+                 const glm::vec2& uv3);
+
+    std::vector<Vertex> m_vertices;
+    std::vector<uint32_t> m_indices;
+};
+
 /// GPU side mesh: one VAO with position/normal/uv interleaved and an index buffer.
 class Mesh {
 public:

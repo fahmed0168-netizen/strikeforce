@@ -281,7 +281,7 @@ TextureData brick(int size, uint32_t seed, const glm::vec3& baseColor) {
             const float mortarX = std::fabs(std::fmod(column, 1.0f) - 0.5f) * 2.0f;
             const float mortarY = std::fabs(std::fmod(row, 1.0f) - 0.5f) * 2.0f;
             const float mortar = std::max(mortarX, mortarY);
-            const float isMortar = std::clamp((mortar - 0.90f) / 0.10f, 0.0f, 1.0f);
+            const float isMortar = std::clamp((mortar - 0.86f) / 0.14f, 0.0f, 1.0f);
 
             const float grain = fbm(u * 90.0f, v * 90.0f, seed + 7u, 3);
             const float shade = 0.75f + grain * 0.35f;
@@ -289,7 +289,7 @@ TextureData brick(int size, uint32_t seed, const glm::vec3& baseColor) {
             const float brickVariation =
                 0.86f + 0.28f * hashCell(columnIndex, rowIndex, seed);
             glm::vec3 colour = baseColor * shade * brickVariation;
-            const glm::vec3 mortarColour(0.55f, 0.54f, 0.50f);
+            const glm::vec3 mortarColour(0.62f, 0.61f, 0.57f);
             colour = colour * (1.0f - isMortar) + mortarColour * (0.9f + grain * 0.2f) * isMortar;
 
             const size_t index = (static_cast<size_t>(y) * static_cast<size_t>(size) +

@@ -1,5 +1,6 @@
 #include "Graphics/Mesh.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "Core/Log.h"
@@ -163,6 +164,127 @@ void Mesh::draw() const {
     if (m_vao == 0) return;
     glBindVertexArray(m_vao);
     glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(m_indexCount), GL_UNSIGNED_INT, nullptr);
+}
+
+
+void MeshBuilder::clear() {
+    m_vertices.clear();
+    m_indices.clear();
+}
+
+void MeshBuilder::addQuad(const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2,
+                          const glm::vec3& p3, const glm::vec2& uv0, const glm::vec2& uv1,
+                          const glm::vec2& uv2, const glm::vec2& uv3) {
+    glm::vec3 normal = glm::cross(p1 - p0, p2 - p0);
+    if (glm::length(normal) < 1e-9f) {
+        normal = glm::cross(p2 - p0, p3 - p0);
+    }
+    normal = glm::length(normal) > 1e-9f ? glm::normalize(normal) : glm::vec3(0.0f, 1.0f, 0.0f);
+
+    const uint32_t base = static_cast<uint32_t>(m_vertices.size());
+    m_vertices.push_back({p0, normal, uv0});
+    m_vertices.push_back({p1, normal, uv1});
+    m_vertices.push_back({p2, normal, uv2});
+    m_vertices.push_back({p3, normal, uv3});
+    m_indices.push_back(base + 0);
+    m_indices.push_back(base + 1);
+    m_indices.push_back(base + 2);
+    m_indices.push_back(base + 0);
+    m_indices.push_back(base + 2);
+    m_indices.push_back(base + 3);
+}
+
+void MeshBuilder::addBox(const glm::mat4& transform, const glm::vec3& size, float uvTiles) {
+    addTaperedBox(transform, size, size, uvTiles);
+}
+
+void MeshBuilder::addWedge(const glm::mat4& transform, const glm::vec3& sizeBack,
+                           const glm::vec3& sizeFront, float uvTiles) {
+    addTaperedBox(transform, sizeBack, sizeFront, uvTiles);
+}
+
+void MeshBuilder::addTaperedBox(const glm::mat4& transform, const glm::vec3& sizeBack,
+                                const glm::vec3& sizeFront, float uvTiles) {
+    const glm::vec3 backHalf = sizeBack * 0.5f;
+    const glm::vec3 frontHalf = sizeFront * 0.5f;
+    // Corner order: -x -y, +x -y, +x +y, -x +y, back then front.
+    const glm::vec3 corners[8] = {
+        {-backHalf.x, -backHalf.y, backHalf.z},  {backHalf.x, -backHalf.y, backHalf.z},
+        {backHalf.x, backHalf.y, backHalf.z},    {-backHalf.x, backHalf.y, backHalf.z},
+        {-frontHalf.x, -frontHalf.y, -frontHalf.z}, {frontHalf.x, -frontHalf.y, -frontHalf.z},
+        {frontHalf.x, frontHalf.y, -frontHalf.z},   {-frontHalf.x, frontHalf.y, -frontHalf.z}};
+    glm::vec3 placed[8];
+    for (int i = 0; i < 8; ++i) {
+        placed[i] = glm::vec3(transform * glm::vec4(corners[i], 1.0f));
+    }
+
+    const float uz = uvTiles * std::max(0.05f, sizeBack.z);
+    const float ux = uvTiles * std::max(0.05f, sizeBack.x);
+    const float uy = uvTiles * std::max(0.05f, sizeBack.y);
+    const glm::vec2 uv00(0.0f, 0.0f);
+
+    // +Z back cap.
+    addQuad(placed[0], placed[1], placed[2], placed[3], uv00, {ux, 0.0f}, {ux, uy}, {0.0f, uy});
+    // -Z front cap.
+    addQuad(placed[5], placed[4], placed[7], placed[6], uv00, {ux, 0.0f}, {ux, uy}, {0.0f, uy});
+    // -Y bottom, +Y top.
+    addQuad(placed[4], placed[5], placed[1], placed[0], uv00, {ux, 0.0f}, {ux, uz}, {0.0f, uz});
+    addQuad(placed[3], placed[2], placed[6], placed[7], uv00, {ux, 0.0f}, {ux, uz}, {0.0f, uz});
+    // -X left, +X right.
+    addQuad(placed[0], placed[3], placed[7], placed[4], uv00, {uz, 0.0f}, {uz, uy}, {0.0f, uy});
+    addQuad(placed[1], placed[5], placed[6], placed[2], uv00, {uz, 0.0f}, {uz, uy}, {0.0f, uy});
+}
+
+void MeshBuilder::addCylinder(const glm::mat4& transform, float radiusBack, float radiusFront,
+                              float height, int segments) {
+    const int count = std::max(3, segments);
+    std::vector<glm::vec3> backRing;
+    std::vector<glm::vec3> frontRing;
+    backRing.reserve(static_cast<size_t>(count));
+    frontRing.reserve(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        const float angle = static_cast<float>(i) / static_cast<float>(count) * 2.0f * 3.14159265f;
+        const float cx = std::cos(angle);
+        const float cy = std::sin(angle);
+        backRing.push_back(glm::vec3(transform * glm::vec4(cx * radiusBack, cy * radiusBack, 0.0f, 1.0f)));
+        frontRing.push_back(glm::vec3(
+            transform * glm::vec4(cx * radiusFront, cy * radiusFront, -height, 1.0f)));
+    }
+    const float circumference = 6.28318f * std::max(radiusBack, radiusFront);
+    for (int i = 0; i < count; ++i) {
+        const int next = (i + 1) % count;
+        const float u0 = static_cast<float>(i) / static_cast<float>(count) * circumference;
+        const float u1 = static_cast<float>(i + 1) / static_cast<float>(count) * circumference;
+        addQuad(backRing[i], backRing[next], frontRing[next], frontRing[i], {u0, 0.0f},
+                {u1, 0.0f}, {u1, height}, {u0, height});
+    }
+    // Caps, as fans from the centre.
+    const glm::vec3 backCentre(transform * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f));
+    const glm::vec3 frontCentre(transform * glm::vec4(0.0f, 0.0f, -height, 1.0f));
+    for (int i = 0; i < count; ++i) {
+        const int next = (i + 1) % count;
+        addQuad(backCentre, backRing[i], backRing[next], backRing[next],
+                {0.5f, 0.5f}, {0.5f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f});
+        addQuad(frontCentre, frontRing[next], frontRing[i], frontRing[i],
+                {0.5f, 0.5f}, {0.5f, 0.0f}, {0.0f, 0.0f}, {0.0f, 0.0f});
+    }
+}
+
+MeshData MeshBuilder::build() const {
+    MeshData data;
+    data.vertices = m_vertices;
+    data.indices = m_indices;
+    if (!m_vertices.empty()) {
+        glm::vec3 minimum = m_vertices[0].position;
+        glm::vec3 maximum = m_vertices[0].position;
+        for (const Vertex& vertex : m_vertices) {
+            minimum = glm::min(minimum, vertex.position);
+            maximum = glm::max(maximum, vertex.position);
+        }
+        data.boundsCenter = (minimum + maximum) * 0.5f;
+        data.boundsRadius = glm::length(maximum - data.boundsCenter);
+    }
+    return data;
 }
 
 } // namespace sf

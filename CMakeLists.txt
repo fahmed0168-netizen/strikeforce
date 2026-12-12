@@ -73,6 +73,7 @@ set(SF_ENGINE_SOURCES
     Game/CombatSystem.cpp
     Game/Bot.cpp
     Game/CharacterModel.cpp
+    Game/WeaponModels.cpp
     Game/Economy.cpp
     Game/Round.cpp
     Game/BuyMenu.cpp

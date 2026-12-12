@@ -103,19 +103,19 @@ meshes->cylinder = resources.addMesh(makeCylinderMesh(0.5f, 1.0f, 24));
 {
     Material floor;
     floor.albedoTexture = resources.addTexture(
-        textures::asphalt(512, 1337u, glm::vec3(0.20f, 0.195f, 0.185f)), useAnisotropy);
+        textures::asphalt(1024, 1337u, glm::vec3(0.115f, 0.115f, 0.120f)), useAnisotropy);
     floor.roughness = 0.95f;
     floor.specular = 0.05f;
-    floor.uvScale = 10.0f;
+    floor.uvScale = 6.0f;
     materials->floor = scene.addMaterial(floor);
 }
 {
     Material wall;
     wall.albedoTexture = resources.addTexture(
-        textures::brick(512, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)), useAnisotropy);
+        textures::brick(1024, 90210u, glm::vec3(0.42f, 0.29f, 0.23f)), useAnisotropy);
     wall.roughness = 0.90f;
     wall.specular = 0.08f;
-    wall.uvScale = 5.0f;
+    wall.uvScale = 7.0f;
     materials->wall = scene.addMaterial(wall);
 }
 {
@@ -321,9 +321,9 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
 
     // Sun and atmosphere.
     DirectionalLight& sun = scene.sun();
-    sun.direction = glm::normalize(glm::vec3(-0.55f, -0.62f, -0.35f));
-    sun.color = glm::vec3(1.0f, 0.94f, 0.84f);
-    sun.intensity = 1.45f;
+    sun.direction = glm::normalize(glm::vec3(-0.62f, -0.46f, -0.34f));
+    sun.color = glm::vec3(1.0f, 0.93f, 0.80f);
+    sun.intensity = 1.70f;
 
     SpawnPoint spawn;
     spawn.feetPosition = glm::vec3(0.0f, 0.0f, 18.0f);

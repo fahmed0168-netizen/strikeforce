@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "Core/Time.h"
 #include "Debug/Console.h"
@@ -17,6 +18,7 @@
 #include "Game/CombatSystem.h"
 #include "Game/MapBuilder.h"
 #include "Game/PlayerController.h"
+#include "Game/WeaponModels.h"
 #include "Game/Weapons.h"
 #include "Graphics/Camera.h"
 #include "Physics/Collision.h"
@@ -171,6 +173,19 @@ private:
     float m_playerArmour = 0.0f;
     LineRenderer m_lines;
     ArenaHandles m_arenaHandles;
+
+    /// One held-weapon mesh per weapon in the database, built once at start up
+    /// so the thing in the player's hands costs two draw calls, not eight.
+    struct HeldWeapon {
+        std::string id;
+        uint32_t bodyMesh = 0;
+        uint32_t handsMesh = 0;
+        WeaponGeometry geometry;
+    };
+    std::vector<HeldWeapon> m_heldWeapons;
+    uint32_t m_gloveMaterial = 0;
+    const HeldWeapon* heldWeaponFor(const std::string& id) const;
+    void buildHeldWeapons();
     SpawnPoint m_spawnPoint;
     unsigned int m_randomState = 0x51ED2701u;
     float m_muzzleFlash = 0.0f;
