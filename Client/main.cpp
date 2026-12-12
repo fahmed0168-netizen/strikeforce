@@ -64,6 +64,10 @@ int main(int argc, char** argv) {
                 options.connectHost = target.substr(0, colon);
                 options.connectPort = static_cast<unsigned short>(std::atoi(target.substr(colon + 1).c_str()));
             }
+        } else if (argument == "--difficulty") {
+            const char* value = nextValue("--difficulty");
+            if (value == nullptr) return 1;
+            options.difficulty = value;
         } else if (argument == "--screenshot-screen") {
             const char* value = nextValue("--screenshot-screen");
             if (!value) return 1;

@@ -12,6 +12,7 @@
 #include "Game/Grenades.h"
 #include "Audio/Audio.h"
 #include "Game/BuyMenu.h"
+#include "Game/Difficulty.h"
 #include "Game/CharacterModel.h"
 #include "Game/ImportedCharacter.h"
 #include "Game/NetProtocol.h"
@@ -68,6 +69,8 @@ struct AppOptions {
     bool pickupFlow = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
+    /// How hard the bots play, from the command line for checks.
+    std::string difficulty;
     /// Host a match on this UDP port. Zero means single player.
     unsigned short serverPort = 0;
     /// Join a match at this host and port. Empty host means single player.
@@ -281,6 +284,7 @@ private:
     /// Which weapon each bot carries, so a dead bot leaves that weapon behind.
     std::vector<std::string> m_botWeaponIds;
     std::vector<GroundWeapon> m_groundWeapons;
+    Difficulty m_difficulty = Difficulty::Regular;
     float m_pickupPulse = 0.0f;
     /// Clouds alive last step, so the pop sound fires once per canister.
     std::size_t m_cloudsSeen = 0;

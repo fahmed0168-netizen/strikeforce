@@ -78,6 +78,7 @@ set(SF_ENGINE_SOURCES
     Game/Weapons.cpp
     Game/CombatSystem.cpp
     Game/Bot.cpp
+    Game/Difficulty.cpp
     Game/CharacterModel.cpp
     Game/WeaponModels.cpp
     Game/ImportedWeapon.cpp

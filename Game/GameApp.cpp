@@ -315,6 +315,8 @@ bool GameApp::initialize(const AppOptions& options) {
     }
 
     if (!options.benchmarkFiveVsFive) loadSettings();
+    if (!options.difficulty.empty()) m_difficulty = difficultyFromKey(options.difficulty);
+    SF_INFO("Bot difficulty: %s", difficultyName(m_difficulty));
 
     m_player.configure(PlayerConfig());
     m_player.setWorld(&m_world);
@@ -401,7 +403,7 @@ void GameApp::startMatch() {
 int GameApp::menuItemCount() const {
     switch (m_screen) {
         case Screen::MainMenu: return 4;
-        case Screen::Settings: return 8;
+        case Screen::Settings: return 9;
         case Screen::Controls: return 1;
         case Screen::Paused: return 4;
         case Screen::MatchOver: return 2;
@@ -428,6 +430,7 @@ std::string GameApp::menuLabel(int index) const {
                 case 4: return "Bots per match";
                 case 5: return "Debug overlay";
                 case 6: return "V-Sync";
+                case 7: return "Bot difficulty";
                 default: return "BACK";
             }
         case Screen::Controls: return "BACK";
@@ -463,6 +466,7 @@ std::string GameApp::menuValue(int index) const {
             return buffer;
         case 5: return m_showDebugOverlay ? "ON" : "OFF";
         case 6: return m_window.vsyncEnabled() ? "ON" : "OFF";
+        case 7: return difficultyName(m_difficulty);
         default: return std::string();
     }
 }
@@ -504,6 +508,15 @@ void GameApp::adjustMenuItem(int index, int direction) {
             break;
         case 6:
             m_window.setVsync(!m_window.vsyncEnabled());
+            break;
+        case 7:
+            m_difficulty = nextDifficulty(m_difficulty, direction);
+            // Live bots take the new numbers at the next round, so a change
+            // never lands mid-fight.
+            if (m_nav.valid() && m_round.phase() != RoundPhase::Live) {
+                spawnBots(static_cast<int>(m_bots.size()));
+                beginRoundSpawns();
+            }
             break;
         default:
             break;
@@ -993,8 +1006,8 @@ void GameApp::drawMenu() {
     if (m_screen == Screen::Settings) {
         // Tabs, not a caption: the group the highlighted row belongs to is lit.
         const char* tabs[4] = {"MOUSE", "AUDIO", "VIDEO", "GAME"};
-        const int tabOfRow[8] = {0, 0, 1, 2, 4, 4, 2, -1};
-        const int activeTab = (m_menuIndex >= 0 && m_menuIndex < 8) ? tabOfRow[m_menuIndex] : -1;
+        const int tabOfRow[9] = {0, 0, 1, 2, 3, 3, 2, 3, -1};
+        const int activeTab = (m_menuIndex >= 0 && m_menuIndex < 9) ? tabOfRow[m_menuIndex] : -1;
         float tabX = margin;
         const float tabY = theme.px(122.0f);
         for (int tab = 0; tab < 4; ++tab) {
@@ -1079,6 +1092,7 @@ void GameApp::drawMenu() {
         innerY += theme.px(28.0f);
         stat("QUALITY", m_renderer.preset().name);
         stat("BOTS", std::to_string(m_bots.size()));
+        stat("BOT DIFFICULTY", difficultyName(m_difficulty));
         stat("DEBUG OVERLAY", m_showDebugOverlay ? "ON" : "OFF");
     } else if (m_screen == Screen::Settings) {
         uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, menuLabel(m_menuIndex));
@@ -1113,6 +1127,12 @@ void GameApp::drawMenu() {
             case 6:
                 paragraph({"Locks the frame rate to the monitor.",
                            "Leave it on unless the game feels heavy."});
+                break;
+            case 7:
+                paragraph({"How fast the bots see you, how quickly they",
+                           "react and how well they shoot. RECRUIT is",
+                           "for a first match; ELITE punishes standing",
+                           "in the open. Takes effect next round."});
                 break;
             default:
                 paragraph({"Return to the previous screen."});
@@ -2323,6 +2343,8 @@ void GameApp::loadSettings() {
         } else if (key == "fov") {
             m_fieldOfView = clampf(static_cast<float>(std::atof(value.c_str())), kMinFieldOfView,
                                    kMaxFieldOfView);
+        } else if (key == "difficulty") {
+            m_difficulty = difficultyFromKey(value);
         } else if (key == "debug") {
             m_showDebugOverlay = value == "on" || value == "1" || value == "true";
         } else if (key == "preset") {
@@ -2339,9 +2361,10 @@ void GameApp::saveSettings() const {
     if (m_settingsPath.empty()) return;
     char buffer[256];
     std::snprintf(buffer, sizeof(buffer),
-                  "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\ndebug %s\n",
+                  "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\ndebug %s\n"
+                  "difficulty %s\n",
                   m_sensitivity, m_fieldOfView, m_volume, m_renderer.preset().name.c_str(),
-                  m_showDebugOverlay ? "on" : "off");
+                  m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty));
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }
@@ -2385,7 +2408,7 @@ void GameApp::spawnBots(int count) {
     constexpr int kLineupMotionCount = static_cast<int>(sizeof(kLineupMotions) / sizeof(kLineupMotions[0]));
     for (int i = 0; i < total; ++i) {
         Bot bot;
-        BotConfig combatConfig;
+        BotConfig combatConfig = difficultyConfig(m_difficulty);
         combatConfig.respawnTime = 3600.0f; // The next round, not the middle of this one.
         bot.configure(combatConfig);
         const bool attacker = m_characterLineup ? i < allies : (i < allies) != swapped;
