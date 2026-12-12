@@ -49,14 +49,16 @@ std::vector<unsigned char> buildPuffTexture() {
             const float nx = (static_cast<float>(x) + 0.5f - half) / half;
             const float ny = (static_cast<float>(y) + 0.5f - half) / half;
             const float radius = std::sqrt(nx * nx + ny * ny);
-            float falloff = 1.0f - radius;
-            falloff = std::clamp(falloff, 0.0f, 1.0f);
-            falloff = falloff * falloff;
+            // Solid through the middle and soft only at the rim. A puff that
+            // fades from its centre never stacks up to more than a haze, which
+            // is what makes smoke you can see straight through.
+            const float rim = std::clamp((radius - 0.55f) / 0.45f, 0.0f, 1.0f);
+            const float solid = 1.0f - rim * rim * (3.0f - 2.0f * rim);
             float noise = 0.0f;
             noise += smoothNoise(nx * 3.1f + 8.0f, ny * 3.1f + 3.0f, 11) * 0.55f;
             noise += smoothNoise(nx * 6.7f + 21.0f, ny * 6.7f + 5.0f, 29) * 0.30f;
             noise += smoothNoise(nx * 13.3f + 4.0f, ny * 13.3f + 17.0f, 47) * 0.15f;
-            const float alpha = std::clamp(falloff * (0.45f + noise * 0.85f), 0.0f, 1.0f);
+            const float alpha = std::clamp(solid * (0.80f + noise * 0.30f), 0.0f, 1.0f);
             const std::size_t index =
                 (static_cast<std::size_t>(y) * kPuffTextureSize + static_cast<std::size_t>(x)) * 4;
             pixels[index + 0] = static_cast<unsigned char>(255.0f * alpha);

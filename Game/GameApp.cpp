@@ -1341,7 +1341,17 @@ void GameApp::drawSmoke() {
     m_smoke.beginFrame();
     // Each cloud is a stack of puffs on a fixed spiral, so it reads as a volume
     // with a lit side and a soft edge instead of one flat card.
-    constexpr int kPuffsPerCloud = 44;
+    constexpr int kPuffsPerCloud = 40;
+    // A cheap deterministic hash, so a cloud's shape is irregular but the same
+    // every time it is drawn.
+    const auto hash01 = [](int index, int salt) {
+        unsigned int h = static_cast<unsigned int>(index) * 2654435761u ^
+                         (static_cast<unsigned int>(salt) * 40503u);
+        h ^= h >> 15;
+        h *= 2246822519u;
+        h ^= h >> 13;
+        return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0xFFFFFF);
+    };
     for (const SmokeCloud& cloud : m_grenades.clouds()) {
         const float radius = cloud.currentRadius();
         if (radius <= 0.05f) continue;
@@ -1356,21 +1366,38 @@ void GameApp::drawSmoke() {
             // then crosses a dozen puffs instead of two, which is what makes the
             // middle of the cloud actually hide what is behind it.
             const float spread = std::cbrt(t) * 0.85f;
-            const glm::vec3 center = cloud.center + direction * (radius * spread);
-            const float size = radius * (0.62f + 0.16f * std::sin(angle * 1.7f));
+            const glm::vec3 jitter((hash01(index, 1) - 0.5f) * 0.30f,
+                                   (hash01(index, 2) - 0.5f) * 0.26f,
+                                   (hash01(index, 3) - 0.5f) * 0.30f);
+            const glm::vec3 center = cloud.center + (direction * spread + jitter) * radius;
+            const float size = radius * (0.60f + 0.22f * hash01(index, 4));
             // Puffs low in the cloud are a shade darker, which is what gives the
             // volume a top and a bottom instead of reading as one flat sheet.
-            const float shade = 0.60f + 0.22f * (0.5f + 0.5f * height);
-            const float alpha = 0.36f * fullness;
+            const float shade = 0.58f + 0.26f * (0.5f + 0.5f * height);
+            const float alpha = 0.50f * fullness;
             m_smoke.addPuff(center, size, glm::vec4(shade, shade + 0.01f, shade + 0.04f, alpha));
         }
+        // Billows over the top, so the cloud's outline is lumpy rather than the
+        // flat lid a sphere of puffs gives on its own.
+        for (int billow = 0; billow < 10; ++billow) {
+            const float angle = static_cast<float>(billow) * 2.39996f;
+            const float height = 0.35f + 0.75f * hash01(billow, 7);
+            const float ring = std::sqrt(std::max(0.0f, 1.0f - height * height));
+            const glm::vec3 offset(std::cos(angle) * ring * 0.85f, height,
+                                   std::sin(angle) * ring * 0.85f);
+            const float size = radius * (0.70f + 0.30f * hash01(billow, 8));
+            const float shade = 0.72f + 0.14f * hash01(billow, 9);
+            m_smoke.addPuff(cloud.center + offset * radius, size,
+                            glm::vec4(shade, shade + 0.01f, shade + 0.04f, 0.42f * fullness));
+        }
         // A dense core so the middle of the cloud is properly blind.
-        for (int core = 0; core < 4; ++core) {
+        for (int core = 0; core < 6; ++core) {
             const float angle = static_cast<float>(core) * 1.7f;
-            const glm::vec3 offset(std::cos(angle) * radius * 0.18f, 0.15f * radius,
-                                   std::sin(angle) * radius * 0.18f);
-            m_smoke.addPuff(cloud.center + offset, radius * 1.15f,
-                            glm::vec4(0.74f, 0.75f, 0.79f, 0.30f * fullness));
+            const glm::vec3 offset(std::cos(angle) * radius * 0.22f,
+                                   0.10f * radius * static_cast<float>(core - 2),
+                                   std::sin(angle) * radius * 0.22f);
+            m_smoke.addPuff(cloud.center + offset, radius * 1.25f,
+                            glm::vec4(0.70f, 0.71f, 0.75f, 0.44f * fullness));
         }
         // A wider, flatter skirt where the canister vented, so the cloud meets
         // the ground instead of floating.
@@ -1538,7 +1565,7 @@ void GameApp::drawBuyMenu() {
                owned ? theme.good : (m_playerMoney >= item.price ? theme.text : theme.textDim),
                buffer, 0.70f);
     }
-    const char* hint = "1-7 BUY    B CLOSE";
+    const char* hint = "1-9 BUY    B CLOSE";
     const float hintWidth = m_overlay.measureTextWidth(hint, theme.px(0.75f));
     uiText(m_overlay, theme, x + panelWidth - hintWidth - theme.px(18.0f), footerY + theme.px(8.0f),
            theme.textFaint, hint, 0.60f);
@@ -1747,7 +1774,10 @@ void GameApp::buildOverlay() {
         // A flash whites the view out hard and then lets it back slowly, which
         // is what makes it a blind and not a tint.
         const float strength = std::clamp(m_flashBlind / m_flashPeak, 0.0f, 1.0f);
-        const float wash = strength * strength * 0.97f;
+        // At the peak the view is white, not tinted: a flash you can still read
+        // the enemy through is a squint, not a blind. The world only ghosts back
+        // in once the burn has dropped below three quarters.
+        const float wash = strength > 0.75f ? 1.0f : (strength / 0.75f) * (strength / 0.75f);
         m_overlay.drawRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height),
                            glm::vec4(1.0f, 0.99f, 0.96f, wash));
     }
