@@ -1286,7 +1286,7 @@ bool GameApp::updateWalkRoute(float stepSeconds) {
         m_walkSeconds += stepSeconds;
         return true;
     }
-    if (m_walkSeconds > 50.0f) {
+    if (m_walkSeconds > 72.0f) {
         m_walkFinished = true;
         SF_WARN("WALK_ROUTE_FAILED route=%s stuck at waypoint %zu after %.1f s at x=%.2f z=%.2f",
                 m_walkRouteName.c_str(), m_walkIndex, static_cast<double>(m_walkSeconds),
@@ -1317,6 +1317,8 @@ bool GameApp::updateWalkRoute(float stepSeconds) {
                 case 9: m_tourArea = "Mid Crossing"; m_tourHoldRemaining = 8.0f; m_tourLookYaw = -104.0f; break;
                 case 10: m_tourArea = "B Tunnel"; break;
                 case 14: m_tourArea = "Site B"; m_tourHoldRemaining = 8.0f; m_tourLookYaw = 121.0f; break;
+                case 17: m_tourArea = "Returns"; break;
+                case 19: m_tourArea = "Defender Spawn"; m_tourHoldRemaining = 6.0f; m_tourLookYaw = -2.0f; break;
                 default: break;
             }
         }
@@ -2295,7 +2297,7 @@ int GameApp::run(const AppOptions& options) {
         };
         const std::vector<Route> routes = {
             {"tour", {{0,0,26}, {11,0,24}, {14,0,20}, {14.3f,0,16}, {14.5f,0,12}, {16,0,8}, {17,0,5},
-                      {12,0,2}, {7,0,0}, {0,0,0}, {-10.1f,0,0}, {-10.1f,0,-3}, {-10.1f,0,-14}, {-13,0,-14}, {-18,0,-14}}},
+                      {12,0,2}, {7,0,0}, {0,0,0}, {-10.1f,0,0}, {-10.1f,0,-3}, {-10.1f,0,-14}, {-13,0,-14}, {-18,0,-14}, {-17.6f,0,-18}, {-17.6f,0,-21.3f}, {10.7f,0,-21.4f}, {10.7f,0,-24.5f}, {0,0,-26}}},
             {"Catwalk", {{0,0,26}, {11,0,24}, {14,0,20}, {10,0,15}, {2,0,13}, {0,0,9},
                          {0,0,0}, {3.8f,0,0}, {3.8f,2.4f,-8.5f}}},
             {"A-short", {{0, 0, 26}, {11, 0, 24}, {14, 0, 20}, {14.3f, 0, 16}, {14.5f, 0, 12},
@@ -2335,17 +2337,22 @@ int GameApp::run(const AppOptions& options) {
         setScreen(Screen::Playing);
         const double step = m_fixedClock.step();
         const bool capture = options.captureFrames > 0;
+        const char* startText = std::getenv("SF_FRAME_START");
+        const int startFrame = startText ? std::max(0, std::atoi(startText)) : 0;
         if (capture) {
             const QualityPreset* preset = qualityPresetByName(options.qualityPreset);
             if (preset) m_renderer.applyPreset(*preset, nullptr);
             applyCameraInterpolation(1.0);
             drawFrame();
-            if (!captureScreenshot("walk")) { shutdown(); return 1; }
-            if (options.captureFrames == 1) { shutdown(); return 0; }
+            if (startFrame == 0 && !captureScreenshot("walk")) { shutdown(); return 1; }
+            if (startFrame == 0 && options.captureFrames == 1) { shutdown(); return 0; }
         }
         double elapsed = 0.0;
-        double nextCapture = 1.0 / 15.0;
-        while (m_running && elapsed < 50.0) {
+        const int firstFrame = std::max(1, startFrame);
+        m_captureIndex = firstFrame;
+        const double cadence = 1.0 / 30.0;
+        double nextCapture = firstFrame * cadence;
+        while (m_running && elapsed < 73.0) {
             processInput(step);
             simulate(step);
             elapsed += step;
@@ -2353,7 +2360,7 @@ int GameApp::run(const AppOptions& options) {
                 applyCameraInterpolation(1.0);
                 drawFrame();
                 if (!captureScreenshot("walk")) { shutdown(); return 1; }
-                nextCapture += 1.0 / 15.0;
+                nextCapture += cadence;
             }
             if (m_walkFinished) break;
         }
