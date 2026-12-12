@@ -84,6 +84,8 @@ int main(int argc, char** argv) {
             options.grenadeFlow = true;
         } else if (argument == "--audio-probe") {
             options.audioProbe = true;
+        } else if (argument == "--pickup-flow") {
+            options.pickupFlow = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

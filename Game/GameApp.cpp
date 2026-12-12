@@ -670,7 +670,10 @@ void GameApp::processInput(double frameDelta) {
         if (input.keyPressed(Key::Digit6)) m_arsenal.equipById("machinegun");
         if (input.keyPressed(Key::Digit7)) m_arsenal.equipById("knife");
         if (input.keyPressed(Key::Q)) m_arsenal.cycleWeapon(-1);
-        if (input.keyPressed(Key::E) && !canUseBomb()) m_arsenal.cycleWeapon(1);
+        if (input.keyPressed(Key::E)) {
+            // Picking a weapon up comes first: it is the thing he is looking at.
+            if (!pickUpWeapon() && !canUseBomb()) m_arsenal.cycleWeapon(1);
+        }
         if (input.keyPressed(Key::G) && m_playerAlive && m_bombCarrier == -1)
             dropBombAt(m_player.feetPosition());
         if (input.mousePressed(0) && !m_buyMenuOpen) m_triggerEdge = true;
@@ -1295,6 +1298,75 @@ void GameApp::throwGrenade(GrenadeKind kind) {
     SF_INFO("%s thrown, %d left", grenadeKindName(kind), carried);
 }
 
+void GameApp::dropWeapon(const std::string& id, const glm::vec3& position, int magazine) {
+    const HeldWeapon* held = heldWeaponFor(id);
+    if (held == nullptr || held->bodyMesh == 0) return;
+    const EntityId entity = m_scene.createEntity("ground-" + id);
+    Entity& weapon = m_scene.entity(entity);
+    weapon.transform.position = position + glm::vec3(0.0f, 0.10f, 0.0f);
+    weapon.transform.scale = glm::vec3(0.95f);
+    weapon.transform.rotationDegrees = glm::vec3(0.0f, 15.0f, 90.0f);
+    weapon.worldBoundsCenter = weapon.transform.position;
+    weapon.worldBoundsRadius = 0.6f;
+    m_scene.setMesh(entity, held->bodyMesh,
+                    held->material != 0 ? held->material : m_arenaHandles.weaponMaterial, true);
+    m_groundWeapons.push_back({id, weapon.transform.position, magazine, entity});
+    SF_INFO("Weapon on the ground: %s at %.1f %.1f %.1f", id.c_str(), position.x, position.y,
+            position.z);
+}
+
+const GameApp::GroundWeapon* GameApp::weaponInReach() const {
+    if (!m_playerAlive) return nullptr;
+    const glm::vec3 eye = m_player.eyePosition();
+    const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
+    const GroundWeapon* best = nullptr;
+    // Measured from the eye, so this is roughly arm's length plus a step: he
+    // should not have to stand on it for the prompt to appear.
+    float bestDistance = 3.2f;
+    for (const GroundWeapon& weapon : m_groundWeapons) {
+        const glm::vec3 toWeapon = weapon.position - eye;
+        const float distance = glm::length(toWeapon);
+        if (distance > bestDistance) continue;
+        if (distance > 1e-3f && glm::dot(toWeapon / distance, forward) < 0.35f) continue;
+        best = &weapon;
+        bestDistance = distance;
+    }
+    return best;
+}
+
+bool GameApp::pickUpWeapon() {
+    const GroundWeapon* weapon = weaponInReach();
+    if (weapon == nullptr) return false;
+    const std::string id = weapon->id;
+    const EntityId entityId = weapon->entity;
+    // Park the entity out of the world: the scene has no removal, and a weapon
+    // under the level is invisible and costs nothing.
+    Entity& entity = m_scene.entity(entityId);
+    entity.transform.position = glm::vec3(0.0f, -200.0f, 0.0f);
+    entity.worldBoundsCenter = entity.transform.position;
+    m_groundWeapons.erase(
+        std::remove_if(m_groundWeapons.begin(), m_groundWeapons.end(),
+                       [entityId](const GroundWeapon& candidate) {
+                           return candidate.entity == entityId;
+                       }),
+        m_groundWeapons.end());
+    m_arsenal.refillWeapon(id);
+    m_arsenal.equipById(id);
+    m_audio.play(SoundId::Reload, 0.5f);
+    SF_INFO("Picked up %s", id.c_str());
+    return true;
+}
+
+void GameApp::clearGroundWeapons() {
+    for (const GroundWeapon& weapon : m_groundWeapons) {
+        if (weapon.entity == kInvalidEntity) continue;
+        Entity& entity = m_scene.entity(weapon.entity);
+        entity.transform.position = glm::vec3(0.0f, -200.0f, 0.0f);
+        entity.worldBoundsCenter = entity.transform.position;
+    }
+    m_groundWeapons.clear();
+}
+
 void GameApp::updateGrenades(float stepSeconds) {
     m_grenades.update(stepSeconds, m_world);
 
@@ -1704,6 +1776,24 @@ void GameApp::buildOverlay() {
         }
     }
     if (m_buyMenuOpen) drawBuyMenu();
+
+    // What is on the floor at his feet: named, with the key that takes it.
+    if (!m_buyMenuOpen && m_screen == Screen::Playing) {
+        const GroundWeapon* reachable = weaponInReach();
+        if (reachable != nullptr) {
+            std::string name = reachable->id;
+            for (const WeaponDefinition& definition : m_weaponDatabase.all()) {
+                if (definition.id == reachable->id) name = definition.displayName;
+            }
+            for (char& c : name) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            char prompt[96];
+            std::snprintf(prompt, sizeof(prompt), "E   PICK UP   %s", name.c_str());
+            const float promptWidth = m_overlay.measureTextWidth(prompt, 0.78f);
+            const float promptY = static_cast<float>(height) * 0.5f + 34.0f;
+            m_overlay.drawTextShadowed((static_cast<float>(width) - promptWidth) * 0.5f, promptY,
+                                       glm::vec4(1.0f, 0.94f, 0.78f, 1.0f), prompt, 0.78f);
+        }
+    }
 
     // The real HUD, always on: ammo, kill feed and health.
     {
@@ -2339,6 +2429,21 @@ void GameApp::updateBots(float stepSeconds) {
         m_botStepTimers.assign(m_bots.size(), 0.0f);
         m_botReloading.assign(m_bots.size(), false);
     }
+    if (m_botWeaponIds.size() != m_bots.size()) {
+        // Each bot carries one of the weapons for sale, so what it leaves behind
+        // is worth walking over for.
+        m_botWeaponIds.clear();
+        const std::vector<WeaponDefinition>& all = m_weaponDatabase.all();
+        std::vector<std::string> forSale;
+        for (const WeaponDefinition& definition : all) {
+            if (definition.price > 0) forSale.push_back(definition.id);
+        }
+        for (std::size_t i = 0; i < m_bots.size(); ++i) {
+            m_botWeaponIds.push_back(forSale.empty()
+                                         ? std::string("rifle")
+                                         : forSale[i % forSale.size()]);
+        }
+    }
     for (std::size_t i = 0; i < m_bots.size(); ++i) {
         Bot& bot = m_bots[i];
         if (!bot.alive()) {
@@ -2413,6 +2518,9 @@ void GameApp::resolveBotShots(float stepSeconds) {
                 const bool killed = bot.applyDamage(shot.damage);
                 if (killed) {
                     SF_INFO("Bot %zu down (%s)", i, bot.team() != playerRole() ? "enemy" : "ally");
+                    if (i < m_botWeaponIds.size() && !m_botWeaponIds[i].empty()) {
+                        dropWeapon(m_botWeaponIds[i], bot.feetPosition(), 30);
+                    }
                 }
             }
         }
@@ -2554,6 +2662,7 @@ void GameApp::beginRoundSpawns() {
     m_previousPitchDegrees = m_player.pitch();
     m_playerHealth = 100;
     m_playerAlive = true;
+    clearGroundWeapons();
     // Grenades are bought per round like the rest of the kit.
     m_smokeGrenades = 0;
     m_flashGrenades = 0;
@@ -3498,6 +3607,96 @@ int GameApp::runAudioProbe() {
     return failures;
 }
 
+int GameApp::runPickupFlow(double maxSeconds) {
+    // Headless: a weapon on the floor, the player presses E, and the arsenal has
+    // it. No drawing.
+    m_cursorCaptured = true;
+    setScreen(Screen::Playing);
+    const double step = m_fixedClock.step();
+    Input& input = m_window.input();
+    int failures = 0;
+    const auto check = [&](const char* what, bool ok) {
+        SF_INFO("PICKUPFLOW %s: %s", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+    const auto tick = [&](int steps) {
+        for (int i = 0; i < steps; ++i) {
+            processInput(step);
+            simulate(step);
+        }
+    };
+
+    enum class Stage { Live, Place, Approach, Take, Done };
+    Stage stage = Stage::Live;
+    double elapsed = 0.0;
+    double stageTime = 0.0;
+    const std::string target = "sniper";
+
+    while (m_running && elapsed < maxSeconds && stage != Stage::Done) {
+        m_playerHealth = 100.0f;
+        m_playerAlive = true;
+        input.injectKey(Key::E, false);
+        stageTime += step;
+        elapsed += step;
+
+        switch (stage) {
+            case Stage::Live: {
+                if (m_round.phase() != RoundPhase::Live) {
+                    tick(1);
+                    break;
+                }
+                check("the player starts without the sniper", m_arsenal.current().id != target);
+                stage = Stage::Place;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::Place: {
+                const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
+                glm::vec3 flat(forward.x, 0.0f, forward.z);
+                if (glm::length(flat) < 1e-3f) flat = glm::vec3(0.0f, 0.0f, 1.0f);
+                flat = glm::normalize(flat);
+                const glm::vec3 spot = m_player.feetPosition() + flat * 2.0f;
+                dropWeapon(target, m_nav.nearestWalkable(spot), 12);
+                check("the weapon is on the ground in front of the player", !m_groundWeapons.empty());
+                check("the prompt knows what is in reach", weaponInReach() != nullptr);
+                stage = Stage::Approach;
+                stageTime = 0.0;
+                break;
+            }
+            case Stage::Approach: {
+                tick(1);
+                if (stageTime > 0.5) {
+                    const std::size_t before = m_groundWeapons.size();
+                    input.injectKey(Key::E, true);
+                    processInput(step);
+                    simulate(step);
+                    input.injectKey(Key::E, false);
+                    tick(1);
+                    check("pressing E takes the weapon off the ground",
+                          m_groundWeapons.size() < before);
+                    check("the player is now holding it", m_arsenal.current().id == target);
+                    stage = Stage::Take;
+                    stageTime = 0.0;
+                }
+                break;
+            }
+            case Stage::Take: {
+                tick(1);
+                if (stageTime > 0.4) {
+                    check("the prompt is gone once it is in his hands", weaponInReach() == nullptr);
+                    stage = Stage::Done;
+                }
+                break;
+            }
+            case Stage::Done:
+                break;
+        }
+    }
+    if (stage != Stage::Done) check("the pickup flow finished inside the time limit", false);
+    SF_INFO("PICKUPFLOW_RESULT failures=%d elapsed=%.1f", failures, elapsed);
+    return failures;
+}
+
 int GameApp::runGrenadeFlow(double maxSeconds) {
     // The real simulation, no drawing: buy the grenades in the buy phase, throw
     // them for real, and let the real bots react.
@@ -4016,6 +4215,27 @@ int GameApp::run(const AppOptions& options) {
             setScreen(Screen::Playing);
             m_buyMenuOpen = true;
             m_buyIndex = 1;
+        } else if (options.screenshotScreen == "pickup") {
+            // A weapon on the floor with the prompt up, which is what he sees
+            // when he walks over one.
+            setScreen(Screen::Playing);
+            m_cursorCaptured = true;
+            const double step = m_fixedClock.step();
+            double elapsed = 0.0;
+            while (m_running && elapsed < 20.0 && m_round.phase() != RoundPhase::Live) {
+                processInput(step);
+                simulate(step);
+                elapsed += step;
+            }
+            const glm::vec3 forward = viewForward(m_player.yaw(), m_player.pitch());
+            glm::vec3 flat(forward.x, 0.0f, forward.z);
+            if (glm::length(flat) < 1e-3f) flat = glm::vec3(0.0f, 0.0f, 1.0f);
+            flat = glm::normalize(flat);
+            dropWeapon("sniper", m_nav.nearestWalkable(m_player.feetPosition() + flat * 2.6f), 8);
+            for (int i = 0; i < 3; ++i) {
+                processInput(step);
+                simulate(step);
+            }
         } else if (options.screenshotScreen == "smoke" ||
                    options.screenshotScreen == "flash") {
             // A real canister, thrown by the real throw path and captured once it
@@ -4090,6 +4310,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.checkKeys) {
         const int failures = runKeyChecks();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.pickupFlow) {
+        const int failures = runPickupFlow(200.0);
         shutdown();
         return failures == 0 ? 0 : 1;
     }

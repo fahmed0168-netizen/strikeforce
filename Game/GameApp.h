@@ -65,6 +65,7 @@ struct AppOptions {
     bool bombFlow = false;
     bool grenadeFlow = false;
     bool audioProbe = false;
+    bool pickupFlow = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// Host a match on this UDP port. Zero means single player.
@@ -160,6 +161,19 @@ private:
     /// two offline mixes written as WAV files.
     int runAudioProbe();
     void throwGrenade(GrenadeKind kind);
+    /// Drops a weapon on the ground where a player can pick it up.
+    void dropWeapon(const std::string& id, const glm::vec3& position, int magazine);
+    /// The weapon within reach of the player and in front of him, or nullptr.
+    struct GroundWeapon {
+        std::string id;
+        glm::vec3 position{0.0f};
+        int magazine = 0;
+        EntityId entity = kInvalidEntity;
+    };
+    const GroundWeapon* weaponInReach() const;
+    bool pickUpWeapon();
+    void clearGroundWeapons();
+    int runPickupFlow(double maxSeconds);
     void updateGrenades(float stepSeconds);
     void drawSmoke();
     void updateRound(float stepSeconds);
@@ -257,6 +271,9 @@ private:
     /// is heard where it stands.
     std::vector<float> m_botStepTimers;
     std::vector<bool> m_botReloading;
+    /// Which weapon each bot carries, so a dead bot leaves that weapon behind.
+    std::vector<std::string> m_botWeaponIds;
+    std::vector<GroundWeapon> m_groundWeapons;
     /// Clouds alive last step, so the pop sound fires once per canister.
     std::size_t m_cloudsSeen = 0;
     ArenaHandles m_arenaHandles;
