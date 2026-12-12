@@ -16,11 +16,12 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FONT_PATH = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 PIXEL_SIZE = 22
-CELL_W = 30
-CELL_H = 34
+CELL_W = 38
+CELL_H = 42
 BASELINE = 27
 COLUMNS = 16
 FIRST_CHAR = 32
+CELL_PAD_X = 0
 LAST_CHAR = 126
 
 
@@ -34,13 +35,27 @@ def main():
     atlas = Image.new("L", (width, height), 0)
     draw = ImageDraw.Draw(atlas)
     metrics = []
+    ink_top = CELL_H
+    ink_bottom = 0
     for index in range(glyph_count):
         character = chr(FIRST_CHAR + index)
         column = index % COLUMNS
         row = index // COLUMNS
         x = column * CELL_W
         y = row * CELL_H
-        draw.text((x, y + BASELINE), character, font=font, fill=255, anchor="ls")
+        # A cell with room to spare: a wide glyph or a descender that runs past
+        # its own box used to land in the neighbouring cell, which showed up as a
+        # stray dot at the end of a word.
+        # Each glyph is rendered into its own cell-sized image and pasted, so a
+        # wide glyph or a descender can never spill into the neighbouring cell.
+        cell = Image.new("L", (CELL_W, CELL_H), 0)
+        ImageDraw.Draw(cell).text((CELL_PAD_X, BASELINE), character, font=font, fill=255,
+                                  anchor="ls")
+        atlas.paste(cell, (x, y))
+        box = cell.getbbox()
+        if box:
+            ink_top = min(ink_top, box[1])
+            ink_bottom = max(ink_bottom, box[3])
         metrics.append((character, float(font.getlength(character))))
 
     atlas.save(ROOT / "Assets" / "Textures" / "hud-font.png")
@@ -75,6 +90,11 @@ def main():
     lines.append(f"inline constexpr int kFirstCharacter = {FIRST_CHAR};")
     lines.append(f"inline constexpr int kLastCharacter = {LAST_CHAR};")
     lines.append(f"inline constexpr float kPixelHeight = {float(PIXEL_SIZE)};")
+    # Where the ink actually sits inside a cell: the cell is taller than the
+    # font so descenders and brackets have room, and every box that wraps text
+    # needs these to centre it.
+    lines.append(f"inline constexpr int kInkTop = {ink_top};")
+    lines.append(f"inline constexpr int kInkBottom = {ink_bottom};")
     lines.append("")
     lines.append("inline const HudGlyph kGlyphs[] = {")
     for character, advance in metrics:

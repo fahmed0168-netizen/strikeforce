@@ -31,6 +31,11 @@ public:
     void render(int screenWidth, int screenHeight);
 
     float measureTextWidth(const std::string& text, float scale = 1.0f) const;
+    /// Height of the inked part of a line, without the cell's dead rows.
+    float inkHeight(float scale = 1.0f) const;
+    /// How far below the draw origin the ink starts, so a box can centre text
+    /// on its ink instead of on the cell.
+    float inkTop(float scale = 1.0f) const;
     float lineHeight(float scale = 1.0f) const;
 
 private:

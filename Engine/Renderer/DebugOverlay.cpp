@@ -194,8 +194,16 @@ float DebugOverlay::measureTextWidth(const std::string& text, float scale) const
     return width;
 }
 
+float DebugOverlay::inkHeight(float scale) const {
+    return static_cast<float>(hudfont::kInkBottom - hudfont::kInkTop) * scale;
+}
+
+float DebugOverlay::inkTop(float scale) const {
+    return static_cast<float>(hudfont::kInkTop) * scale;
+}
+
 float DebugOverlay::lineHeight(float scale) const {
-    return (static_cast<float>(hudfont::kCellHeight) - 6.0f) * scale;
+    return (hudfont::kPixelHeight + 6.0f) * scale;
 }
 
 void DebugOverlay::render(int screenWidth, int screenHeight) {

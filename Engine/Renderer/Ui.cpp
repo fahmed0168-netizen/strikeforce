@@ -86,14 +86,20 @@ float uiRow(DebugOverlay& overlay, const UiTheme& theme, float x, float y, float
 void uiChip(DebugOverlay& overlay, const UiTheme& theme, float x, float y, const std::string& text,
             const glm::vec4& colour, bool filled) {
     const float padding = theme.px(7.0f);
-    const float height = theme.px(24.0f);
+    const float textScale = theme.px(0.75f);
+    const float ink = overlay.inkHeight(textScale);
+    const float height = ink + theme.px(9.0f);
     const float width = uiChipWidth(overlay, theme, text);
     if (filled) {
         overlay.drawRect(x, y, width, height, glm::vec4(colour.r, colour.g, colour.b, 0.20f));
     }
     overlay.drawBorder(x, y, width, height, theme.px(1.0f),
                        glm::vec4(colour.r, colour.g, colour.b, filled ? 0.85f : 0.55f));
-    overlay.drawTextShadowed(x + padding, y + theme.px(6.0f), colour, text, theme.px(0.75f));
+    // Centre the ink, not the cell: the cell carries empty rows above the caps
+    // and below the descenders, and centring on it drops the text through the
+    // bottom border.
+    overlay.drawTextShadowed(x + padding, y + (height - ink) * 0.5f - overlay.inkTop(textScale),
+                             colour, text, textScale);
 }
 
 float uiChipWidth(DebugOverlay& overlay, const UiTheme& theme, const std::string& text) {
