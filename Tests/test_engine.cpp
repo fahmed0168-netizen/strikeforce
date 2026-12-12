@@ -622,6 +622,49 @@ void testMouseDeltaFromCursorPositions() {
     CHECK_NEAR(input.mouseDeltaX(), 0.0, 1e-9);
 }
 
+void testCylinderWinding() {
+    // Every triangle of a closed cylinder must face outward, otherwise
+    // back-face culling shows the inside of the far wall (an open curved
+    // sheet with a missing seam) and the shadow pass disagrees with the lit
+    // pass. Check the geometric normal of each triangle against the outward
+    // direction for the sides and against +Y / -Y for the caps.
+    const float radius = 0.5f;
+    const float height = 1.0f;
+    const sf::MeshData mesh = sf::makeCylinderMesh(radius, height, 24);
+    CHECK(mesh.indices.size() % 3 == 0);
+    CHECK(!mesh.vertices.empty());
+
+    int sideTriangles = 0;
+    int topTriangles = 0;
+    int bottomTriangles = 0;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const sf::Vertex& a = mesh.vertices[mesh.indices[i]];
+        const sf::Vertex& b = mesh.vertices[mesh.indices[i + 1]];
+        const sf::Vertex& c = mesh.vertices[mesh.indices[i + 2]];
+        const glm::vec3 normal = glm::cross(b.position - a.position, c.position - a.position);
+        CHECK(glm::length(normal) > 1e-6f);
+        const glm::vec3 centroid = (a.position + b.position + c.position) / 3.0f;
+        const glm::vec3 outward = glm::normalize(glm::vec3(centroid.x, 0.0f, centroid.z));
+        if (std::fabs(normal.y) > 0.9f * glm::length(normal)) {
+            // Cap: the normal must point away from the middle of the cylinder.
+            if (normal.y > 0.0f) {
+                ++topTriangles;
+                CHECK_NEAR(centroid.y, height * 0.5f, 1e-4);
+            } else {
+                ++bottomTriangles;
+                CHECK_NEAR(centroid.y, -height * 0.5f, 1e-4);
+            }
+        } else {
+            ++sideTriangles;
+            CHECK(glm::dot(normal, outward) > 0.0f);
+        }
+    }
+    // 24 segments, two triangles per side quad, plus two caps.
+    CHECK(sideTriangles == 48);
+    CHECK(topTriangles == 24);
+    CHECK(bottomTriangles == 24);
+}
+
 void testPitchClampAndSensitivity() {
     sf::PlayerController player;
     player.spawn(glm::vec3(0.0f, 0.0f, 0.0f), 0.0f, 0.0f);
@@ -673,6 +716,7 @@ int main() {
     testCombatWallBlocksShots();
     testArsenalSpreadGrowsWithSpeed();
 
+    testCylinderWinding();
     testMouseDeltaFromCursorPositions();
     testPitchClampAndSensitivity();
 

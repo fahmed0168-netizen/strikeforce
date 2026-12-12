@@ -17,7 +17,10 @@
 namespace sf {
 namespace {
 
-constexpr float kLookSmoothing = 26.0f;
+constexpr float kMinSensitivity = 0.05f;
+constexpr float kMaxSensitivity = 2.0f;
+constexpr float kMinFieldOfView = 60.0f;
+constexpr float kMaxFieldOfView = 110.0f;
 
 // Milestone 3 combat can be compiled out so a build can ship the earlier
 // milestone's behaviour unchanged.
@@ -95,6 +98,9 @@ bool GameApp::initialize(const AppOptions& options) {
         }
     }
 
+    m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
+    loadSettings();
+
     m_player.configure(PlayerConfig());
     m_player.setWorld(&m_world);
     m_player.spawn(spawn.feetPosition, spawn.yawDegrees, spawn.pitchDegrees);
@@ -119,6 +125,8 @@ bool GameApp::initialize(const AppOptions& options) {
         m_cursorCaptured = true;
     }
 
+    SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
+            m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
     SF_INFO("STRIKEFORCE Milestone 3 ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-5 weapon, Q/E cycle, "
@@ -127,6 +135,7 @@ bool GameApp::initialize(const AppOptions& options) {
 }
 
 void GameApp::shutdown() {
+    saveSettings();
     if (kCombatEnabled) m_lines.shutdown();
     m_overlay.shutdown();
     m_renderer.shutdown();
@@ -230,17 +239,11 @@ void GameApp::simulate(double stepSeconds) {
     const float step = static_cast<float>(stepSeconds);
     const Input& input = m_window.input();
 
-    // Mouse look is smoothed a little so a cheap mouse does not feel twitchy.
+    // Mouse look is applied exactly: pixels times sensitivity, no smoothing lag,
+    // so the number the player sets is the number the game uses. addLook keeps
+    // the pitch clamped and wraps the yaw, and never touches movement state.
     if (m_pendingLookX != 0.0f || m_pendingLookY != 0.0f) {
-        const float sensitivity = m_sensitivity;
-        const float targetYaw = m_player.yaw() + m_pendingLookX * sensitivity;
-        const float targetPitch = m_player.pitch() - m_pendingLookY * sensitivity;
-        const float smoothedYaw = smoothTowards(m_player.yaw(), targetYaw, kLookSmoothing, step);
-        const float smoothedPitch = clampf(
-            smoothTowards(m_player.pitch(), targetPitch, kLookSmoothing, step), -89.0f, 89.0f);
-        // Looking must never touch movement state: this used to go through
-        // teleport(), which zeroed the velocity every time the mouse moved.
-        m_player.applySmoothedLook(smoothedYaw, smoothedPitch);
+        m_player.addLook(m_pendingLookX, m_pendingLookY, m_sensitivity);
         m_pendingLookX = 0.0f;
         m_pendingLookY = 0.0f;
     }
@@ -537,6 +540,47 @@ void GameApp::drawFrame() {
     m_stats.endFrame();
 }
 
+void GameApp::loadSettings() {
+    std::string text;
+    if (!fsutil::readTextFile(m_settingsPath, text)) {
+        SF_INFO("No settings file yet; using defaults (sensitivity %.3f deg/px)", m_sensitivity);
+        return;
+    }
+    std::size_t start = 0;
+    while (start < text.size()) {
+        const std::size_t end = text.find('\n', start);
+        std::string line = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        start = end == std::string::npos ? text.size() : end + 1;
+        const std::size_t space = line.find(' ');
+        if (space == std::string::npos) continue;
+        const std::string key = line.substr(0, space);
+        const std::string value = line.substr(space + 1);
+        if (key == "sensitivity") {
+            m_sensitivity = clampf(static_cast<float>(std::atof(value.c_str())), kMinSensitivity,
+                                   kMaxSensitivity);
+        } else if (key == "fov") {
+            m_fieldOfView = clampf(static_cast<float>(std::atof(value.c_str())), kMinFieldOfView,
+                                   kMaxFieldOfView);
+        } else if (key == "preset") {
+            if (const QualityPreset* preset = qualityPresetByName(value)) {
+                std::string error;
+                m_renderer.applyPreset(*preset, &error);
+            }
+        }
+    }
+    SF_INFO("Loaded settings from %s", m_settingsPath.c_str());
+}
+
+void GameApp::saveSettings() const {
+    if (m_settingsPath.empty()) return;
+    char buffer[256];
+    std::snprintf(buffer, sizeof(buffer), "sensitivity %.3f\nfov %.0f\npreset %s\n",
+                  m_sensitivity, m_fieldOfView, m_renderer.preset().name.c_str());
+    if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
+        SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
+    }
+}
+
 bool GameApp::captureScreenshot(const std::string& name) {
     char filename[256];
     std::snprintf(filename, sizeof(filename), "%s-%03d.png", name.c_str(), m_captureIndex++);
@@ -560,8 +604,9 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
     };
 
     if (command == "help") {
-        setOutput("commands: help, preset <low|medium|high>, vsync <on|off>, sensitivity <deg/px>, "
-                  "fov <degrees>, stats, pos, screenshot, quit");
+        setOutput("commands: help, preset <low|medium|high>, vsync <on|off>, "
+                  "sensitivity <0.05-2.0 deg/px>, fov <60-110>, settings, stats, pos, screenshot, "
+                  "quit");
         return true;
     }
     if (command == "preset") {
@@ -572,6 +617,16 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
         }
         std::string error;
         if (!m_renderer.applyPreset(*preset, &error)) setOutput(error);
+        saveSettings();
+        return true;
+    }
+    if (command == "settings") {
+        char buffer[200];
+        std::snprintf(buffer, sizeof(buffer),
+                      "sensitivity %.3f deg/px, fov %.0f, preset %s, vsync %s (saved to %s)",
+                      m_sensitivity, m_fieldOfView, m_renderer.preset().name.c_str(),
+                      m_window.vsyncEnabled() ? "on" : "off", m_settingsPath.c_str());
+        setOutput(buffer);
         return true;
     }
     if (command == "vsync") {
@@ -582,13 +637,16 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
     }
     if (command == "sensitivity") {
         const float value = static_cast<float>(std::atof(arguments.c_str()));
-        if (value > 0.0f) m_sensitivity = clampf(value, 0.01f, 0.6f);
-        setOutput("sensitivity " + formatFloat(m_sensitivity, 3));
+        if (value > 0.0f) m_sensitivity = clampf(value, kMinSensitivity, kMaxSensitivity);
+        saveSettings();
+        setOutput("sensitivity " + formatFloat(m_sensitivity, 3) + " deg/px (range " +
+                  formatFloat(kMinSensitivity, 2) + " - " + formatFloat(kMaxSensitivity, 2) + ")");
         return true;
     }
     if (command == "fov") {
         const float value = static_cast<float>(std::atof(arguments.c_str()));
-        if (value > 0.0f) m_fieldOfView = clampf(value, 60.0f, 110.0f);
+        if (value > 0.0f) m_fieldOfView = clampf(value, kMinFieldOfView, kMaxFieldOfView);
+        saveSettings();
         setOutput("fov " + formatFloat(m_fieldOfView));
         return true;
     }
@@ -696,9 +754,16 @@ int GameApp::run(const AppOptions& options) {
         {5.70, "05-crouched", -1, 130.0f, -6.0f, false},
         {6.40, "06-preset-low", 0, 150.0f, -12.0f, false},
         {7.10, "07-preset-high", 2, 150.0f, -12.0f, false},
-        {8.60, "08-firing", -1, 9999.0f, 9999.0f, false},
-        {9.60, "09-kill-feed", -1, 9999.0f, 9999.0f, false},
-        {10.60, "10-reload", -1, 9999.0f, 9999.0f, false},
+        {8.60, "08-firing", -1, 9999.0f, 9999.0f, false, true},
+        {9.60, "09-kill-feed", -1, 9999.0f, 9999.0f, false, true},
+        {10.60, "10-reload", -1, 9999.0f, 9999.0f, false, true},
+        // Close-up checks for the two reported visual defects: a barrel at
+        // arm's length (cylinder shell and its shadow) and the container wall
+        // at the spot and angle the player photographed.
+        {11.70, "11-barrel-closeup", -1, 180.0f, -14.0f, false, false, true,
+         glm::vec3(-14.6f, 0.0f, -9.0f)},
+        {12.70, "12-wall-closeup", -1, 120.0f, -6.0f, false, false, true,
+         glm::vec3(21.0f, 0.0f, -16.0f)},
     };
 
     while (m_running && !m_window.shouldClose()) {
@@ -725,11 +790,15 @@ int GameApp::run(const AppOptions& options) {
         if (scripted) {
             for (CaptureShot& shot : shots) {
                 if (shot.fired || m_captureTime < shot.time) continue;
-                if (!kCombatEnabled && shot.time > 7.5) {
+                if (!kCombatEnabled && shot.requiresCombat) {
                     shot.fired = true;
                     continue;
                 }
                 shot.fired = true;
+                if (shot.hasPosition) {
+                    m_player.teleport(shot.position, shot.yawDegrees, shot.pitchDegrees);
+                    m_previousEyePosition = m_player.eyePosition();
+                }
                 if (shot.yawDegrees < 9000.0f) {
                     m_player.setViewAngles(shot.yawDegrees, shot.pitchDegrees);
                     m_previousYawDegrees = shot.yawDegrees;

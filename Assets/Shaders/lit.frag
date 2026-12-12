@@ -78,10 +78,15 @@ void main() {
 
     // Hemisphere ambient: sky above, bounce light from below, plus a small
     // fill so faces turned away from the sun never read as pure black.
-    float hemisphere = 0.80 + 0.20 * normal.y;
+    float hemisphere = 0.90 + 0.10 * normal.y;
     vec3 lighting = u_ambientColor * u_ambientIntensity * hemisphere;
+    // A second, weaker fill from the side opposite the sun, plus a flat sky
+    // bounce, so a surface in shadow still shows its material instead of
+    // reading as a black slab.
     vec3 fillDirection = normalize(vec3(-u_sunDirection.x, 0.0, -u_sunDirection.z));
-    lighting += vec3(0.13, 0.14, 0.17) * max(dot(normal, fillDirection), 0.0);
+    lighting += vec3(0.16f, 0.17f, 0.20f) * max(dot(normal, fillDirection), 0.0);
+    lighting += vec3(0.095f, 0.105f, 0.130f) * max(dot(normal, -fillDirection), 0.0);
+    lighting += vec3(0.035f, 0.038f, 0.045f);
     lighting += u_sunColor * u_sunIntensity * ndotl * shadow;
     lighting += u_sunColor * specular * shadow;
 
@@ -116,6 +121,6 @@ void main() {
 
     color = pow(max(color, vec3(0.0)), vec3(1.0 / u_gamma));
     // Gentle contrast curve keeps the scene from looking washed out.
-    color = clamp((color - 0.5) * 1.12 + 0.5, 0.0, 1.0);
+    color = clamp((color - 0.5) * 1.06 + 0.5, 0.0, 1.0);
     fragColor = vec4(color, 1.0);
 }

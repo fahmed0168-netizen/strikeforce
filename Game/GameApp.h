@@ -47,6 +47,11 @@ private:
         float yawDegrees = 9999.0f;  // 9999 keeps the current view direction
         float pitchDegrees = 9999.0f;
         bool fired = false;
+        bool requiresCombat = false;
+        // When set, the capture moves the player here before taking the shot,
+        // so a close-up always frames the same geometry.
+        bool hasPosition = false;
+        glm::vec3 position{0.0f};
     };
 
     bool initialize(const AppOptions& options);
@@ -59,6 +64,8 @@ private:
     bool executeConsoleCommand(const std::string& command, const std::string& arguments,
                               std::string* output);
     void applyScriptedInput(double simulatedTime);
+    void loadSettings();
+    void saveSettings() const;
     bool captureScreenshot(const std::string& name);
 
     Window m_window;
@@ -88,8 +95,12 @@ private:
 
     float m_pendingLookX = 0.0f;
     float m_pendingLookY = 0.0f;
-    float m_sensitivity = 0.085f;
+    // Degrees of view rotation per pixel of mouse movement. 0.30 puts a 180
+    // degree turn at roughly 600 pixels, which is a normal desktop feel; the
+    // range allows both much slower and much faster settings.
+    float m_sensitivity = 0.30f;
     float m_fieldOfView = 75.0f;
+    std::string m_settingsPath;
 
     bool m_showDebugOverlay = true;
     bool m_running = true;

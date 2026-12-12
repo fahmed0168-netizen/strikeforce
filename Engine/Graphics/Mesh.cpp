@@ -86,25 +86,28 @@ MeshData makeCylinderMesh(float radius, float height, int segments) {
         const glm::vec3 p0 = n0 * radius;
         const glm::vec3 p1 = n1 * radius;
 
+        // Side quad, wound counter-clockwise when seen from outside the
+        // cylinder so back-face culling keeps the outer surface.
         const uint32_t base = static_cast<uint32_t>(data.vertices.size());
         data.vertices.push_back({{p0.x, -halfHeight, p0.z}, n0, {static_cast<float>(i) / segments, 0.0f}});
-        data.vertices.push_back({{p1.x, -halfHeight, p1.z}, n1, {static_cast<float>(i + 1) / segments, 0.0f}});
-        data.vertices.push_back({{p1.x, halfHeight, p1.z}, n1, {static_cast<float>(i + 1) / segments, 1.0f}});
         data.vertices.push_back({{p0.x, halfHeight, p0.z}, n0, {static_cast<float>(i) / segments, 1.0f}});
+        data.vertices.push_back({{p1.x, halfHeight, p1.z}, n1, {static_cast<float>(i + 1) / segments, 1.0f}});
+        data.vertices.push_back({{p1.x, -halfHeight, p1.z}, n1, {static_cast<float>(i + 1) / segments, 0.0f}});
         data.indices.insert(data.indices.end(),
                             {base, base + 1, base + 2, base, base + 2, base + 3});
 
-        // Caps.
+        // Top cap, wound so the normal points up.
         const uint32_t topBase = static_cast<uint32_t>(data.vertices.size());
         data.vertices.push_back({{0.0f, halfHeight, 0.0f}, {0, 1, 0}, {0.5f, 0.5f}});
-        data.vertices.push_back({{p0.x, halfHeight, p0.z}, {0, 1, 0}, {0.5f, 0.5f}});
         data.vertices.push_back({{p1.x, halfHeight, p1.z}, {0, 1, 0}, {0.5f, 0.5f}});
+        data.vertices.push_back({{p0.x, halfHeight, p0.z}, {0, 1, 0}, {0.5f, 0.5f}});
         data.indices.insert(data.indices.end(), {topBase, topBase + 1, topBase + 2});
 
+        // Bottom cap, wound so the normal points down.
         const uint32_t bottomBase = static_cast<uint32_t>(data.vertices.size());
         data.vertices.push_back({{0.0f, -halfHeight, 0.0f}, {0, -1, 0}, {0.5f, 0.5f}});
-        data.vertices.push_back({{p1.x, -halfHeight, p1.z}, {0, -1, 0}, {0.5f, 0.5f}});
         data.vertices.push_back({{p0.x, -halfHeight, p0.z}, {0, -1, 0}, {0.5f, 0.5f}});
+        data.vertices.push_back({{p1.x, -halfHeight, p1.z}, {0, -1, 0}, {0.5f, 0.5f}});
         data.indices.insert(data.indices.end(), {bottomBase, bottomBase + 1, bottomBase + 2});
     }
     computeBounds(data);
