@@ -443,15 +443,31 @@ MoveResult CollisionWorld::move(const glm::vec3& feet, const CapsuleShape& shape
             probe.radius = shape.radius + 0.01f;
             const glm::vec3 lifted = before + glm::vec3(0.0f, stepHeight, 0.0f);
             if (!overlaps(lifted, probe)) {
-                glm::vec3 raised = lifted + glm::vec3(increment.x, 0.0f, increment.z);
+                // Step forward far enough to put the body over the ledge: a
+                // substep's own increment is a couple of centimetres at walking
+                // speed, which leaves the capsule hanging over the riser it is
+                // trying to climb, so the drop finds the floor it started on.
+                const glm::vec3 horizontal(increment.x, 0.0f, increment.z);
+                const float horizontalLength = glm::length(horizontal);
+                const glm::vec3 direction =
+                    horizontalLength > 1e-5f ? horizontal / horizontalLength : glm::vec3(0.0f);
+                glm::vec3 raised =
+                    lifted + direction * std::max(horizontalLength, shape.radius + 0.05f);
                 resolve(&raised, shape, nullptr);
                 // Drop onto the highest surface within one step of the lifted
                 // position, instead of dropping a fixed distance.
                 float surfaceY = 0.0f;
-                if (!overlaps(raised, probe) &&
-                    groundHeight(raised, shape, stepHeight, &surfaceY)) {
+                const bool foundGround = groundHeight(raised, shape, stepHeight, &surfaceY);
+                if (!overlaps(raised, probe) && foundGround) {
                     const glm::vec3 onSurface(raised.x, surfaceY + 0.01f, raised.z);
-                    if (!overlaps(onSurface, probe) && surfaceY <= before.y + stepHeight + 0.02f) {
+                    // A step that lands on the height it started from is not a
+                    // step. It used to count as one, and because a step replaces
+                    // the resolved position with the lifted one, a body pressed
+                    // against a low obstacle froze there instead of sliding along
+                    // it: a bot walking into the side of a stair tread stopped
+                    // dead for the whole round. Demand a real rise.
+                    if (!overlaps(onSurface, probe) && surfaceY > before.y + 0.02f &&
+                        surfaceY <= before.y + stepHeight + 0.02f) {
                         result.position = glm::vec3(raised.x, surfaceY, raised.z);
                         stepped = true;
                     }

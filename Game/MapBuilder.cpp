@@ -1029,6 +1029,11 @@ SpawnPoint buildFoundryMap(Scene& scene, GpuResources& resources, CollisionWorld
     // because the navmesh bakes at 0.75 m cells and refuses a step of more than
     // 0.5 m between neighbours: at six treads two adjacent cells could land two
     // treads apart, 0.73 m, and the walkway had no path to it at all.
+    // A landing at the foot, wider than the stair, so a body coming at it on the
+    // diagonal meets a low tread instead of the side of the bottom one.
+    addBox(scene, world, meshes, materials.metal,
+           glm::vec3(31.0f, 0.055f, 16.75f), glm::vec3(3.6f, 0.11f, 1.0f), 0.0f, false,
+           "walkway-landing");
     for (int step = 0; step < 10; ++step) {
         const float height = walkwayTop * static_cast<float>(step + 1) / 10.0f;
         addBox(scene, world, meshes, materials.metal,

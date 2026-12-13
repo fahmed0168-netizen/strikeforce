@@ -66,6 +66,27 @@ progress, or the lifted capsule already overlaps something. Instrument
 `CollisionWorld::move` at the stair foot and log which branch rejects before
 changing the geometry or the constants again.
 
+Fixed in the movement. Two faults, both in `CollisionWorld::move`:
+1. A step that landed on the height it started from counted as a step, and a
+   step replaces the resolved position with the lifted one, so a body pressed
+   against a low obstacle froze instead of sliding along it.
+2. The step-up moved forward by one substep's increment, a couple of centimetres
+   at walking speed. The downward probe is taken at the capsule's centre, so it
+   had to move more than the capsule's radius to be over the tread at all; it
+   never was, and the drop found the floor it started on. It now moves a radius
+   plus 5 cm forward, and only a real rise of more than 2 cm counts as a step.
+
+Result: the player walks the Yard Catwalk route for the first time (11.89 s, all
+nine waypoints) and bots reach the Yard catwalk deck at 2.40 m in 8.1 s from
+either spawn. Yard's bot route check is six of six.
+
+Foundry's walkway is still not reachable. A bot sent to it jams at (29.9, 15.65),
+beside the stair, and does not move for 30 s; a defender sent from the north
+spawn does not move at all. Adding a wider landing at the foot of the stair
+changed nothing, so the block is not the stair's side face. Next: read what
+occupies that cell and what the bot's path says it should do there, rather than
+adding geometry.
+
 Both need a fix before Phase 14 closes: the spec asks for multiple routes per
 map and for bots that navigate every map, and a walkway that sees both lanes is
 the whole point of putting one on the map. Do not publish the phase with either
