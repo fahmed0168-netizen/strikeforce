@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(Strikeforce VERSION 2.9.0 LANGUAGES C CXX)
+project(Strikeforce VERSION 2.10.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # STRIKEFORCE - original competitive 5v5 tactical FPS.
