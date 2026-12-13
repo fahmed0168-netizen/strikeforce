@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(Strikeforce VERSION 2.8.0 LANGUAGES C CXX)
+project(Strikeforce VERSION 2.9.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # STRIKEFORCE - original competitive 5v5 tactical FPS.
@@ -131,7 +131,8 @@ endif()
 add_executable(STRIKEFORCE Client/main.cpp Game/GameApp.cpp Game/MapBuilder.cpp
                Game/Verification.cpp Game/BotSystem.cpp Game/RoundSystem.cpp
                Game/NetworkSession.cpp Game/PlayerSystem.cpp Game/Settings.cpp
-               UI/Menu.cpp UI/Hud.cpp)
+               Game/Input.cpp
+               UI/Menu.cpp UI/Hud.cpp UI/Frame.cpp)
 target_link_libraries(STRIKEFORCE PRIVATE sf_engine)
 target_include_directories(STRIKEFORCE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
