@@ -1398,6 +1398,12 @@ void testVersionIsWrittenOnce() {
     if (end == std::string::npos) return;
     const std::string projectVersion = text.substr(start, end - start);
     CHECK(projectVersion == std::string(SF_VERSION_STRING));
+    // And each component, so a half-finished version bump cannot pass.
+    CHECK(SF_VERSION_MAJOR >= 0);
+    char majorMinor[32];
+    std::snprintf(majorMinor, sizeof(majorMinor), "%d.%d.%d", SF_VERSION_MAJOR, SF_VERSION_MINOR,
+                  SF_VERSION_PATCH);
+    CHECK(projectVersion == std::string(majorMinor));
 
     // And the display string has to carry that same version.
     CHECK(std::string(SF_VERSION_DISPLAY).find(SF_VERSION_STRING) != std::string::npos);

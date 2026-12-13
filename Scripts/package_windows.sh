@@ -19,6 +19,11 @@ STAGE="$(mktemp -d)"
 PKG="${STAGE}/STRIKEFORCE"
 mkdir -p "${PKG}/LICENSES"
 
+# Refuse to package a binary that does not report the version in its name.
+if ! LC_ALL=C grep -aqF -- "STRIKEFORCE v${VERSION}" "${ROOT}/build/windows/STRIKEFORCE.exe"; then
+    echo "the executable does not report version ${VERSION}; rebuild before packaging" >&2
+    exit 1
+fi
 cp "${ROOT}/build/windows/STRIKEFORCE.exe" "${PKG}/"
 cp -r "${ROOT}/build/windows/Assets" "${PKG}/Assets"
 rm -rf "${PKG}/Assets/Shaders"

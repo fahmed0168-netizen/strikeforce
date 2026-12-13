@@ -14,4 +14,17 @@ cmake -S "${ROOT}" -B "${BUILD_DIR}" \
       -DSF_BUILD_TESTS=OFF \
       -DSF_ALLOW_DISK_SHADERS=OFF
 cmake --build "${BUILD_DIR}" -j "$(nproc)"
-echo "Windows build: ${BUILD_DIR}/STRIKEFORCE.exe"
+# A build that cannot name itself is not shippable: the executable has to carry
+# the version CMakeLists.txt says it is, not the version we remember building.
+VERSION="$(sed -n 's/^project(Strikeforce VERSION \([0-9.]*\) .*/\1/p' "${ROOT}/CMakeLists.txt")"
+if [ -z "${VERSION}" ]; then
+    echo "could not read the project version from CMakeLists.txt" >&2
+    exit 1
+fi
+# grep reads the binary directly: piping strings into grep -q closes the pipe
+# early, and pipefail would then fail the check on a good build.
+if ! LC_ALL=C grep -aqF -- "STRIKEFORCE v${VERSION}" "${BUILD_DIR}/STRIKEFORCE.exe"; then
+    echo "the built executable does not report version ${VERSION}" >&2
+    exit 1
+fi
+echo "Windows build: ${BUILD_DIR}/STRIKEFORCE.exe (reports v${VERSION})"

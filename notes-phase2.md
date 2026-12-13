@@ -64,6 +64,25 @@ The finding in the spec is real.
   collision penetration.
 - `--pickup-flow`, `--bomb-flow`, `--grenade-flow`: failures=0.
 
+## The balance dial
+
+One edit, one file. `Game/Difficulty.cpp`, the `accuracyDegrees` column of
+`kRows`: how many degrees a bot's aim wanders. Nothing else in the game decides
+how hard a bot is to survive, now that the weapons are real.
+
+    level      accuracyDegrees   measured against a standing player at 20 m
+    RECRUIT          7.5         smg         9 hits of 122 shots    216 damage
+    REGULAR          4.2         rifle      16 hits of 102 shots    528 damage
+    VETERAN          2.4         rifle      30 hits of 108 shots    990 damage
+    ELITE            1.3         machinegun 80 hits of 148 shots   2480 damage
+
+Read as time to kill a player standing still in the open: about 9 s, 4 s, 2 s,
+under a second. Those four accuracy numbers were set by measuring this table with
+`--duel-check`, which prints the level, the weapon it bought and the row above
+every time it runs. Raise a number to make that level miss more; lower it to make
+it deadlier. The table is the measurement, so the loop is: change one number,
+rebuild, run `--duel-check`, compare the row.
+
 ## Balance note
 
 The old table hid weak weapons behind weak bots: a REGULAR bot did 9 damage a

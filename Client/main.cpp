@@ -13,6 +13,7 @@ namespace {
 
 void printUsage() {
     std::printf(SF_VERSION_DISPLAY "\n"
+                "  --version           print the build's version and exit\n"
                 "  --width <px>        window width (default 1280)\n"
                 "  --height <px>       window height (default 720)\n"
                 "  --msaa <0|2|4>      multisample count requested at startup (default 4)\n"
@@ -129,6 +130,11 @@ int main(int argc, char** argv) {
             const char* value = nextValue("--capture-dir");
             if (!value) return 2;
             options.screenshotDirectory = value;
+        } else if (argument == "--version") {
+            // Ask any build which build it is, without opening a window. The
+            // answer comes from the same header the overlay and the title use.
+            std::printf("%s\n", SF_VERSION_DISPLAY);
+            return 0;
         } else if (argument == "--help" || argument == "-h") {
             printUsage();
             return 0;
