@@ -57,6 +57,24 @@ small: the draws themselves are what cost, and this change removes none of them.
 The frame-time column moves in the right direction, but this box is rasterisation
 bound, so it is not evidence of anything on its own.
 
+## Where the frame's CPU time goes
+
+`--benchmark-5v5`, LOW, medians over 60 frames, two simulation ticks per frame:
+
+| part of the frame | ms |
+| --- | --- |
+| render submission (draws, view model, smoke, HUD) | 7.83 |
+| character pose and skinning | 0.29 |
+| AI and combat | 0.05 |
+| simulation tick (everything else in the tick) | 0.01 |
+| everything else in the frame | 0.003 |
+
+Total 8.19 ms, which is the cpu_submit_p50 the benchmark already reported. The
+frame's CPU time is draw submission almost entirely: 95.6 percent of it, at 100
+draws. Character pose and skinning is three tenths of a millisecond and AI is a
+twentieth, so the work that matters in this phase is removing draws, and the
+character work is about draw count rather than animation cost.
+
 ## What the phase asks for
 
 Static geometry batching, OpenGL 3.3-compatible instanced rendering, material-based

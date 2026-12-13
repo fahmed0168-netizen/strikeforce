@@ -196,6 +196,13 @@ private:
     /// Draws the frame spends on the view model, counted where they are issued.
     int m_viewModelDraws = 0;
     int m_smokeDrawsThisFrame = 0;
+    /// Where the frame's CPU time goes, in milliseconds, accumulated per frame and
+    /// reset at the start of each one: the simulation tick, character pose and
+    /// skinning, AI and combat, render submission, and the rest.
+    double m_profSimMs = 0.0;
+    double m_profPoseMs = 0.0;
+    double m_profAiMs = 0.0;
+    double m_profRenderMs = 0.0;
     /// The preset the controls were last taken from, so the menu can name it.
     std::string m_presetName = "LOW";
     void applyGraphicsControls();

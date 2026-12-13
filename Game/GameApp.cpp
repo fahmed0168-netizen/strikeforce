@@ -873,6 +873,16 @@ void GameApp::processInput(double frameDelta) {
 }
 
 void GameApp::simulate(double stepSeconds) {
+    const auto profStart = std::chrono::steady_clock::now();
+    struct ProfGuard {
+        double* target;
+        std::chrono::steady_clock::time_point start;
+        ~ProfGuard() {
+            *target += std::chrono::duration<double, std::milli>(
+                           std::chrono::steady_clock::now() - start)
+                           .count();
+        }
+    } profSim{&m_profSimMs, profStart};
     const float step = static_cast<float>(stepSeconds);
     const Input& input = m_window.input();
 
@@ -980,6 +990,7 @@ void GameApp::simulate(double stepSeconds) {
     }
     m_combat.update(step, m_scene);
 
+    const auto profAiStart = std::chrono::steady_clock::now();
     if (kCombatEnabled && m_nav.valid() && m_walkWaypoints.empty()) {
         if (m_characterLineup) {
             // The line-up holds each figure in one pose: no AI, no round clock.
@@ -991,6 +1002,9 @@ void GameApp::simulate(double stepSeconds) {
         }
         if (m_botHitTimer > 0.0f) m_botHitTimer -= step;
     }
+    m_profAiMs += std::chrono::duration<double, std::milli>(
+                      std::chrono::steady_clock::now() - profAiStart)
+                      .count();
 
     // Footsteps and the jump/land pair.
     {
@@ -2203,6 +2217,16 @@ void GameApp::buildOverlay() {
 }
 
 void GameApp::drawFrame() {
+    const auto profRenderStart = std::chrono::steady_clock::now();
+    struct RenderGuard {
+        double* target;
+        std::chrono::steady_clock::time_point start;
+        ~RenderGuard() {
+            *target += std::chrono::duration<double, std::milli>(
+                           std::chrono::steady_clock::now() - start)
+                           .count();
+        }
+    } profRender{&m_profRenderMs, profRenderStart};
     // A client does not run the simulation, so the other players' bodies are
     // posed here, from the snapshot history, once per drawn frame.
     if (m_isClient) syncRemotePlayerEntities();
@@ -3053,6 +3077,16 @@ void GameApp::damagePlayer(float amount, const glm::vec3& fromPosition) {
 }
 
 void GameApp::syncBotEntities(float stepSeconds) {
+    const auto profPoseStart = std::chrono::steady_clock::now();
+    struct PoseGuard {
+        double* target;
+        std::chrono::steady_clock::time_point start;
+        ~PoseGuard() {
+            *target += std::chrono::duration<double, std::milli>(
+                           std::chrono::steady_clock::now() - start)
+                           .count();
+        }
+    } profPose{&m_profPoseMs, profPoseStart};
     for (size_t i = 0; i < m_bots.size() && i < m_botRigs.size(); ++i) {
         const Bot& bot = m_bots[i];
         const bool imported = m_useImportedCharacter && i < m_botCharacters.size();
@@ -6581,11 +6615,16 @@ int GameApp::run(const AppOptions& options) {
         m_previousYawDegrees = -68.0f;
         m_previousPitchDegrees = -3.0f;
         std::vector<double> fullTimes, cpuTimes;
+        std::vector<double> simTimes, poseTimes, aiTimes, renderTimes, otherTimes;
         std::size_t armedSamples = 0;
         std::vector<int> triangleCounts;
         std::size_t liveSamples = 0;
         int peakDraws = 0, peakShadows = 0;
         for (std::size_t frame = 0; frame < frames + warmup; ++frame) {
+            m_profSimMs = 0.0;
+            m_profPoseMs = 0.0;
+            m_profAiMs = 0.0;
+            m_profRenderMs = 0.0;
             const auto begin = std::chrono::steady_clock::now();
             m_lines.beginFrame();
             for (int tick = 0; tick < 2; ++tick) {
@@ -6600,7 +6639,20 @@ int GameApp::run(const AppOptions& options) {
             const auto end = std::chrono::steady_clock::now();
             if (frame < warmup) continue;
             fullTimes.push_back(std::chrono::duration<double, std::milli>(end - begin).count());
-            cpuTimes.push_back(std::chrono::duration<double, std::milli>(submitted - begin).count());
+            const double cpuFrameMs =
+                std::chrono::duration<double, std::milli>(submitted - begin).count();
+            cpuTimes.push_back(cpuFrameMs);
+            // Five numbers: simulation tick, pose and skinning, AI and combat,
+            // render submission, and whatever is left of the frame's CPU time.
+            const double poseMs = m_profPoseMs;
+            const double aiMs = std::max(0.0, m_profAiMs - m_profPoseMs);
+            const double simMs = std::max(0.0, m_profSimMs - m_profAiMs);
+            const double renderMs = m_profRenderMs;
+            simTimes.push_back(simMs);
+            poseTimes.push_back(poseMs);
+            aiTimes.push_back(aiMs);
+            renderTimes.push_back(renderMs);
+            otherTimes.push_back(std::max(0.0, cpuFrameMs - m_profSimMs - renderMs));
             triangleCounts.push_back(m_stats.triangles());
             bool armed = m_playerAlive;
             for (const auto& instance : m_botCharacters)
@@ -6614,12 +6666,18 @@ int GameApp::run(const AppOptions& options) {
         std::sort(fullTimes.begin(), fullTimes.end());
         std::sort(cpuTimes.begin(), cpuTimes.end());
         std::sort(triangleCounts.begin(), triangleCounts.end());
+        for (std::vector<double>* series :
+             {&simTimes, &poseTimes, &aiTimes, &renderTimes, &otherTimes}) {
+            std::sort(series->begin(), series->end());
+        }
         const double median = fullTimes[frames / 2];
         const double p95 = fullTimes[(frames * 95 + 99) / 100 - 1];
-        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d draws_world=%d draws_chars=%d draws_view=%d draws_smoke=%d",
+        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d draws_world=%d draws_chars=%d draws_view=%d draws_smoke=%d prof_sim=%.3f prof_pose=%.3f prof_ai=%.3f prof_render=%.3f prof_other=%.3f",
                 m_renderer.preset().name.c_str(), m_window.width(), m_window.height(), frames, liveSamples, armedSamples,
                 cpuTimes[frames / 2], cpuTimes[(frames * 95 + 99) / 100 - 1], median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows,
-                m_stats.worldDraws(), m_stats.characterDraws(), m_stats.viewModelDraws(), m_stats.smokeDraws());
+                m_stats.worldDraws(), m_stats.characterDraws(), m_stats.viewModelDraws(), m_stats.smokeDraws(),
+                simTimes[frames / 2], poseTimes[frames / 2], aiTimes[frames / 2],
+                renderTimes[frames / 2], otherTimes[frames / 2]);
         shutdown();
         return liveSamples == frames && armedSamples == frames ? 0 : 1;
     }
