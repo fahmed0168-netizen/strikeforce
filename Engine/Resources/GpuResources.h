@@ -22,6 +22,9 @@ public:
     uint32_t addTexture(const TextureData& data, bool useAnisotropy);
 
     const Mesh& mesh(uint32_t index) const;
+    /// The CPU-side data a mesh was built from, kept so static geometry can be
+    /// merged into fewer meshes after the scene has been assembled.
+    const MeshData& meshSource(uint32_t index) const;
     const Texture& texture(uint32_t index) const;
     size_t meshCount() const { return m_meshes.size(); }
     size_t textureCount() const { return m_textures.size(); }
@@ -29,6 +32,7 @@ public:
 
 private:
     std::vector<std::unique_ptr<Mesh>> m_meshes;
+    std::vector<MeshData> m_meshSources;
     std::vector<std::unique_ptr<Texture>> m_textures;
 };
 

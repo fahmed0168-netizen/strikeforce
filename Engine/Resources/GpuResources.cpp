@@ -12,6 +12,7 @@ uint32_t GpuResources::addMesh(const MeshData& data) {
         SF_ERROR("Failed to upload mesh");
     }
     m_meshes.push_back(std::move(mesh));
+    m_meshSources.push_back(data);
     return static_cast<uint32_t>(m_meshes.size() - 1);
 }
 
@@ -29,6 +30,11 @@ const Mesh& GpuResources::mesh(uint32_t index) const {
     return index < m_meshes.size() ? *m_meshes[index] : empty;
 }
 
+const MeshData& GpuResources::meshSource(uint32_t index) const {
+    static const MeshData empty;
+    return index < m_meshSources.size() ? m_meshSources[index] : empty;
+}
+
 const Texture& GpuResources::texture(uint32_t index) const {
     static const Texture empty;
     return index < m_textures.size() ? *m_textures[index] : empty;
@@ -36,6 +42,7 @@ const Texture& GpuResources::texture(uint32_t index) const {
 
 void GpuResources::clear() {
     m_meshes.clear();
+    m_meshSources.clear();
     m_textures.clear();
 }
 

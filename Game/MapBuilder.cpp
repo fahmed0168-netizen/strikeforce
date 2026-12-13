@@ -455,6 +455,91 @@ SpawnPoint buildTestArena(Scene& scene, GpuResources& resources, CollisionWorld&
 }
 
 
+namespace {
+
+/// Merges the static props that share a material into one mesh each, so a map
+/// made of hundreds of boxes is drawn in a handful of calls instead of one per
+/// box. The collision world is built separately and is untouched: this changes
+/// only what the renderer sees. Skinned entities are skipped, which is why the
+/// joint palette is the test.
+void mergeStaticGeometry(Scene& scene, GpuResources& resources) {
+    struct Group {
+        uint32_t material = 0;
+        MeshData merged;
+        std::vector<EntityId> members;
+    };
+    std::vector<Group> groups;
+    std::vector<EntityId> candidates;
+    for (EntityId id = 0; id < scene.entityCount(); ++id) {
+        const Entity& entity = scene.entity(id);
+        if (!entity.hasMesh || !entity.renderer.visible) continue;
+        if (entity.jointPalette != nullptr) continue;
+        candidates.push_back(id);
+    }
+    if (candidates.size() < 2) return;
+
+    for (EntityId id : candidates) {
+        const Entity& entity = scene.entity(id);
+        const MeshData& source = resources.meshSource(entity.renderer.mesh);
+        if (source.vertices.empty()) continue;
+        Group* group = nullptr;
+        for (Group& existing : groups) {
+            if (existing.material == entity.renderer.material) {
+                group = &existing;
+                break;
+            }
+        }
+        if (group == nullptr) {
+            groups.push_back(Group{});
+            group = &groups.back();
+            group->material = entity.renderer.material;
+        }
+        const glm::mat4 model = entity.transform.matrix();
+        const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(model)));
+        const uint32_t base = static_cast<uint32_t>(group->merged.vertices.size());
+        for (const Vertex& vertex : source.vertices) {
+            Vertex moved = vertex;
+            moved.position = glm::vec3(model * glm::vec4(vertex.position, 1.0f));
+            moved.normal = glm::normalize(normalMatrix * vertex.normal);
+            group->merged.vertices.push_back(moved);
+        }
+        for (uint32_t index : source.indices) {
+            group->merged.indices.push_back(base + index);
+        }
+        group->members.push_back(id);
+    }
+
+    int batches = 0;
+    for (Group& group : groups) {
+        if (group.members.size() < 2) continue;
+        glm::vec3 min(std::numeric_limits<float>::max());
+        glm::vec3 max(-std::numeric_limits<float>::max());
+        for (const Vertex& vertex : group.merged.vertices) {
+            min = glm::min(min, vertex.position);
+            max = glm::max(max, vertex.position);
+        }
+        group.merged.boundsCenter = (min + max) * 0.5f;
+        group.merged.boundsRadius = glm::length(max - min) * 0.5f;
+        const uint32_t mesh = resources.addMesh(group.merged);
+        const EntityId id = scene.createEntity("static-batch");
+        Entity& batch = scene.entity(id);
+        batch.hasMesh = true;
+        batch.renderer.mesh = mesh;
+        batch.renderer.material = group.material;
+        batch.worldBoundsCenter = group.merged.boundsCenter;
+        batch.worldBoundsRadius = group.merged.boundsRadius;
+        for (EntityId member : group.members) {
+            scene.entity(member).renderer.visible = false;
+        }
+        ++batches;
+        SF_INFO("Static batch: %zu props into one mesh, %zu triangles", group.members.size(),
+                group.merged.indices.size() / 3);
+    }
+    SF_INFO("Static batching: %d batches from %zu props", batches, candidates.size());
+}
+
+} // namespace
+
 SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& world,
                         bool useAnisotropy, ArenaHandles* handles, BombSites* sites) {
     scene.clear();
@@ -730,6 +815,9 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     spawn.feetPosition = glm::vec3(0.0f, 0.0f, 26.0f);
     spawn.yawDegrees = -24.0f;  // face the exit toward A Short
     spawn.pitchDegrees = 0.0f;
+
+    // One draw per material for the static world instead of one per prop.
+    mergeStaticGeometry(scene, resources);
 
     SF_INFO("Map: %zu collision boxes, sites at (%.1f, %.1f) and (%.1f, %.1f)", world.boxCount(),
             static_cast<double>(local.siteA.x), static_cast<double>(local.siteA.z),

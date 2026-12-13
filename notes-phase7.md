@@ -75,6 +75,33 @@ draws. Character pose and skinning is three tenths of a millisecond and AI is a
 twentieth, so the work that matters in this phase is removing draws, and the
 character work is about draw count rather than animation cost.
 
+## Static world batching
+
+Every static prop that shares a material is merged into one mesh at map build
+time: 102 props become 8 meshes, and the world half of the frame goes from 50
+draws to 14. The collision world is untouched - this changes only what the
+renderer sees. Skinned entities are skipped, which is what the joint-palette test
+is for.
+
+| | draws | world | characters | view | triangles | cpu_submit p50 |
+| --- | --- | --- | --- | --- | --- | --- |
+| before | 100 | 50 | 50 | 2 | 84,171 | 8.19 ms |
+| after | 64 | 14 | 50 | 2 | 85,023 | 8.37 ms |
+
+Two honest notes. First, submission did **not** drop on this machine even though
+the draws fell by a third, so the per-draw model that fits his two data points
+does not hold on a software rasteriser: what is left costs about what was there
+before. His frame may still improve, since the model that predicts his numbers is
+0.27 ms a draw, but I have not measured that and will not claim it. Second,
+triangles rose slightly: a merged batch has one bounding sphere, so props that
+used to be culled out of view are now always drawn. That is the cost of batching
+and it needs watching when the character half is done.
+
+The character half is the other 50 draws: nine bots, each drawn as five or six
+submeshes of the imported soldier with different materials (meshes 78, 79, 80 in
+the log). Cutting that needs one merged mesh per bot with an atlas, or a per-bot
+merged mesh carrying its material as a vertex attribute - not a batching pass.
+
 ## What the phase asks for
 
 Static geometry batching, OpenGL 3.3-compatible instanced rendering, material-based
