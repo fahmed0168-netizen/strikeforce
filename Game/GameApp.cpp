@@ -2124,10 +2124,10 @@ void GameApp::buildOverlay() {
 
     std::snprintf(buffer, sizeof(buffer),
                   "draws %d (world %d, chars %d, view %d, smoke %d)   tris %d   culled %d   "
-                  "shadow draws %d",
+                  "shadow draws %d culled %d",
                   m_stats.drawCalls(), m_stats.worldDraws(), m_stats.characterDraws(),
                   m_stats.viewModelDraws(), m_stats.smokeDraws(), m_stats.triangles(),
-                  m_stats.entitiesCulled(), m_stats.shadowDrawCalls());
+                  m_stats.entitiesCulled(), m_stats.shadowDrawCalls(), m_stats.shadowCulled());
     m_overlay.drawTextShadowed(x, y, textColor, buffer, scale);
     y += lineHeight;
 
@@ -6672,9 +6672,9 @@ int GameApp::run(const AppOptions& options) {
         }
         const double median = fullTimes[frames / 2];
         const double p95 = fullTimes[(frames * 95 + 99) / 100 - 1];
-        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d draws_world=%d draws_chars=%d draws_view=%d draws_smoke=%d prof_sim=%.3f prof_pose=%.3f prof_ai=%.3f prof_render=%.3f prof_other=%.3f",
+        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d shadow_culled=%d draws_world=%d draws_chars=%d draws_view=%d draws_smoke=%d prof_sim=%.3f prof_pose=%.3f prof_ai=%.3f prof_render=%.3f prof_other=%.3f",
                 m_renderer.preset().name.c_str(), m_window.width(), m_window.height(), frames, liveSamples, armedSamples,
-                cpuTimes[frames / 2], cpuTimes[(frames * 95 + 99) / 100 - 1], median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows,
+                cpuTimes[frames / 2], cpuTimes[(frames * 95 + 99) / 100 - 1], median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows, m_stats.shadowCulled(),
                 m_stats.worldDraws(), m_stats.characterDraws(), m_stats.viewModelDraws(), m_stats.smokeDraws(),
                 simTimes[frames / 2], poseTimes[frames / 2], aiTimes[frames / 2],
                 renderTimes[frames / 2], otherTimes[frames / 2]);

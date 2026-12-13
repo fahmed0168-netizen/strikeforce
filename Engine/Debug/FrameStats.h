@@ -15,6 +15,8 @@ public:
     void setEntitiesDrawn(int value) { m_entitiesDrawn = value; }
     void setEntitiesCulled(int value) { m_entitiesCulled = value; }
     void setShadowDrawCalls(int value) { m_shadowDrawCalls = value; }
+    /// Casters the shadow pass rejected against the sun's frustum.
+    void setShadowCulled(int value) { m_shadowCulled = value; }
     /// Draw calls split by source, so optimization work goes where the draws are.
     void setDrawBreakdown(int world, int characters, int viewModel, int smoke) {
         m_worldDraws = world;
@@ -31,6 +33,7 @@ public:
     int entitiesDrawn() const { return m_entitiesDrawn; }
     int entitiesCulled() const { return m_entitiesCulled; }
     int shadowDrawCalls() const { return m_shadowDrawCalls; }
+    int shadowCulled() const { return m_shadowCulled; }
     int worldDraws() const { return m_worldDraws; }
     int characterDraws() const { return m_characterDraws; }
     int viewModelDraws() const { return m_viewModelDraws; }
@@ -48,6 +51,7 @@ private:
     int m_entitiesDrawn = 0;
     int m_entitiesCulled = 0;
     int m_shadowDrawCalls = 0;
+    int m_shadowCulled = 0;
     int m_worldDraws = 0;
     int m_characterDraws = 0;
     int m_viewModelDraws = 0;

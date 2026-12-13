@@ -164,6 +164,7 @@ void Renderer::updateLightMatrices(const Scene& scene, const Camera& camera) {
 void Renderer::renderShadowPass(const Scene& scene, FrameStats& stats) {
     if (!m_preset.shadows) {
         stats.setShadowDrawCalls(0);
+        stats.setShadowCulled(0);
         return;
     }
     glBindFramebuffer(GL_FRAMEBUFFER, m_shadowFramebuffer);
@@ -175,10 +176,22 @@ void Renderer::renderShadowPass(const Scene& scene, FrameStats& stats) {
     m_shadowProgram.setMat4("u_lightViewProj", m_lightViewProj);
 
     int drawCalls = 0;
+    int culled = 0;
+    // The shadow pass looks down one narrow cone from the sun, so most of the map
+    // is outside it. Culling against that frustum costs one sphere test per caster
+    // and saves the draw, the vertex work and the depth fill behind it. Note that
+    // the LOW preset has shadows off entirely, so on the target hardware this pass
+    // does not run and this saves nothing there; it matters at MEDIUM and HIGH.
+    Frustum lightFrustum;
+    lightFrustum.fromViewProjection(m_lightViewProj);
     const std::vector<glm::mat4>* boundPalette = nullptr;
     m_shadowProgram.setInt("u_skinned", 0);
     for (const Entity& entity : scene.entities()) {
         if (!entity.hasMesh || !entity.renderer.visible || !entity.renderer.castsShadow) continue;
+        if (!lightFrustum.intersectsSphere(entity.worldBoundsCenter, entity.worldBoundsRadius)) {
+            ++culled;
+            continue;
+        }
         if (entity.jointPalette != boundPalette) {
             boundPalette = entity.jointPalette;
             m_shadowProgram.setInt("u_skinned", boundPalette ? 1 : 0);
@@ -191,6 +204,7 @@ void Renderer::renderShadowPass(const Scene& scene, FrameStats& stats) {
     glCullFace(GL_BACK);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     stats.setShadowDrawCalls(drawCalls);
+    stats.setShadowCulled(culled);
 }
 
 void Renderer::renderSkyPass(const Camera& camera) {

@@ -162,6 +162,57 @@ model went in. With a solid tint layer they now show their intended colour, whic
 is why the hands read as skin in the line-up frame. That is a fix, but it is also
 a visible change to the character, so it is called out rather than buried.
 
+## Shadow-pass culling, and why it saves nothing yet
+
+The shadow pass now rejects a caster against the sun's frustum before drawing it, one
+sphere test each. Measured at MEDIUM: 27 shadow draws, 0 culled. That is not a bug in the
+test: `updateLightMatrices` builds the light projection from the whole scene's bounds, with
+a radius of at least 40 m, so the sun's box already contains the entire map and every caster
+is inside it. The test costs a sphere per caster and saves nothing until the light projection
+is tightened to a box around the player, which would also sharpen shadows at MEDIUM and HIGH
+- a change to what shadows look like, so a decision rather than a fix. At LOW there is no
+shadow pass at all, so on the target hardware this saves nothing either way. The culling is
+in because the spec asks for it and because it is the correct thing for the pass to do the
+day the light box gets tightened.
+
+## Distance LOD: skipped, with the accounting
+
+Where the 85,023 triangles in a 5v5 frame actually go:
+
+| source | triangles | share |
+| --- | --- | --- |
+| five visible bots, one merged mesh each | 79,420 | 93.4% |
+| the held weapon | 3,046 | 3.6% |
+| the eight static batches | 1,548 | 1.8% |
+| everything else: bomb, small props, misc | 1,009 | 1.2% |
+
+The characters are the only place a LOD could bite, and there a second decimated mesh per
+side buys vertex work that is not the bottleneck. The frame is CPU-bound in submission, a bot
+is now one draw, and 15,884 triangles for a soldier is already lean for a 2010 GPU. An LOD
+would cost another mesh and another texture array per side, a distance test per bot, and a
+visible pop where it switches. Skipped.
+
+## Instancing: skipped
+
+Instancing exists to fold repeated draws of one mesh into one. After static batching the
+world is eight batches, and a bot is one draw, so there is nothing repeated left to fold.
+Skipped, and recorded here so it is not re-opened as an obvious win.
+
+## Where the phase ends up
+
+| | v2.5.1 | v2.6.0 |
+| --- | --- | --- |
+| frame draws, 5v5 | 100 | 19 |
+| world | 50 | 14 |
+| characters | 50 | 5 |
+| view model | 2 | 2 |
+| triangles | 84,171 | 85,023 |
+| static batches | 102 separate props | 8 meshes |
+
+The triangle count is up 852 because a batch cannot be culled prop by prop, and that trade was
+measured: spatial cells buy the 852 back and cost 18 to 22 draw calls, which is the wrong way
+round on hardware where a draw call is the expensive unit.
+
 ## What the phase asks for
 
 Static geometry batching, OpenGL 3.3-compatible instanced rendering, material-based
