@@ -18,6 +18,7 @@
 #include "Game/CharacterModel.h"
 #include "Game/ImportedCharacter.h"
 #include "Game/NetProtocol.h"
+#include "Game/NetSession.h"
 #include "Net/Socket.h"
 #include "Game/Round.h"
 #include "Game/CombatSystem.h"
@@ -326,6 +327,33 @@ private:
     /// How far a bot reaches for each weapon, so a pistol is not held out at a
     /// rifle's fore-end.
     std::map<std::string, float> m_botWeaponReach;
+    /// One connected client, as the server runs it: its own body, its own
+    /// controller, its own last input. Nothing here can touch the host's player.
+    struct RemotePlayer {
+        std::uint32_t id = 0;
+        PlayerController controller;
+        PlayerInputState input;
+        float yaw = 0.0f;
+        float pitch = 0.0f;
+        glm::vec3 spawnFeet{0.0f};
+        int team = 1;
+        float health = 100.0f;
+        bool alive = true;
+        CharacterRig rig;
+        float walkPhase = 0.0f;
+    };
+    std::vector<RemotePlayer> m_remotePlayers;
+    NetSession m_netSession;
+    /// The client's copy of the world, for the bodies it does not own.
+    SnapshotBuffer m_snapshots;
+    std::uint32_t m_localPlayerId = 0;
+    /// How far the client's own body is allowed to drift from the server's word
+    /// before it is snapped into place instead of nudged.
+    static constexpr float kReconcileSnapDistance = 1.5f;
+
+    void updateRemotePlayers(double stepSeconds);
+    void reconcileLocalPlayer(const SnapshotMessage& snapshot);
+    void syncRemotePlayerEntities();
     std::vector<GroundWeapon> m_groundWeapons;
     /// The plan the attacking side is playing to this round.
     BombPlan m_bombPlan;
@@ -407,8 +435,6 @@ private:
     unsigned short m_connectPort = 27015;
     unsigned short m_clientPort = 0;
     bool m_clientKnown = false;
-    InputMessage m_remoteInput;
-    bool m_remoteInputValid = false;
     float m_snapshotTimer = 0.0f;
     int m_snapshotsSent = 0;
     int m_snapshotsReceived = 0;

@@ -36,7 +36,9 @@ struct NetActor {
     std::uint8_t team = 0;
     std::uint8_t alive = 0;
     std::uint8_t isPlayer = 0;
-    std::uint8_t pad = 0;
+    /// Player id for a human body, or 0 for a bot. The client uses it to find
+    /// its own body and to tell the other players apart.
+    std::uint8_t id = 0;
 };
 
 struct HelloMessage {
@@ -74,6 +76,10 @@ struct SnapshotMessage {
     std::uint8_t scoreA = 0;
     std::uint8_t scoreB = 0;
     std::uint8_t pad[3] = {0, 0, 0};
+    /// Which player this snapshot was written for, and the last input of theirs
+    /// the server has applied. A client settles its prediction up to that input.
+    std::uint32_t yourId = 0;
+    std::uint32_t ackSequence = 0;
     float roundTimeRemaining = 0.0f;
     float bombTimeRemaining = 0.0f;
     NetActor actors[kMaxNetActors];

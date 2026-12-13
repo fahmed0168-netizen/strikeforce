@@ -716,27 +716,6 @@ void GameApp::simulate(double stepSeconds) {
     if (input.keyDown(Key::D)) wish += right;
     if (input.keyDown(Key::A)) wish -= right;
 
-    if (m_isServer && m_remoteInputValid) {
-        // The client owns the view angles and the movement axes; the server
-        // turns them into the same input the keyboard would have produced.
-        m_player.setViewAngles(m_remoteInput.yaw, m_remoteInput.pitch);
-        const float remoteYaw = radiansf(m_remoteInput.yaw);
-        const glm::vec3 remoteForward(std::cos(remoteYaw), 0.0f, std::sin(remoteYaw));
-        const glm::vec3 remoteRight(-std::sin(remoteYaw), 0.0f, std::cos(remoteYaw));
-        glm::vec3 remoteWish = remoteForward * m_remoteInput.moveZ + remoteRight * m_remoteInput.moveX;
-        const float length = glm::length(remoteWish);
-        if (length > 1.0f) remoteWish /= length;
-        m_playerInput.wishDirection = remoteWish;
-        m_playerInput.jump = m_remoteInput.jump != 0;
-        m_playerInput.crouch = m_remoteInput.crouch != 0;
-        m_playerInput.sprint = m_remoteInput.sprint != 0;
-        m_player.update(m_playerInput, step);
-        m_previousEyePosition = m_player.eyePosition();
-        m_previousYawDegrees = m_player.yaw();
-        m_previousPitchDegrees = m_player.pitch();
-        return;
-    }
-
     m_playerInput.wishDirection = wish;
     m_playerInput.sprint = input.keyDown(Key::LeftShift);
     m_playerInput.jump = input.keyDown(Key::Space);
@@ -749,6 +728,7 @@ void GameApp::simulate(double stepSeconds) {
     m_previousPitchDegrees = m_player.pitch();
 
     if (m_playerAlive && m_round.phase() != RoundPhase::Halftime) m_player.update(m_playerInput, step);
+    if (m_isServer) updateRemotePlayers(step);
 
     // --- Combat ---
     if (!kCombatEnabled) {
@@ -2436,6 +2416,7 @@ void GameApp::updateBots(float stepSeconds) {
 
     resolveBotShots(stepSeconds);
     syncBotEntities(stepSeconds);
+    syncRemotePlayerEntities();
 }
 
 glm::vec3 GameApp::bombTargetPosition() const {
@@ -2975,17 +2956,33 @@ void GameApp::sendSnapshot() {
         actor->isPlayer = isPlayer ? 1 : 0;
     };
 
-    snapshot.actorCount = 1;
-    writeActor(&snapshot.actors[0], m_player.feetPosition(), m_player.yaw(), m_player.pitch(),
-               m_playerHealth, playerRole(), m_playerAlive, true);
+    snapshot.actorCount = 0;
+    writeActor(&snapshot.actors[snapshot.actorCount], m_player.feetPosition(), m_player.yaw(),
+               m_player.pitch(), m_playerHealth, playerRole(), m_playerAlive, true);
+    snapshot.actors[snapshot.actorCount].id = 0;
+    ++snapshot.actorCount;
+    for (const RemotePlayer& remote : m_remotePlayers) {
+        if (snapshot.actorCount >= kMaxNetActors) break;
+        writeActor(&snapshot.actors[snapshot.actorCount], remote.controller.feetPosition(),
+                   remote.controller.yaw(), remote.controller.pitch(), remote.health, remote.team,
+                   remote.alive, true);
+        snapshot.actors[snapshot.actorCount].id = static_cast<std::uint8_t>(remote.id);
+        ++snapshot.actorCount;
+    }
     for (size_t i = 0; i < m_bots.size() && snapshot.actorCount < kMaxNetActors; ++i) {
         writeActor(&snapshot.actors[snapshot.actorCount], m_bots[i].feetPosition(),
                    m_bots[i].yawDegrees(), m_bots[i].pitchDegrees(), m_bots[i].health(),
                    m_bots[i].team(), m_bots[i].alive(), false);
+        snapshot.actors[snapshot.actorCount].id = 0;
         ++snapshot.actorCount;
     }
 
-    if (m_net.sendTo(m_clientHost, m_clientPort, &snapshot, sizeof(snapshot))) ++m_snapshotsSent;
+    for (const NetPlayerState& player : m_netSession.players()) {
+        SnapshotMessage perClient = snapshot;
+        perClient.yourId = player.id;
+        perClient.ackSequence = player.acknowledgedSequence;
+        if (m_net.sendTo(player.host, player.port, &perClient, sizeof(perClient))) ++m_snapshotsSent;
+    }
 }
 
 void GameApp::applySnapshot(const SnapshotMessage& snapshot) {
@@ -3010,6 +3007,42 @@ void GameApp::applySnapshot(const SnapshotMessage& snapshot) {
     syncBotEntities();
 }
 
+void GameApp::updateRemotePlayers(double stepSeconds) {
+    const float step = static_cast<float>(stepSeconds);
+    for (RemotePlayer& remote : m_remotePlayers) {
+        if (!remote.alive) continue;
+        remote.controller.setViewAngles(remote.yaw, remote.pitch);
+        remote.controller.update(remote.input, step);
+        glm::vec3 feet = remote.controller.feetPosition();
+        m_world.resolve(&feet, remote.controller.capsule(), nullptr);
+        remote.controller.teleport(feet, remote.controller.yaw(), remote.controller.pitch());
+    }
+}
+
+void GameApp::syncRemotePlayerEntities() {
+    for (RemotePlayer& remote : m_remotePlayers) {
+        const glm::vec3 feet = remote.controller.feetPosition();
+        CharacterModel::pose(m_scene, remote.rig, feet, remote.controller.yaw(), remote.walkPhase,
+                             remote.alive ? 0.0f : 1.0f);
+    }
+}
+
+void GameApp::reconcileLocalPlayer(const SnapshotMessage& snapshot) {
+    for (int i = 0; i < static_cast<int>(snapshot.actorCount); ++i) {
+        const NetActor& actor = snapshot.actors[i];
+        if (actor.id != m_localPlayerId || actor.isPlayer == 0) continue;
+        const glm::vec3 authoritative(actor.x, actor.y, actor.z);
+        const glm::vec3 predicted = m_player.feetPosition();
+        if (glm::length(authoritative - predicted) > kReconcileSnapDistance) {
+            m_player.teleport(authoritative, actor.yaw, actor.pitch);
+            m_previousEyePosition = m_player.eyePosition();
+            m_previousYawDegrees = m_player.yaw();
+            m_previousPitchDegrees = m_player.pitch();
+        }
+        return;
+    }
+}
+
 void GameApp::updateNetworking(double frameDelta) {
     if (!m_net.isOpen()) return;
     char buffer[1024];
@@ -3019,23 +3052,67 @@ void GameApp::updateNetworking(double frameDelta) {
     while ((received = m_net.receiveFrom(buffer, sizeof(buffer), &fromHost, &fromPort)) > 0) {
         const auto* header = reinterpret_cast<const NetMessageHeader*>(buffer);
         if (header->type == static_cast<std::uint8_t>(NetMessageType::Hello) &&
-            messageLooksValid<HelloMessage>(buffer, received)) {
-            m_clientHost = fromHost;
-            m_clientPort = fromPort;
-            m_clientKnown = true;
+            messageLooksValid<HelloMessage>(buffer, received) && m_isServer) {
+            const std::uint32_t id =
+                m_netSession.accept(fromHost, fromPort, RoundManager::kDefendingTeam,
+                                    m_nav.nearestWalkable(m_bombSites.siteB));
             WelcomeMessage welcome;
-            m_net.sendTo(m_clientHost, m_clientPort, &welcome, sizeof(welcome));
-            SF_INFO("Network: client joined from %s:%u", fromHost.c_str(), fromPort);
+            welcome.playerIndex = id;
+            if (id != 0) {
+                RemotePlayer remote;
+                remote.id = id;
+                remote.spawnFeet = m_nav.nearestWalkable(m_bombSites.siteB);
+                remote.controller.configure(PlayerConfig());
+                remote.controller.teleport(remote.spawnFeet, 90.0f, 0.0f);
+                char prefix[32];
+                std::snprintf(prefix, sizeof(prefix), "remote-%u", id);
+                CharacterModel::build(m_scene, m_characterMeshes, m_uniforms[1], m_uniforms[2],
+                                      prefix, &remote.rig);
+                m_remotePlayers.push_back(remote);
+                SF_INFO("Network: player %u joined from %s:%u", id, fromHost.c_str(), fromPort);
+            } else {
+                SF_INFO("Network: refused a connection from %s:%u, the server is full",
+                        fromHost.c_str(), fromPort);
+            }
+            m_net.sendTo(fromHost, fromPort, &welcome, sizeof(welcome));
         } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Input) &&
-                   messageLooksValid<InputMessage>(buffer, received)) {
-            m_remoteInput = *reinterpret_cast<const InputMessage*>(buffer);
-            m_remoteInputValid = true;
+                   messageLooksValid<InputMessage>(buffer, received) && m_isServer) {
             ++m_inputsReceived;
+            std::uint32_t sender = 0;
+            for (const NetPlayerState& player : m_netSession.players()) {
+                if (player.host == fromHost && player.port == fromPort) sender = player.id;
+            }
+            const InputMessage& message = *reinterpret_cast<const InputMessage*>(buffer);
+            std::string error;
+            if (sender != 0 && m_netSession.receiveInput(sender, message, &error)) {
+                for (RemotePlayer& remote : m_remotePlayers) {
+                    if (remote.id != sender) continue;
+                    const float yawRadians = radiansf(message.yaw);
+                    const glm::vec3 forward(std::cos(yawRadians), 0.0f, std::sin(yawRadians));
+                    const glm::vec3 right(-std::sin(yawRadians), 0.0f, std::cos(yawRadians));
+                    glm::vec3 wish = forward * message.moveZ + right * message.moveX;
+                    const float length = glm::length(wish);
+                    if (length > 1.0f) wish /= length;
+                    remote.yaw = message.yaw;
+                    remote.pitch = message.pitch;
+                    remote.input.wishDirection = wish;
+                    remote.input.jump = message.jump != 0;
+                    remote.input.crouch = message.crouch != 0;
+                    remote.input.sprint = message.sprint != 0;
+                }
+            } else if (sender != 0) {
+                SF_INFO("Network: refused input from player %u (%s)", sender, error.c_str());
+            }
         } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Snapshot) &&
                    messageLooksValid<SnapshotMessage>(buffer, received) && m_isClient) {
-            applySnapshot(*reinterpret_cast<const SnapshotMessage*>(buffer));
-        } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Welcome)) {
-            SF_INFO("Network: joined the server");
+            const SnapshotMessage& snapshot = *reinterpret_cast<const SnapshotMessage*>(buffer);
+            m_snapshots.push(snapshot, static_cast<float>(nowSeconds()));
+            reconcileLocalPlayer(snapshot);
+            applySnapshot(snapshot);
+        } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Welcome) &&
+                   messageLooksValid<WelcomeMessage>(buffer, received)) {
+            m_localPlayerId = reinterpret_cast<const WelcomeMessage*>(buffer)->playerIndex;
+            SF_INFO("Network: joined the server as player %u", m_localPlayerId);
         }
     }
 
