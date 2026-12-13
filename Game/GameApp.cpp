@@ -18,6 +18,7 @@
 #include "Game/MapBuilder.h"
 #include "Game/ImportedWeapon.h"
 #include "Game/BotLoadout.h"
+#include "Game/BombPlan.h"
 #include "Graphics/Texture.h"
 
 namespace sf {
@@ -2437,6 +2438,79 @@ void GameApp::updateBots(float stepSeconds) {
     syncBotEntities(stepSeconds);
 }
 
+glm::vec3 GameApp::bombTargetPosition() const {
+    return m_bombPlan.site == 1 ? m_bombSites.siteB : m_bombSites.siteA;
+}
+
+void GameApp::updateBombPlan(float stepSeconds) {
+    m_bombPlanTimer -= stepSeconds;
+    if (m_bombPlanTimer > 0.0f) return;
+    // Twice a second would chase noise; every few seconds is enough for a carrier
+    // to change its mind once and commit.
+    m_bombPlanTimer = 3.0f;
+
+    glm::vec3 carrierFeet = m_player.feetPosition();
+    if (m_bombCarrier >= 0 && static_cast<size_t>(m_bombCarrier) < m_bots.size()) {
+        carrierFeet = m_bots[static_cast<size_t>(m_bombCarrier)].feetPosition();
+    } else if (m_round.bomb() == BombState::Dropped) {
+        carrierFeet = m_bombPosition;
+    }
+
+    const auto report = [&](const glm::vec3& site) {
+        SiteReport report;
+        report.position = site;
+        std::vector<glm::vec3> path;
+        if (m_nav.valid() && m_nav.findPath(m_nav.nearestWalkable(carrierFeet),
+                                            m_nav.nearestWalkable(site), &path)) {
+            report.pathDistance = walkedDistance(path, carrierFeet, site);
+        } else {
+            report.pathDistance = glm::length(site - carrierFeet);
+        }
+        for (const Bot& bot : m_bots) {
+            if (!bot.alive() || bot.team() != RoundManager::kAttackingTeam) continue;
+            if (glm::length(bot.feetPosition() - site) <= kSiteInfluenceRadius) {
+                ++report.livingTeammatesNear;
+            }
+            // What the attacking side actually knows: where one of its own last
+            // saw a defender. A defender nobody has seen does not count.
+            if (!bot.hasTarget()) continue;
+            const glm::vec3 seen = bot.lastKnownTargetPosition();
+            if (glm::length(seen - site) <= kSiteInfluenceRadius) ++report.knownEnemiesNear;
+            if (glm::length(seen - site) <= kSiteHoldRadius) report.compromised = true;
+        }
+        if (m_playerAlive) {
+            if (playerRole() == RoundManager::kAttackingTeam &&
+                glm::length(m_player.feetPosition() - site) <= kSiteInfluenceRadius) {
+                ++report.livingTeammatesNear;
+            }
+        }
+        return report;
+    };
+
+    const BombPlan fresh = planBombSite(report(m_bombSites.siteA), report(m_bombSites.siteB));
+    if (m_forcedBombSite >= 0) {
+        m_bombPlan = fresh;
+        m_bombPlan.site = m_forcedBombSite;
+        m_bombPlanValid = true;
+        return;
+    }
+    const bool changed = !m_bombPlanValid || fresh.site != m_bombPlan.site;
+    if (!m_bombPlanValid || shouldSwitchBombSite(m_bombPlan, fresh)) {
+        m_bombPlan = fresh;
+        m_bombPlanValid = true;
+    } else {
+        // Keep the current site but take the fresher scores, so the next
+        // comparison is against what is true now.
+        const int site = m_bombPlan.site;
+        m_bombPlan = fresh;
+        m_bombPlan.site = site;
+    }
+    if (changed) {
+        SF_INFO("Bomb plan: site %s (A %.2f, B %.2f) - %s", m_bombPlan.site == 0 ? "A" : "B",
+                m_bombPlan.scoreA.total, m_bombPlan.scoreB.total, m_bombPlan.reason);
+    }
+}
+
 uint32_t GameApp::botWeaponMesh(const std::string& weaponId) {
     const auto found = m_botWeaponMeshes.find(weaponId);
     if (found != m_botWeaponMeshes.end()) return found->second;
@@ -2747,14 +2821,34 @@ void GameApp::updateRound(float stepSeconds) {
                 SF_INFO("Bomb picked up by %s", pickup == -1 ? "player" : "attacker bot");
             }
         }
+        if (m_round.bomb() != BombState::Planted) updateBombPlan(stepSeconds);
         for (size_t i = 0; i < m_bots.size(); ++i) {
             auto& bot = m_bots[i];
             if (!bot.alive()) continue;
             const bool attacker = bot.team() == RoundManager::kAttackingTeam;
+            // Who has a job that outranks the firefight: the carrier walking to a
+            // site, anyone going to a dropped bomb, a defender going to a planted
+            // one.
+            const bool carrier = static_cast<int>(i) == m_bombCarrier;
+            const BombState bombState = m_round.bomb();
+            bot.setObjectiveIsUrgent((carrier && bombState == BombState::Carried) ||
+                                     (attacker && bombState == BombState::Dropped) ||
+                                     (!attacker && bombState == BombState::Planted));
             if ((attacker && m_round.bomb() == BombState::Dropped) ||
                 (!attacker && m_round.bomb() == BombState::Planted)) bot.goToObjective(m_bombPosition);
-            else if (static_cast<int>(i) == m_bombCarrier) bot.goToObjective(m_bombSites.siteA);
-            else bot.clearObjective();
+            else if (attacker) {
+                // The carrier goes to the site the plan picked, and the rest of
+                // the side goes with it rather than standing at spawn.
+                bot.goToObjective(bombTargetPosition());
+            } else {
+                // Defenders split across the two sites and rotate: the side the
+                // attackers are pushing gets two of every three, the other site
+                // keeps one watching.
+                const bool holdHotSite = (i % 3) != 0;
+                const glm::vec3 hot = bombTargetPosition();
+                const glm::vec3 cold = m_bombPlan.site == 1 ? m_bombSites.siteA : m_bombSites.siteB;
+                bot.goToObjective(holdHotSite ? hot : cold);
+            }
             if (!attacker && m_round.bomb() == BombState::Planted &&
                 glm::length(bot.feetPosition()-m_bombPosition) < 2.0f &&
                 m_world.lineOfSight(bot.eyePosition(), m_bombPosition + glm::vec3(0,.12f,0))) input.defuseHeld = true;
@@ -2765,7 +2859,8 @@ void GameApp::updateRound(float stepSeconds) {
             if (m_bombCarrier >= 0) {
                 const auto& carrier = m_bots[static_cast<size_t>(m_bombCarrier)];
                 plantFeet = carrier.feetPosition();
-                input.plantHeld = carrier.alive() && glm::length(plantFeet-m_bombSites.siteA) < 2.2f;
+                input.plantHeld = carrier.alive() &&
+                                  glm::length(plantFeet - bombTargetPosition()) < 2.2f;
             }
         }
         if (playerRole() == RoundManager::kDefendingTeam && useHeld && playerAtBomb())
@@ -2847,6 +2942,8 @@ void GameApp::updateRound(float stepSeconds) {
         m_roundShotsAtStart = 0.0f;
         m_roundSettled = false;
         m_bombPlantedThisRound = false;
+        m_bombPlanValid = false;
+        m_bombPlanTimer = 0.0f;
         beginRoundSpawns();
         // A new round means a new buy: bots spend what they have.
         assignBotWeapons();
@@ -3819,6 +3916,182 @@ int GameApp::runCombatCheck() {
     return failures;
 }
 
+int GameApp::runBombSiteCheck(double maxSeconds) {
+    // The real simulation, no drawing: does the attacking side pick a site, does
+    // the carrier walk to it, and does it plant there. Run once per site with the
+    // defenders taken out of the way, so the answer is about navigation and the
+    // plant, not about who won the fight. Then once more with the defenders alive
+    // to see them answer a plant at the far site.
+    m_cursorCaptured = true;
+    setScreen(Screen::Playing);
+    const double step = m_fixedClock.step();
+    int failures = 0;
+
+    const auto startRound = [&](int site) {
+        m_forcedBombSite = site;
+        m_bombPlanValid = false;
+        m_bombPlanTimer = 0.0f;
+        RoundConfig config;
+        config.roundsToWin = 7;
+        config.halftimeAfter = 6;
+        m_round.reset(config);
+        m_economy.reset(EconomyRules());
+        m_botMoney.clear();
+        spawnBots(static_cast<int>(m_bots.size()));
+        m_roundSettled = true;
+        m_bombCarrier = -2;
+        for (std::size_t i = 0; i < m_bots.size(); ++i) {
+            if (m_bots[i].team() == RoundManager::kAttackingTeam) {
+                m_bombCarrier = static_cast<int>(i);
+                break;
+            }
+        }
+        return m_bombCarrier >= 0;
+    };
+
+    // The defenders are held in a far corner, alive but out of the way: killing
+    // them would end the round by elimination before the carrier took a step.
+    const glm::vec3 holdingPen = m_nav.nearestWalkable(glm::vec3(-30.0f, 0.0f, 30.0f));
+    const auto pinDefenders = [&]() {
+        for (Bot& bot : m_bots) {
+            if (bot.team() != RoundManager::kDefendingTeam) continue;
+            bot.spawn(holdingPen, 0.0f);
+            bot.setTeam(RoundManager::kDefendingTeam);
+        }
+    };
+
+    for (int site = 0; site < 2; ++site) {
+        if (!startRound(site)) {
+            SF_INFO("BOMBSITE_FAIL no attacking bot to carry the bomb");
+            ++failures;
+            continue;
+        }
+        pinDefenders();
+        const glm::vec3 target = site == 0 ? m_bombSites.siteA : m_bombSites.siteB;
+        const glm::vec3 other = site == 0 ? m_bombSites.siteB : m_bombSites.siteA;
+        bool planted = false;
+        glm::vec3 plantedAt(0.0f);
+        double elapsed = 0.0;
+        while (m_running && elapsed < maxSeconds && !planted) {
+            m_playerHealth = 100.0f;
+            m_playerAlive = true;
+            pinDefenders();
+            processInput(step);
+            simulate(step);
+            elapsed += step;
+            if (m_round.bomb() == BombState::Planted) {
+                planted = true;
+                plantedAt = m_bombPosition;
+            } else if (m_round.phase() == RoundPhase::Ended) {
+                break;
+            }
+        }
+        const float distanceToTarget = glm::length(plantedAt - target);
+        const float distanceToOther = glm::length(plantedAt - other);
+        SF_INFO("BOMBSITE site=%s planted=%d distanceToSite=%.2f distanceToOtherSite=%.2f "
+                "planA=%.2f planB=%.2f time=%.1fs",
+                site == 0 ? "A" : "B", planted ? 1 : 0, distanceToTarget, distanceToOther,
+                m_bombPlan.scoreA.total, m_bombPlan.scoreB.total, elapsed);
+        if (!planted) {
+            SF_INFO("BOMBSITE_FAIL the carrier never planted at site %s", site == 0 ? "A" : "B");
+            ++failures;
+        } else if (distanceToTarget > 2.6f) {
+            SF_INFO("BOMBSITE_FAIL planted %.1f m from the site it was walking to",
+                    distanceToTarget);
+            ++failures;
+        }
+    }
+
+    // Defenders have to answer a plant at the far site, not stand at the near one.
+    // The carrier is put on the site so the plant is certain, and the defenders
+    // are left exactly as a round leaves them; the question is whether they turn
+    // up at the bomb, not whether they win the fight on the way.
+    if (startRound(1)) {
+        m_bots[static_cast<std::size_t>(m_bombCarrier)].spawn(m_bombSites.siteB, 0.0f);
+        m_bots[static_cast<std::size_t>(m_bombCarrier)].setTeam(RoundManager::kAttackingTeam);
+        bool planted = false;
+        double elapsed = 0.0;
+        while (m_running && elapsed < maxSeconds && !planted) {
+            m_playerHealth = 100.0f;
+            m_playerAlive = true;
+            processInput(step);
+            simulate(step);
+            elapsed += step;
+            if (m_round.bomb() == BombState::Planted) planted = true;
+            else if (m_round.phase() == RoundPhase::Ended) break;
+        }
+        int responders = 0;
+        double responseTime = -1.0;
+        const glm::vec3 bombAt = m_bombPosition;
+        const double plantAt = elapsed;
+        while (m_running && planted && elapsed < plantAt + 45.0 &&
+               m_round.phase() == RoundPhase::Live) {
+            m_playerHealth = 100.0f;
+            m_playerAlive = true;
+            processInput(step);
+            simulate(step);
+            elapsed += step;
+            for (const Bot& bot : m_bots) {
+                if (!bot.alive() || bot.team() != RoundManager::kDefendingTeam) continue;
+                if (glm::length(bot.feetPosition() - bombAt) <= 3.0f) {
+                    ++responders;
+                    if (responseTime < 0.0) responseTime = elapsed - plantAt;
+                    break;
+                }
+            }
+            if (responders > 0) break;
+        }
+        SF_INFO("BOMBSITE defenders answered the far-site plant: planted=%d responders=%d at %.1fs",
+                planted ? 1 : 0, responders, responseTime);
+        if (!planted) {
+            SF_INFO("BOMBSITE_FAIL no plant to answer");
+            ++failures;
+        } else if (responders == 0) {
+            SF_INFO("BOMBSITE_FAIL defenders never came to the bomb at site B");
+            ++failures;
+        }
+    } else {
+        SF_INFO("BOMBSITE_FAIL no attacking bot for the defender response check");
+        ++failures;
+    }
+
+    // Natural selection, no forcing: told that the near site is held, the plan has
+    // to choose the other one on its own.
+    m_forcedBombSite = -1;
+    if (startRound(-1)) {
+        for (Bot& bot : m_bots) {
+            if (bot.team() == RoundManager::kAttackingTeam) {
+                bot.investigate(m_bombSites.siteA);
+                break;
+            }
+        }
+        m_bombPlanValid = false;
+        m_bombPlanTimer = 0.0f;
+        double elapsed = 0.0;
+        while (m_running && elapsed < 4.0) {
+            m_playerHealth = 100.0f;
+            m_playerAlive = true;
+            processInput(step);
+            simulate(step);
+            elapsed += step;
+        }
+        SF_INFO("BOMBSITE natural choice with A reported held: site=%s planA=%.2f planB=%.2f",
+                m_bombPlan.site == 0 ? "A" : "B", m_bombPlan.scoreA.total,
+                m_bombPlan.scoreB.total);
+        if (m_bombPlan.site != 1) {
+            SF_INFO("BOMBSITE_FAIL the plan went to the site it was told was held");
+            ++failures;
+        }
+    } else {
+        SF_INFO("BOMBSITE_FAIL no attacking bot for the natural choice check");
+        ++failures;
+    }
+
+    m_forcedBombSite = -1;
+    SF_INFO("BOMBSITE_RESULT failures=%d", failures);
+    return failures;
+}
+
 int GameApp::runDuelCheck(double seconds) {
     // A fixed duel: the player stands in the open, does not move and does not
     // shoot back, and one enemy bot starts 20 m away. Same ground, same seed,
@@ -4661,6 +4934,48 @@ int GameApp::run(const AppOptions& options) {
                 processInput(step);
                 simulate(step);
             }
+        } else if (options.screenshotScreen == "bombsite") {
+            // Play the attacking side until the bomb is down, then capture where it
+            // went: the frame that shows the plan working.
+            setScreen(Screen::Playing);
+            m_cursorCaptured = true;
+            const double step = m_fixedClock.step();
+            // The defenders are held back until the bomb is down, then let go, so
+            // the frame shows the site being answered instead of a firefight the
+            // carrier lost on the way. Staged the same way the pickup frames are.
+            const glm::vec3 holdingPen = m_nav.nearestWalkable(glm::vec3(-30.0f, 0.0f, 30.0f));
+            const auto pinDefenders = [&]() {
+                for (Bot& bot : m_bots) {
+                    if (bot.team() != RoundManager::kDefendingTeam) continue;
+                    bot.spawn(holdingPen, 0.0f);
+                    bot.setTeam(RoundManager::kDefendingTeam);
+                }
+            };
+            // Hand the bomb to an attacking bot: the frame is about the attacking
+            // side's plan, and the player standing still with the bomb would never
+            // plant it.
+            for (std::size_t i = 0; i < m_bots.size(); ++i) {
+                if (m_bots[i].team() == RoundManager::kAttackingTeam) {
+                    m_bombCarrier = static_cast<int>(i);
+                    break;
+                }
+            }
+            double elapsed = 0.0;
+            while (m_running && elapsed < 90.0 && m_round.bomb() != BombState::Planted) {
+                m_playerHealth = 100.0f;
+                m_playerAlive = true;
+                pinDefenders();
+                processInput(step);
+                simulate(step);
+                elapsed += step;
+                if (m_round.phase() == RoundPhase::Ended) break;
+            }
+            // The frame is the plant itself: the banner, the site and the clock.
+            // The plan that chose the site is in the log line above it.
+            SF_INFO("BOMBSITE frame: planted at %.1f,%.1f,%.1f plan site %s (A %.2f, B %.2f)",
+                    m_bombPosition.x, m_bombPosition.y, m_bombPosition.z,
+                    m_bombPlan.site == 0 ? "A" : "B", m_bombPlan.scoreA.total,
+                    m_bombPlan.scoreB.total);
         } else if (options.screenshotScreen == "matchover") {
             // A finished match, not an empty one: the panel shows the score, the
             // outcome and the rounds played, so play the match out first.
@@ -4699,6 +5014,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.combatCheck) {
         const int failures = runCombatCheck();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.bombSiteCheck) {
+        const int failures = runBombSiteCheck(150.0);
         shutdown();
         return failures == 0 ? 0 : 1;
     }

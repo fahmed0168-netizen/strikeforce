@@ -96,6 +96,13 @@ public:
     int reserveAmmo() const { return m_reserve; }
 
     void setTeam(int team) { m_team = team; }
+
+    /// Some objectives outrank the fight: a carrier walking to a bomb site, an
+    /// attacker going to a dropped bomb, a defender going to a planted one. While
+    /// this is set the bot keeps walking to its objective even with a target in
+    /// view, and still fires on the way.
+    void setObjectiveIsUrgent(bool urgent) { m_urgentObjective = urgent; }
+    bool objectiveIsUrgent() const { return m_urgentObjective; }
     int team() const { return m_team; }
 
     /// Offsets this bot's repath timer so a group of bots does not run the path
@@ -106,6 +113,8 @@ public:
     /// anything there. Used for the bomb: defenders know where it is.
     void investigate(const glm::vec3& position);
     void clearObjective() { m_hasObjective = false; }
+    bool hasObjective() const { return m_hasObjective; }
+    const glm::vec3& objective() const { return m_objective; }
     void goToObjective(const glm::vec3& position);
 
     /// actors holds every body in the level, the bot itself included, and
@@ -167,6 +176,7 @@ private:
     /// This bot's own body index, taken from the actor index the game passes in
     /// minus the player's slot. A shot carries it so it cannot land on itself.
     int m_shotIndex = -1;
+    bool m_urgentObjective = false;
     glm::vec3 m_objective{0};
     bool m_hasObjective = false;
     BotConfig m_config;

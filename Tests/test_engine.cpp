@@ -21,6 +21,7 @@
 #include "Game/SmokeField.h"
 #include "Game/CombatSystem.h"
 #include "Game/BotLoadout.h"
+#include "Game/BombPlan.h"
 #include "Game/Economy.h"
 #include "Game/Round.h"
 #include "Game/BuyMenu.h"
@@ -1239,6 +1240,76 @@ void testCombatWallBlocksShots() {
 // Phase 2 of the master spec: a bot carries one weapon, and everything about how
 // it shoots - damage, rate of fire, magazine, reload, range, pellets, spread, the
 // sound it makes and the gun it drops - comes from that one definition.
+// Phase 3 of the master spec: the carrier picks a site on the evidence instead of
+// walking to A whatever the map looks like.
+void testBombSitePlanWeighsWhatItKnows() {
+    sf::SiteReport a;
+    a.position = glm::vec3(10.0f, 0.0f, 0.0f);
+    a.pathDistance = 20.0f;
+    sf::SiteReport b;
+    b.position = glm::vec3(-10.0f, 0.0f, 0.0f);
+    b.pathDistance = 40.0f;
+
+    // Nearer wins when nothing else differs.
+    CHECK(sf::planBombSite(a, b).site == 0);
+
+    // Friends already there are worth a detour.
+    sf::SiteReport bWithFriends = b;
+    bWithFriends.livingTeammatesNear = 3;
+    sf::SiteReport aAlone = a;
+    aAlone.pathDistance = 30.0f;
+    CHECK(sf::planBombSite(aAlone, bWithFriends).site == 1);
+
+    // Enemies known to be sitting on a site make it the wrong place to go, even
+    // when it is much closer.
+    sf::SiteReport aHeld = a;
+    aHeld.knownEnemiesNear = 3;
+    aHeld.compromised = true;
+    CHECK(sf::planBombSite(aHeld, b).site == 1);
+
+    // One enemy seen at a site is worse than none, but not as bad as three.
+    sf::SiteReport aLight = a;
+    aLight.knownEnemiesNear = 1;
+    const float heldScore = sf::scoreSite(aHeld).total;
+    const float lightScore = sf::scoreSite(aLight).total;
+    CHECK(lightScore > heldScore);
+    CHECK(lightScore < sf::scoreSite(a).total);
+
+    // A carrier does not turn for a site that is only a hair better: that is what
+    // stops it walking back and forth for the rest of the round.
+    sf::BombPlan current;
+    current.site = 0;
+    current.scoreA = sf::scoreSite(a);
+    current.scoreB = sf::scoreSite(b);
+    sf::SiteReport slightlyBetterB = b;
+    slightlyBetterB.pathDistance = a.pathDistance - 0.5f;
+    const sf::BombPlan fresh = sf::planBombSite(a, slightlyBetterB);
+    CHECK(fresh.site == 1);
+    CHECK(!sf::shouldSwitchBombSite(current, fresh));
+
+    // A site that is clearly better does pull the carrier across.
+    sf::SiteReport muchBetterB = b;
+    muchBetterB.pathDistance = 5.0f;
+    muchBetterB.livingTeammatesNear = 2;
+    const sf::BombPlan clear = sf::planBombSite(aHeld, muchBetterB);
+    CHECK(clear.site == 1);
+    CHECK(sf::shouldSwitchBombSite(current, clear));
+
+    // And once the carrier is going there, it stays.
+    sf::BombPlan onB = clear;
+    CHECK(!sf::shouldSwitchBombSite(onB, clear));
+
+    // Walked distance follows the path, not the straight line.
+    std::vector<glm::vec3> path = {glm::vec3(0.0f, 0.0f, 10.0f), glm::vec3(10.0f, 0.0f, 10.0f),
+                                   glm::vec3(10.0f, 0.0f, 0.0f)};
+    const float walked = sf::walkedDistance(path, glm::vec3(0.0f, 0.0f, 0.0f),
+                                            glm::vec3(0.0f, 0.0f, 0.0f));
+    // out 10, across 10, back 10, and the last leg home to the goal: 40 m.
+    CHECK_NEAR(walked, 40.0f, 1e-3);
+    CHECK_NEAR(sf::walkedDistance({}, glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 4.0f)),
+               4.0f, 1e-3);
+}
+
 void testBotFiresItsOwnWeapon() {
     sf::WeaponDatabase database;
     std::string error;
@@ -2185,6 +2256,7 @@ int main() {
     testBotCannotSeeThroughSmokeAndGoesBlind();
     testCombatHitscan();
     testCombatWallBlocksShots();
+    testBombSitePlanWeighsWhatItKnows();
     testBotFiresItsOwnWeapon();
     testBotLoadoutFollowsMoneyAndLevel();
     testWeaponSoundAndDropIdentity();

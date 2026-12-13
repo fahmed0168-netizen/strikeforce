@@ -242,6 +242,12 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         if (m_repathTimer <= 0.0f) setDestination(nav, m_objective, false);
         return;
     }
+    // An urgent objective is walked to whether or not someone is shooting at the
+    // bot. It still fires, because the weapon logic runs off what it can see.
+    if (m_urgentObjective && m_hasObjective && m_state != BotState::Reload &&
+        m_repathTimer <= 0.0f) {
+        setDestination(nav, m_objective, false);
+    }
 
     switch (m_state) {
         case BotState::Reload: {
@@ -266,7 +272,9 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
                 m_targetIndex >= 0 && m_targetIndex < static_cast<int>(actors.size())
                     ? actors[static_cast<size_t>(m_targetIndex)].feet
                     : m_lastKnownTargetPosition;
-            if (m_distanceToTarget > m_config.preferredRange + 6.0f) {
+            if (m_urgentObjective) {
+                // Hold the line it is walking: the site is the objective.
+            } else if (m_distanceToTarget > m_config.preferredRange + 6.0f) {
                 if (m_repathTimer <= 0.0f) setDestination(nav, targetFeet, false);
             } else if (m_distanceToTarget < m_config.preferredRange - 6.0f) {
                 const glm::vec3 away = m_feet - (targetFeet - m_feet);

@@ -96,6 +96,8 @@ int main(int argc, char** argv) {
             options.duelCheck = true;
         } else if (argument == "--combat-check") {
             options.combatCheck = true;
+        } else if (argument == "--bomb-site-check") {
+            options.bombSiteCheck = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

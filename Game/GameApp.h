@@ -9,6 +9,7 @@
 #include "Debug/FrameStats.h"
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
+#include "Game/BombPlan.h"
 #include "Game/Economy.h"
 #include "Game/Grenades.h"
 #include "Audio/Audio.h"
@@ -71,6 +72,8 @@ struct AppOptions {
     /// Runs the one-on-one duel table at every difficulty, headless.
     bool duelCheck = false;
     bool combatCheck = false;
+    /// Headless: does the carrier pick a site, walk to it and plant there.
+    bool bombSiteCheck = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// How hard the bots play, from the command line for checks.
@@ -200,9 +203,20 @@ private:
     /// Headless check: one bot in an open lane, shot through firePlayerShot.
     int runCombatCheck();
 
+    /// Headless check: the attacking side picks a site, the carrier walks to it
+    /// and plants there, for both sites.
+    int runBombSiteCheck(double maxSeconds);
+
     /// Every bot spends its own money on a weapon from the database, and the
     /// mesh in its hands is set to that weapon.
     void assignBotWeapons();
+
+    /// Re-scores both bomb sites for the carrier and moves the attacking side's
+    /// objectives with it. Re-evaluated on a timer, and the carrier only turns
+    /// for the other site when it is clearly better.
+    void updateBombPlan(float stepSeconds);
+    /// Where the attacking side is going this round: 0 is site A, 1 is site B.
+    glm::vec3 bombTargetPosition() const;
     uint32_t botWeaponMesh(const std::string& weaponId);
     float botWeaponReach(const std::string& weaponId);
     void updateGrenades(float stepSeconds);
@@ -313,6 +327,13 @@ private:
     /// rifle's fore-end.
     std::map<std::string, float> m_botWeaponReach;
     std::vector<GroundWeapon> m_groundWeapons;
+    /// The plan the attacking side is playing to this round.
+    BombPlan m_bombPlan;
+    /// Check hook: forces the plan onto one site so a headless run can prove the
+    /// carrier walks to B as well as A. -1 means the plan decides.
+    int m_forcedBombSite = -1;
+    float m_bombPlanTimer = 0.0f;
+    bool m_bombPlanValid = false;
     Difficulty m_difficulty = Difficulty::Regular;
     /// Counters for the difficulty table: every shot the bots fired, every one
     /// that landed on the player, and the damage it did.
