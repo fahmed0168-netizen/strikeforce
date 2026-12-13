@@ -17,6 +17,7 @@
 #include "Core/Time.h"
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
+#include "Game/GameApp.h"
 #include "Game/SquadIntel.h"
 #include "Game/Grenades.h"
 #include "Game/SmokeField.h"
@@ -165,6 +166,20 @@ void testCameraLook() {
     const glm::vec3 forward = camera.forward();
     CHECK_NEAR(forward.z, 1.0, 1e-5);
     CHECK_NEAR(forward.y, 0.0, 1e-5);
+}
+
+void testGraphicsDefaults() {
+    // Phase 6: the application default has to be the safe one for the target
+    // hardware, and it has to be what the help text says it is.
+    const sf::AppOptions defaults;
+    CHECK(defaults.qualityPreset == "LOW");
+    CHECK(defaults.msaa == 0);
+    const sf::QualityPreset* low = sf::qualityPresetByName("LOW");
+    CHECK(low != nullptr);
+    CHECK(low && !low->shadows);
+    CHECK(low && low->shadowMapSize <= 512);
+    CHECK(low && low->maxPointLights <= 2);
+    CHECK(low && !low->anisotropy);
 }
 
 void testQualityPresets() {
@@ -2507,6 +2522,7 @@ int main() {
     testScene();
     testFrustum();
     testCameraLook();
+    testGraphicsDefaults();
     testQualityPresets();
     testMathHelpers();
 

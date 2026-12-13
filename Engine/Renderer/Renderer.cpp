@@ -65,8 +65,10 @@ bool Renderer::init(Window& window, std::string* error) {
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
     glBindVertexArray(0);
 
-    const QualityPreset* medium = qualityPresetByName("MEDIUM");
-    m_preset = medium ? *medium : kPresets[1];
+    // LOW until the application says otherwise: it is the safe default for the
+    // compatibility target.
+    const QualityPreset* fallback = qualityPresetByName("LOW");
+    m_preset = fallback ? *fallback : kPresets[0];
     if (!createShadowResources(m_preset.shadowMapSize, error)) return false;
 
     glEnable(GL_CULL_FACE);

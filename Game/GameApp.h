@@ -42,10 +42,14 @@ namespace sf {
 struct AppOptions {
     int width = 1280;
     int height = 720;
-    int msaa = 4;
+    /// No multisampling unless it is asked for: the compatibility target is a
+    /// GT 210, where 4x MSAA at 1280x720 is fill rate it does not have.
+    int msaa = 0;
     bool vsync = true;
     bool fullscreen = false;
-    std::string qualityPreset = "HIGH";
+    /// LOW is the safe default for the target hardware; the menu and the
+    /// settings file can raise it.
+    std::string qualityPreset = "LOW";
     /// Number of bots to spawn. Negative means use the milestone default.
     int botCount = -1;
     std::string screenshotDirectory;
@@ -172,6 +176,8 @@ private:
                               std::string* output);
     void applyScriptedInput(double simulatedTime);
     void loadSettings();
+    /// Reads only the graphics choices, before the window and renderer exist.
+    bool readGraphicsSettings(int* msaa, std::string* preset) const;
     void saveSettings() const;
     void spawnBots(int count);
     void updateBots(float stepSeconds);

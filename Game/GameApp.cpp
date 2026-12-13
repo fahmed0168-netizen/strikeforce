@@ -76,12 +76,22 @@ std::string formatFloat(float value, int decimals = 1) {
 bool GameApp::initialize(const AppOptions& options) {
     m_options = options;
 
+    // The settings file has to be read before the window and the renderer exist,
+    // because MSAA is a window-creation parameter and the preset sizes the shadow
+    // map: a persisted graphics choice that only applied on a later frame would be
+    // a setting that does not work.
+    m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
+    int savedMsaa = options.msaa;
+    std::string savedPreset = options.qualityPreset;
+    const bool settingsFound =
+        !options.benchmarkFiveVsFive && readGraphicsSettings(&savedMsaa, &savedPreset);
+
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
     config.title = kCombatEnabled ? SF_VERSION_DISPLAY : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync && !options.benchmarkFiveVsFive;
-    config.msaaSamples = options.benchmarkFiveVsFive ? 0 : options.msaa;
+    config.msaaSamples = options.benchmarkFiveVsFive ? 0 : std::clamp(savedMsaa, 0, 4);
     config.fullscreen = options.fullscreen;
 
     std::string error;
@@ -92,6 +102,12 @@ bool GameApp::initialize(const AppOptions& options) {
     if (options.benchmarkFiveVsFive) m_window.setVsync(false);
     SF_INFO("Window created: %dx%d (headless=%s)", m_window.width(), m_window.height(),
             m_window.isHeadless() ? "yes" : "no");
+    // The reported configuration has to be the one in use, including the defaults
+    // nobody typed: this build had a help text claiming MEDIUM while the
+    // application asked for HIGH.
+    SF_INFO("Graphics: preset %s, MSAA %dx requested (%s)", savedPreset.c_str(),
+            config.msaaSamples,
+            settingsFound ? "from settings file" : "built-in defaults");
 
     if (!m_renderer.init(m_window, &error)) {
         SF_ERROR("Renderer initialisation failed: %s", error.c_str());
@@ -102,11 +118,12 @@ bool GameApp::initialize(const AppOptions& options) {
         return false;
     }
 
-    const QualityPreset* preset = qualityPresetByName(options.benchmarkFiveVsFive ? "LOW" : options.qualityPreset);
+    const QualityPreset* preset =
+        qualityPresetByName(options.benchmarkFiveVsFive ? "LOW" : savedPreset);
     if (!preset) {
-        SF_WARN("Unknown quality preset '%s'; available: %s", options.qualityPreset.c_str(),
+        SF_WARN("Unknown quality preset '%s'; available: %s", savedPreset.c_str(),
                 qualityPresetNames().c_str());
-        preset = qualityPresetByName("MEDIUM");
+        preset = qualityPresetByName("LOW");
     }
     if (preset && !m_renderer.applyPreset(*preset, &error)) {
         SF_ERROR("Could not apply the quality preset: %s", error.c_str());
@@ -255,8 +272,6 @@ bool GameApp::initialize(const AppOptions& options) {
         SF_INFO("Paths: asset root '%s'%s", root.empty() ? "(none)" : root.c_str(),
                 root.empty() ? " - using the data baked into the executable" : "");
     }
-
-    m_settingsPath = fsutil::joinPath(fsutil::executableDirectory(), "strikeforce.cfg");
 
     {
         std::string audioError;
@@ -2220,6 +2235,37 @@ const GameApp::HeldWeapon* GameApp::heldWeaponFor(const std::string& id) const {
     return nullptr;
 }
 
+bool GameApp::readGraphicsSettings(int* msaa, std::string* preset) const {
+    std::string text;
+    if (!fsutil::readTextFile(m_settingsPath, text)) return false;
+    bool sawMsaa = false;
+    std::size_t start = 0;
+    while (start < text.size()) {
+        const std::size_t end = text.find('\n', start);
+        const std::string line =
+            text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        start = end == std::string::npos ? text.size() : end + 1;
+        const std::size_t space = line.find(' ');
+        if (space == std::string::npos) continue;
+        const std::string key = line.substr(0, space);
+        const std::string value = line.substr(space + 1);
+        if (key == "msaa") {
+            *msaa = std::clamp(std::atoi(value.c_str()), 0, 4);
+            sawMsaa = true;
+        } else if (key == "preset") {
+            if (qualityPresetByName(value)) *preset = value;
+        }
+    }
+    // A file written before 2.4.0 has no msaa line and carries whatever the old
+    // build's own default was, which was HIGH. That was never a choice anybody made
+    // on a GT 210, so it is migrated once rather than honoured forever.
+    if (!sawMsaa && *preset == "HIGH") {
+        SF_INFO("Settings file predates the graphics defaults and carried HIGH; using LOW once");
+        *preset = "LOW";
+    }
+    return true;
+}
+
 void GameApp::loadSettings() {
     std::string text;
     if (!fsutil::readTextFile(m_settingsPath, text)) {
@@ -2262,10 +2308,10 @@ void GameApp::saveSettings() const {
     if (m_settingsPath.empty()) return;
     char buffer[256];
     std::snprintf(buffer, sizeof(buffer),
-                  "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\ndebug %s\n"
+                  "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\nmsaa %d\ndebug %s\n"
                   "difficulty %s\n",
                   m_sensitivity, m_fieldOfView, m_volume, m_renderer.preset().name.c_str(),
-                  m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty));
+                  m_options.msaa, m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty));
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }
