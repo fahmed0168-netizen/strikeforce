@@ -314,6 +314,9 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// How far along its line a thrown flash actually lands, as a fraction of the
+    /// distance it was aimed at. Used to judge who a burst will catch.
+    static constexpr float kFlashLandingFraction = 0.6f;
     /// When each attacker first reached the site this round, and whether the
     /// togetherness of the first arrival has been recorded.
     std::vector<float> m_attackArrivals;

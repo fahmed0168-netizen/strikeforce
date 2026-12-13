@@ -78,6 +78,8 @@ struct BotConfig {
     /// How far a teammate's callout carries. Zero means this bot does not act on
     /// what its side knows, only on what it can see: a recruit fights alone.
     float calloutRange = 30.0f;
+    /// Whether this bot weighs a grenade before throwing one at all.
+    bool grenadeJudgement = true;
     /// Below this share of health a bot breaks contact instead of trading shots.
     float retreatHealthFraction = 0.30f;
     float retreatSeconds = 2.5f;
@@ -175,6 +177,18 @@ public:
     bool wantsSmoke() const;
     int smokesLeft() const { return m_smokesLeft; }
     void noteSmokeThrown() { m_smokesLeft = std::max(0, m_smokesLeft - 1); }
+
+    /// A flash worth throwing right now. It needs an enemy this bot knows about
+    /// but cannot see, close enough for a burst to matter, standing on the way to
+    /// where the bot is going, and nobody of its own side inside the burst. A bot
+    /// that can see the enemy should be shooting it, and a bot that knows of
+    /// nobody has nothing to throw at.
+    bool wantsFlash(bool allyInBurst) const;
+    int flashesLeft() const { return m_flashesLeft; }
+    /// Throws one and turns its eyes away from where it will pop: a flash that
+    /// blinds the thrower is a grenade thrown at yourself.
+    void noteFlashThrown(const glm::vec3& aimPoint);
+    bool avertingFlash() const { return m_avertTimer > 0.0f; }
     bool hasTarget() const { return m_targetIndex >= 0; }
     bool targetIsPlayer() const { return m_targetIsPlayer; }
     float distanceToTarget() const { return m_distanceToTarget; }
@@ -245,6 +259,10 @@ private:
     /// How long a teammate's callout stays worth aiming at.
     float m_teammateContactTimer = 0.0f;
     int m_smokesLeft = 1;
+    int m_flashesLeft = 1;
+    /// Seconds left looking away from this bot's own flash, and where it will pop.
+    float m_avertTimer = 0.0f;
+    glm::vec3 m_avertPoint{0.0f};
     float m_retreatTimer = 0.0f;
     float m_retreatCooldown = 0.0f;
     float m_fireCooldown = 0.0f;

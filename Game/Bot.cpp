@@ -66,6 +66,7 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     m_reserve = m_weapon.reserve;
     m_reloadTimer = 0.0f;
     m_respawnTimer = 0.0f;
+    m_flashesLeft = 1;
 }
 
 void Bot::setWeapon(const WeaponDefinition& weapon) {
@@ -441,6 +442,44 @@ bool Bot::wantsSmoke() const {
     return m_health <= m_config.maxHealth * 0.6f;
 }
 
+void Bot::noteFlashThrown(const glm::vec3& aimPoint) {
+    m_flashesLeft = std::max(0, m_flashesLeft - 1);
+    m_avertPoint = aimPoint;
+    // The fuse, plus a moment for the burst to fade. Long enough that the bot is
+    // not looking at its own grenade when it goes off.
+    m_avertTimer = 2.1f;
+}
+
+bool Bot::wantsFlash(bool allyInBurst) const {
+    if (!m_config.grenadeJudgement) return false;
+    if (m_flashesLeft <= 0) return false;
+    // A visible enemy is a target, not a reason to throw.
+    if (m_canSeeTarget) return false;
+    // It has to be working from something: its own eyes a moment ago, or a
+    // teammate's callout.
+    if (!hasTeammateContact() && m_timeSinceSeen > 2.5f) return false;
+    // A bot giving ground is not the one pushing, and a hurt bot has no business
+    // starting a fight it has to walk into.
+    if (m_state == BotState::Retreat) return false;
+    if (m_health <= m_config.maxHealth * 0.35f) return false;
+    const glm::vec3 toEnemy = m_lastKnownTargetPosition - m_feet;
+    const float range = glm::length(toEnemy);
+    if (range < 5.0f || range > 18.0f) return false;
+    // Blind someone standing in the way of the objective, not someone off to the
+    // side of it.
+    const glm::vec3 goal = m_hasDestination ? m_destination : m_objective;
+    if (m_hasDestination || m_hasObjective) {
+        const glm::vec3 toGoal = goal - m_feet;
+        if (range > 0.5f && glm::length(toGoal) > 0.5f) {
+            const float facing = glm::dot(toEnemy / range, glm::normalize(toGoal));
+            if (facing < 0.5f) return false;   // more than 60 degrees off the route
+        }
+    }
+    // Never blind the people you are pushing with.
+    if (allyInBurst) return false;
+    return true;
+}
+
 void Bot::noteTeammateContact(const glm::vec3& position, float age) {
     // Only worth taking when the bot has nothing better: its own eyes beat a
     // teammate's memory, and a stale callout is not a target.
@@ -554,6 +593,20 @@ void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& w
                                       m_config.turnRateDegrees * deltaSeconds);
             m_pitchDegrees = turnToward(m_pitchDegrees, targetPitch,
                                         m_config.turnRateDegrees * deltaSeconds);
+        }
+    }
+
+    // Its own flash is about to pop: look away from it, and keep looking away
+    // until the burst has gone, so the bot is not the one it blinds.
+    if (m_avertTimer > 0.0f) {
+        m_avertTimer = std::max(0.0f, m_avertTimer - deltaSeconds);
+        glm::vec3 away = m_feet - m_avertPoint;
+        away.y = 0.0f;
+        if (glm::length(away) > 1e-3f) {
+            away = glm::normalize(away);
+            const float awayYaw = std::atan2(away.z, away.x) * 180.0f / 3.14159265358979f;
+            m_yawDegrees = turnToward(m_yawDegrees, awayYaw, 900.0f * deltaSeconds);
+            m_pitchDegrees = turnToward(m_pitchDegrees, 0.0f, 400.0f * deltaSeconds);
         }
     }
 }

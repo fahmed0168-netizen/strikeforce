@@ -1349,7 +1349,8 @@ void GameApp::updateGrenades(float stepSeconds) {
                                                                  bot.forward(), m_world);
             if (botSeconds > 0.0f) {
                 bot.applyFlash(botSeconds);
-                SF_INFO("Flash blinded bot for %.2fs", botSeconds);
+                SF_INFO("Flash blinded bot team=%d burst_team=%d for %.2fs", bot.team(),
+                        burst.team, botSeconds);
             }
         }
     }
@@ -2473,6 +2474,53 @@ void GameApp::updateBots(float stepSeconds) {
                                     bot.team(), false)) {
             bot.noteSmokeThrown();
             SF_INFO("Bot smoke thrown at %.1f,%.1f,%.1f", origin.x, origin.y, origin.z);
+        }
+    }
+
+    // A flash worth throwing: an enemy this bot knows about but cannot see, on the
+    // way to where it is going, with nobody of its own side inside the burst. The
+    // judgement lives in the bot; the ally check needs the whole side, so it
+    // happens here.
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        Bot& bot = m_bots[i];
+        if (!bot.alive()) continue;
+        const glm::vec3 target = bot.lastKnownTargetPosition();
+        // A flash is 16 m of blindness for anyone in sight of it, so the question
+        // is not just the enemy: it is who else is inside that sphere, measured
+        // where the grenade will actually pop rather than where the enemy stands.
+        // A flat lob lands well short of what it was thrown at, and judging the
+        // throw by the target's position blinds the thrower's own side instead.
+        const glm::vec3 origin0 = bot.eyePosition();
+        glm::vec3 aim = target - origin0;
+        const float aimRange = glm::length(aim);
+        if (aimRange < 0.5f) continue;
+        aim = aim / aimRange;
+        const glm::vec3 burstEstimate = origin0 + aim * (aimRange * kFlashLandingFraction);
+        bool allyInBurst = false;
+        bool enemyInBurst = false;
+        for (size_t j = 0; j < m_bots.size(); ++j) {
+            if (j == i || !m_bots[j].alive()) continue;
+            const float distance =
+                glm::length(m_bots[j].feetPosition() - burstEstimate);
+            if (distance > m_grenades.spec().flashRadius) continue;
+            if (m_bots[j].team() == bot.team()) allyInBurst = true;
+            else enemyInBurst = true;
+        }
+        // Throwing a flash that catches only your own side is worse than not
+        // throwing it, so it needs an enemy in the sphere and no ally.
+        if (!enemyInBurst) continue;
+        if (!bot.wantsFlash(allyInBurst)) continue;
+        const glm::vec3 origin = bot.eyePosition();
+        glm::vec3 toTarget = target - origin;
+        const float range = glm::length(toTarget);
+        if (range < 0.5f) continue;
+        toTarget = toTarget / range;
+        const glm::vec3 direction = glm::normalize(toTarget + glm::vec3(0.0f, 0.10f, 0.0f));
+        if (m_grenades.throwGrenade(GrenadeKind::Flash, origin + direction * 0.45f, direction,
+                                    bot.team(), false)) {
+            bot.noteFlashThrown(target);
+            SF_INFO("BOT_FLASH team=%d range=%.1f at %.1f,%.1f,%.1f", bot.team(),
+                    static_cast<double>(range), origin.x, origin.y, origin.z);
         }
     }
 
@@ -5456,6 +5504,38 @@ int GameApp::runTacticsCheck() {
             static_cast<double>(yawBefore), static_cast<double>(m_bots[2].yawDegrees()),
             m_bots[2].canSeeTarget() ? 1 : 0);
     check("a teammate's callout turns a bot that cannot see", turned);
+
+    // --- Grenade judgement, not grenade spraying ---------------------------
+    {
+        Bot thinker;
+        thinker.configure(difficultyConfig(Difficulty::Veteran));
+        thinker.setTeam(RoundManager::kAttackingTeam);
+        thinker.spawn(laneNear, facingYaw);
+        thinker.goToObjective(laneFar);
+        check("a bot that knows of no enemy wants neither a flash nor a smoke",
+              !thinker.wantsFlash(false) && !thinker.wantsSmoke());
+        thinker.noteTeammateContact(laneFar, 0.1f);
+        check("a callout on the way to the objective earns a flash", thinker.wantsFlash(false));
+        check("no flash while a teammate is standing in the burst", !thinker.wantsFlash(true));
+        const glm::vec3 backwards =
+            m_nav.nearestWalkable(laneNear - glm::normalize(laneFar - laneNear) * 10.0f);
+        thinker.goToObjective(backwards);
+        check("no flash for an enemy off the route", !thinker.wantsFlash(false));
+        thinker.goToObjective(laneFar);
+
+        Bot recruit;
+        recruit.configure(difficultyConfig(Difficulty::Recruit));
+        recruit.setTeam(RoundManager::kAttackingTeam);
+        recruit.spawn(laneNear, facingYaw);
+        recruit.goToObjective(laneFar);
+        recruit.noteTeammateContact(laneFar, 0.1f);
+        check("a recruit has no grenade judgement at all", !recruit.wantsFlash(false));
+
+        if (m_bots[0].canSeeTarget()) {
+            check("a bot with the enemy in its sights does not throw a flash at it",
+                  !m_bots[0].wantsFlash(false));
+        }
+    }
 
     SF_INFO("TACTICS_RESULT failures=%d", failures);
     return failures;

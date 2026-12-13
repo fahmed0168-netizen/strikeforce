@@ -59,13 +59,44 @@ judgement rather than impossible aim.
 - a third teammate that could not see the enemy had its yaw turned 197 degrees by
   the callout while its own eyes reported nothing
 
-**Grenade intelligence (smoke only)**
+**Grenade intelligence (flashes)**
+
+- `Bot::wantsFlash` is a judgement, not a timer: an enemy the bot knows about but
+  cannot see (its own eyes in the last 2.5 s, or a teammate's callout), 5-18 m
+  away, standing within 60 degrees of where the bot is going, while the bot is
+  pushing rather than giving ground and above 35% health. A visible enemy is a
+  target, not a reason to throw. RECRUIT has no grenade judgement at all, which
+  is what "basic decisions" has to mean.
+- The throw is judged where the grenade will pop, not where the enemy stands: a
+  flat lob lands about 60% of the way to its aim. A burst needs an enemy inside
+  its 16 m sphere and no teammate inside it, or it is a flash thrown at its own
+  side.
+- A bot turns its eyes away from its own burst for the fuse, so it is not the one
+  the flash takes.
+
+**Grenade intelligence (smoke only, unchanged)**
 
 - `Bot::wantsSmoke` is true only when there is something worth covering: a sighted
   enemy at 6-30 m while the bot is breaking contact or reloading. Any other time a
   grenade is one thrown for the sake of throwing one.
 - The throw comes from that bot's own eye along its own line, one smoke per bot per
   round. Flash grenades for bots are not done.
+
+**Grenade intelligence measured.** Six seeds x 900 s, before and after:
+
+| version | bot flashes | own-side blinds | enemy-side blinds | rounds | planted | attacker wins | defused | elim |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| no bot flashes (baseline) | 0 | - | - | 59 | 50 (85%) | 22 | 31 | 26 |
+| judge by the target, no avert | 288 | not counted | not counted | 58 | 46 (79%) | 24 | 28 | 29 |
+| judge by the target, ally clearance at 6 m, avert | 88 | 25 | 12 | 63 | 51 (81%) | 22 | 31 | 29 |
+| judge by the burst point, 16 m sphere, avert | 15 | 15 | 24 | 57 | 50 (88%) | 24 | 28 | 27 |
+
+The middle two rows are the finding: a bot that judges a flash by the enemy's
+position blinds its own side more than the enemy's, because the grenade lands
+short of what it was thrown at. Judging by the landing point and requiring the
+sphere to hold an enemy and no teammate is what makes it a grenade rather than a
+grenade-shaped random event. Fifteen throws in 57 rounds is rare, which is the
+point.
 
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
