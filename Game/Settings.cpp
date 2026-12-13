@@ -84,6 +84,13 @@ void GameApp::loadSettings() {
         } else if (key == "fov") {
             m_fieldOfView = clampf(static_cast<float>(std::atof(value.c_str())), kMinFieldOfView,
                                    kMaxFieldOfView);
+        } else if (key == "mode") {
+            GameMode mode = GameMode::Defusal;
+            if (gameModeFromName(value, &mode)) m_mode = mode;
+        } else if (key == "map") {
+            if (mapIndexOf(value) >= 0) m_mapId = value;
+        } else if (key == "matchminutes") {
+            m_matchMinutes = std::clamp(std::atoi(value.c_str()), 5, 15);
         } else if (key == "difficulty") {
             m_difficulty = difficultyFromKey(value);
         } else if (key == "debug") {
@@ -122,14 +129,17 @@ void GameApp::saveSettings() const {
     std::snprintf(buffer, sizeof(buffer),
                   "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\nmsaa %d\ndebug %s\n"
                   "difficulty %s\nshadows %s\nshadowmap %d\nlights %d\nfog %s\naniso %s\n"
-                  "distance %.0f\nrenderscale %.2f\nparticles %d\neffects %d\n",
+                  "distance %.0f\nrenderscale %.2f\nparticles %d\neffects %d\n"
+                  "mode %s\nmatchminutes %d\nmap %s\n",
                   m_sensitivity, m_fieldOfView, m_volume, m_presetName.c_str(), m_options.msaa,
                   m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty),
                   m_graphics.shadows ? "on" : "off", m_graphics.shadowMapSize,
                   m_graphics.pointLights, m_graphics.fog ? "on" : "off",
                   m_graphics.anisotropy ? "on" : "off", m_graphics.renderDistance,
                   m_graphics.renderScale, m_graphics.particleQuality,
-                  m_graphics.effectsQuality);
+                  m_graphics.effectsQuality,
+                  m_mode == GameMode::Deathmatch ? "deathmatch" : "defusal", m_matchMinutes,
+                  m_mapId.c_str());
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }

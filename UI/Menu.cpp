@@ -32,7 +32,7 @@ namespace sf {
 int GameApp::menuItemCount() const {
     switch (m_screen) {
         case Screen::MainMenu: return 4;
-        case Screen::Settings: return 18;
+        case Screen::Settings: return 21;
         case Screen::Controls: return 1;
         case Screen::Paused: return 4;
         case Screen::MatchOver: return 2;
@@ -69,6 +69,9 @@ std::string GameApp::menuLabel(int index) const {
                 case 14: return "Render scale";
                 case 15: return "Particle quality";
                 case 16: return "Effects quality";
+                case 17: return "Game mode";
+                case 18: return "Match length";
+                case 19: return "Map (restart)";
                 default: return "BACK";
             }
         case Screen::Controls: return "BACK";
@@ -126,6 +129,14 @@ std::string GameApp::menuValue(int index) const {
         case 16:
             return m_graphics.effectsQuality == 0 ? "LOW"
                    : m_graphics.effectsQuality == 1 ? "MEDIUM" : "HIGH";
+        case 17: return gameModeName(m_mode);
+        case 18:
+            std::snprintf(buffer, sizeof(buffer), "%d min", m_matchMinutes);
+            return buffer;
+        case 19: {
+            const int index = mapIndexOf(m_mapId);
+            return index >= 0 ? mapAt(index).name : m_mapId;
+        }
         default: return std::string();
     }
 }
@@ -271,6 +282,29 @@ void GameApp::adjustMenuItem(int index, int direction) {
             m_graphics.effectsQuality = (m_graphics.effectsQuality + direction + 3) % 3;
             m_presetName = "CUSTOM";
             break;
+        case 17:
+            // A mode is a match setting: it takes effect on the next match rather
+            // than in the middle of one.
+            m_mode = m_mode == GameMode::Deathmatch ? GameMode::Defusal : GameMode::Deathmatch;
+            saveSettings();
+            if (m_round.phase() != RoundPhase::Live && m_nav.valid()) startMatch();
+            break;
+        case 18:
+            m_matchMinutes = m_matchMinutes >= 15 ? 5 : m_matchMinutes + 5;
+            saveSettings();
+            if (m_round.phase() != RoundPhase::Live && m_nav.valid()) startMatch();
+            break;
+        case 19: {
+            // Building a level mid-session is a restart in disguise, so the row
+            // says so and the choice is stored for the next launch.
+            const int count = mapCount();
+            if (count <= 0) break;
+            int index = mapIndexOf(m_mapId);
+            index = index < 0 ? 0 : (index + direction + count) % count;
+            m_mapId = mapAt(index).id;
+            saveSettings();
+            break;
+        }
         case 14: {
             static const float scales[3] = {0.5f, 0.75f, 1.0f};
             int current = 2;
@@ -452,7 +486,10 @@ void GameApp::drawMenu() {
         const float available = std::max(theme.px(200.0f), h - top - theme.px(96.0f));
         if (static_cast<float>(count) * (rowHeightBase + rowGapBase) > available && count > 0) {
             rowGapBase = theme.px(2.0f);
-            rowHeightBase = std::max(theme.px(22.0f),
+            // The floor is low enough that the settings list, now 21 rows with
+            // the mode, the match length and the map, still clears the hint line
+            // at the bottom of a 720p window.
+            rowHeightBase = std::max(theme.px(18.0f),
                                      (available - static_cast<float>(count) * rowGapBase) /
                                          static_cast<float>(count));
         }

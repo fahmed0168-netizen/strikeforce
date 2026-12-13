@@ -435,6 +435,7 @@ private:
     MapSpawns m_mapSpawns;
     std::string m_mapId;
     GameMode m_mode = GameMode::Defusal;
+    int m_matchMinutes = 5;
     float m_respawnTimer = 0.0f;
     glm::vec3 m_bombPosition{0.0f};
     EntityId m_bombEntity = kInvalidEntity;

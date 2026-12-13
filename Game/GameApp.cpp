@@ -94,7 +94,29 @@ bool GameApp::initialize(const AppOptions& options) {
             SF_WARN("Unknown mode '%s', using defusal", options.modeId.c_str());
         }
     }
-    const std::string wantedMap = options.mapId.empty() ? std::string(defaultMapId()) : options.mapId;
+    // The map the last session chose, read before the level is built: the menu's
+    // map row saves it here and a restart picks it up.
+    std::string savedMap;
+    {
+        std::string text;
+        if (!m_settingsPath.empty() && fsutil::readTextFile(m_settingsPath, text)) {
+            const std::string key = "map ";
+            std::size_t at = text.find(key);
+            while (at != std::string::npos && at != 0 && text[at - 1] != '\n') {
+                at = text.find(key, at + 1);
+            }
+            if (at != std::string::npos) {
+                const std::size_t start = at + key.size();
+                const std::size_t end = text.find('\n', start);
+                savedMap = text.substr(start, end == std::string::npos ? std::string::npos
+                                                                      : end - start);
+            }
+        }
+    }
+    const std::string wantedMap = !options.mapId.empty()
+                                      ? options.mapId
+                                      : (mapIndexOf(savedMap) >= 0 ? savedMap
+                                                                   : std::string(defaultMapId()));
     const SpawnPoint spawn =
         kCombatEnabled ? buildMap(m_scene, m_renderer.resources(), m_world, wantedMap,
                                   m_renderer.preset().anisotropy, &m_arenaHandles, &bombSites,
@@ -214,6 +236,7 @@ bool GameApp::initialize(const AppOptions& options) {
 
         RoundConfig roundConfig;
         roundConfig.mode = m_mode;
+        roundConfig.matchSeconds = static_cast<float>(m_matchMinutes) * 60.0f;
         roundConfig.roundsToWin = 7;
         roundConfig.halftimeAfter = 6;
         m_round.reset(roundConfig);
@@ -344,6 +367,7 @@ void GameApp::startMatch() {
     const bool anySwapped = m_round.sidesSwapped();
     RoundConfig config;
     config.mode = m_mode;
+    config.matchSeconds = static_cast<float>(m_matchMinutes) * 60.0f;
     config.roundsToWin = 7;
     config.halftimeAfter = 6;
     m_round.reset(config);
