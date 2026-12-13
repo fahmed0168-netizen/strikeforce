@@ -2467,9 +2467,15 @@ void GameApp::updateBots(float stepSeconds) {
         if (!bot.alive() || !bot.wantsSmoke()) continue;
         const glm::vec3 origin = bot.eyePosition();
         glm::vec3 toEnemy = bot.lastKnownTargetPosition() - origin;
-        if (glm::length(toEnemy) < 0.5f) continue;
-        toEnemy = glm::normalize(toEnemy);
+        const float smokeRange = glm::length(toEnemy);
+        if (smokeRange < 0.5f) continue;
+        toEnemy = toEnemy / smokeRange;
         const glm::vec3 direction = glm::normalize(toEnemy + glm::vec3(0.0f, 0.18f, 0.0f));
+        // A cloud that lands on the site the round is being fought over fogs the
+        // side's own entry as well as the enemy's, so it is not thrown there.
+        // Judged on where it lands, not where it was aimed.
+        const glm::vec3 smokeLanding = origin + direction * (smokeRange * kLobLandingFraction);
+        if (glm::length(smokeLanding - bombTargetPosition()) < kSmokeSiteKeepOut) continue;
         if (m_grenades.throwGrenade(GrenadeKind::Smoke, origin + direction * 0.45f, direction,
                                     bot.team(), false)) {
             bot.noteSmokeThrown();
@@ -2495,7 +2501,7 @@ void GameApp::updateBots(float stepSeconds) {
         const float aimRange = glm::length(aim);
         if (aimRange < 0.5f) continue;
         aim = aim / aimRange;
-        const glm::vec3 burstEstimate = origin0 + aim * (aimRange * kFlashLandingFraction);
+        const glm::vec3 burstEstimate = origin0 + aim * (aimRange * kLobLandingFraction);
         bool allyInBurst = false;
         bool enemyInBurst = false;
         for (size_t j = 0; j < m_bots.size(); ++j) {
@@ -3011,9 +3017,27 @@ void GameApp::updateRound(float stepSeconds) {
                 // Defenders split across the two sites and rotate: the side the
                 // attackers are pushing gets two of every three, the other site
                 // keeps one watching.
-                const bool holdHotSite = (i % 3) != 0;
-                const glm::vec3 hot = bombTargetPosition();
-                const glm::vec3 cold = m_bombPlan.site == 1 ? m_bombSites.siteA : m_bombSites.siteB;
+                // Rotation by what the side actually knows, not by the plan: the
+                // site an attacker was most recently seen or reported near gets
+                // two of every three defenders, and with no contact at all the
+                // side splits evenly instead of guessing.
+                float scoreA = 1.0e9f;
+                float scoreB = 1.0e9f;
+                const EnemyContact* contacts =
+                    m_squadIntel[RoundManager::kDefendingTeam].contacts();
+                const int contactCount = m_squadIntel[RoundManager::kDefendingTeam].contactCount();
+                for (int c = 0; c < contactCount; ++c) {
+                    if (!contacts[c].live) continue;
+                    scoreA = std::min(scoreA, glm::length(contacts[c].position - m_bombSites.siteA) +
+                                                 contacts[c].age * 4.0f);
+                    scoreB = std::min(scoreB, glm::length(contacts[c].position - m_bombSites.siteB) +
+                                                 contacts[c].age * 4.0f);
+                }
+                const bool hotIsA = scoreA <= scoreB;
+                const bool haveContact = std::min(scoreA, scoreB) < 1.0e8f;
+                const bool holdHotSite = haveContact ? (i % 3) != 0 : (i % 2) == 0;
+                const glm::vec3 hot = hotIsA ? m_bombSites.siteA : m_bombSites.siteB;
+                const glm::vec3 cold = hotIsA ? m_bombSites.siteB : m_bombSites.siteA;
                 // Hold the approach, not the plant spot. A defender standing on
                 // the site is behind the fight by the time anyone arrives, and one
                 // standing in the open lane is the first thing shot. The hold

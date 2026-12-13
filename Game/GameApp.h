@@ -316,9 +316,13 @@ private:
     int m_bombPlayerCarrier = 0;
     /// How far off the site a defender holds the approach, in metres.
     static constexpr float kDefenderHoldDistance = 9.0f;
-    /// How far along its line a thrown flash actually lands, as a fraction of the
-    /// distance it was aimed at. Used to judge who a burst will catch.
-    static constexpr float kFlashLandingFraction = 0.6f;
+    /// How far along its line a thrown grenade actually lands, as a fraction of
+    /// the distance it was aimed at. Used to judge who a burst will catch and
+    /// where a cloud will sit.
+    static constexpr float kLobLandingFraction = 0.6f;
+    /// No smoke lands this close to the site the round is being fought over: it
+    /// would fog the side's own entry as much as the enemy's.
+    static constexpr float kSmokeSiteKeepOut = 12.0f;
     /// When each attacker first reached the site this round, and whether the
     /// togetherness of the first arrival has been recorded.
     std::vector<float> m_attackArrivals;

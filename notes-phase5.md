@@ -107,6 +107,15 @@ Round split as each change landed, six seeds x 900 s:
 | flashes judged by landing point, smoke once per match | 57 | 50 (88%) | 24 | 28 | 27 |
 | + smoke and flash counters per round | 55 | 43 (78%) | 16 | 29 | 24 |
 | + defenders hold the approach | 59 | 53 (90%) | 20 | 33 | 23 |
+| + smoke kept 12 m off the site | 62 | 56 (90%) | 22 | 35 | 25 |
+| + rotations from contact, not the plan | 62 | 56 (90%) | 21 | 36 | 24 |
+
+Two things those last rows settle. The smoke rule cuts throws from 190 to 113 in six
+matches and costs the split nothing, so it stays; there was no twelve points to win
+back, because the defenders holding the approach had already recovered them. And
+swapping the fixed 2:1 rotation for one driven by what the defenders actually see
+moved the split by one round, which answers the open question about the rotation: it
+is not where the defenders' edge comes from.
 
 More smoke costs the attack four points of plant rate and eight attacker wins,
 because attackers smoke their own entry as well as their retreat. Holding the
@@ -124,6 +133,20 @@ approach gives the attack its plant rate back and the defenders their defuses.
 
 - Both reset on spawn, so each bot has one of each per round. A bot that spent its
   smoke in round one used to be unarmed for the rest of the match.
+
+**Smoke does not land on the site**
+
+- A bot's smoke is judged on where the cloud will sit, not where it was aimed: no
+  smoke within 12 m of the site the round is being fought over. A cloud on the site
+  fogs the side's own entry as much as the enemy's.
+
+**Rotations by contact, not by the plan**
+
+- The two defenders on the hot site were picked from the bomb plan, which meant the
+  defending side knew where the attackers were going. They are now picked from the
+  defending team's own contact table: the site an attacker was most recently seen or
+  reported near gets two of every three, and with no contact at all the side splits
+  evenly instead of guessing.
 
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
