@@ -286,39 +286,76 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     int characterDraws = 0;
     int worldDraws = 0;
 
-    const std::vector<glm::mat4>* boundPalette = nullptr;
-    m_litProgram.setInt("u_skinned", 0);
+    // Material grouping: opaque geometry is order independent, so the visible
+    // entities are drawn grouped by material and mesh. Everything that depends
+    // only on the material is then set once per group instead of once per entity,
+    // and the textures stay bound across the group.
+    struct DrawItem {
+        const Entity* entity;
+        uint32_t material;
+        uint32_t mesh;
+    };
+    std::vector<DrawItem> items;
+    items.reserve(scene.entities().size());
     for (const Entity& entity : scene.entities()) {
         if (!entity.hasMesh || !entity.renderer.visible) continue;
         if (!frustum.intersectsSphere(entity.worldBoundsCenter, entity.worldBoundsRadius)) {
             ++culled;
             continue;
         }
+        items.push_back({&entity, entity.renderer.material, entity.renderer.mesh});
+    }
+    std::sort(items.begin(), items.end(), [](const DrawItem& a, const DrawItem& b) {
+        if (a.material != b.material) return a.material < b.material;
+        if (a.mesh != b.mesh) return a.mesh < b.mesh;
+        return a.entity->jointPalette < b.entity->jointPalette;
+    });
+
+    const std::vector<glm::mat4>* boundPalette = nullptr;
+    m_litProgram.setInt("u_skinned", 0);
+    uint32_t lastMaterial = 0xFFFFFFFFu;
+    uint32_t lastAlbedo = 0xFFFFFFFFu;
+    uint32_t lastNormal = 0xFFFFFFFFu;
+    uint32_t lastRoughness = 0xFFFFFFFFu;
+    for (const DrawItem& item : items) {
+        const Entity& entity = *item.entity;
         if (entity.jointPalette != boundPalette) {
             boundPalette = entity.jointPalette;
             m_litProgram.setInt("u_skinned", boundPalette ? 1 : 0);
             if (boundPalette) m_litProgram.setMat4Array("u_joints[0]", boundPalette->data(), int(boundPalette->size()));
         }
         const Material& material = scene.material(entity.renderer.material);
+        if (item.material != lastMaterial) {
+            lastMaterial = item.material;
+            m_litProgram.setVec3("u_tint", material.tint);
+            m_litProgram.setVec3("u_emissive", material.emissive);
+            m_litProgram.setFloat("u_roughness", material.roughness);
+            m_litProgram.setFloat("u_specular", material.specular);
+            m_litProgram.setFloat("u_uvScale", material.uvScale);
+            m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
+            m_litProgram.setInt("u_viewModelLight", 0);
+            m_litProgram.setInt("u_hasNormalMap", material.normalTexture != 0 ? 1 : 0);
+            m_litProgram.setInt("u_hasRoughnessMap", material.roughnessTexture != 0 ? 1 : 0);
+            m_litProgram.setFloat("u_normalStrength", material.normalStrength);
+        }
+        // A texture already on its unit is not bound again: on a driver with no
+        // real GPU a redundant bind is still a state change to look at.
+        if (material.normalTexture != lastNormal) {
+            lastNormal = material.normalTexture;
+            m_resources.texture(material.normalTexture).bind(1);
+        }
+        if (material.roughnessTexture != lastRoughness) {
+            lastRoughness = material.roughnessTexture;
+            m_resources.texture(material.roughnessTexture).bind(2);
+        }
+        if (material.albedoTexture != lastAlbedo) {
+            lastAlbedo = material.albedoTexture;
+            m_resources.texture(material.albedoTexture).bind(0);
+        }
         m_litProgram.setMat4("u_model", entity.transform.matrix());
         m_litProgram.setMat3(
             "u_normalMatrix",
             glm::inverseTranspose(glm::mat3(entity.transform.matrix())));
-        m_litProgram.setVec3("u_tint", material.tint);
-        m_litProgram.setVec3("u_emissive", material.emissive);
-        m_litProgram.setFloat("u_roughness", material.roughness);
-        m_litProgram.setFloat("u_specular", material.specular);
-        m_litProgram.setFloat("u_uvScale", material.uvScale);
-        m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
-        m_litProgram.setInt("u_viewModelLight", 0);
-        m_litProgram.setInt("u_hasNormalMap", material.normalTexture != 0 ? 1 : 0);
-        m_litProgram.setInt("u_hasRoughnessMap", material.roughnessTexture != 0 ? 1 : 0);
-        m_litProgram.setFloat("u_normalStrength", material.normalStrength);
-        m_resources.texture(material.normalTexture).bind(1);
-        m_resources.texture(material.roughnessTexture).bind(2);
-
-        const Texture& albedo = m_resources.texture(material.albedoTexture);
-        albedo.bind(0);
         const Mesh& mesh = m_resources.mesh(entity.renderer.mesh);
         mesh.draw();
         ++drawCalls;

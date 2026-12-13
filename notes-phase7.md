@@ -38,6 +38,25 @@ skinned and posed separately - so the cheap wins are in the world half, and the
 character half needs fewer parts per bot rather than fewer draws per mesh. Smoke is
 already batched, so particle quality changes fill and vertices, not draw calls.
 
+## First pass: material grouping and redundant state
+
+Visible opaque entities are now sorted by material then mesh before they are
+drawn, so everything that depends only on the material is set once per group
+instead of once per entity, and a texture already on its unit is not bound again.
+Opaque geometry is order independent, so the sort costs nothing visually.
+
+Three benchmark runs each way, same build apart from this change:
+
+| | cpu_submit p50 | cpu_submit p95 | frame p50 |
+| --- | --- | --- | --- |
+| before | 9.10 / 8.68 / 8.77 ms | 11.0 / 9.6 / 9.7 ms | 188.8 / 176.1 / 179.1 ms |
+| after | 8.34 / 8.43 / 8.35 ms | 10.2 / 9.2 / 9.5 ms | 175.8 / 174.5 / 174.1 ms |
+
+About half a millisecond of CPU submission, roughly five percent. Real, and
+small: the draws themselves are what cost, and this change removes none of them.
+The frame-time column moves in the right direction, but this box is rasterisation
+bound, so it is not evidence of anything on its own.
+
 ## What the phase asks for
 
 Static geometry batching, OpenGL 3.3-compatible instanced rendering, material-based
