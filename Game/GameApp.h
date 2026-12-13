@@ -314,6 +314,10 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// When each attacker first reached the site this round, and whether the
+    /// togetherness of the first arrival has been recorded.
+    std::vector<float> m_attackArrivals;
+    bool m_firstArrivalLogged = false;
     /// What each team knows about the enemy, as opposed to what each bot can see.
     SquadIntel m_squadIntel[2];
     /// How many frames the two-process interpolation capture has written.

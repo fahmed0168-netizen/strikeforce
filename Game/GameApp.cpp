@@ -2813,6 +2813,8 @@ void GameApp::beginRoundSpawns() {
     m_flashBlind = 0.0f;
     m_flashPeak = 0.0f;
     m_bombCarrier = swapped ? (static_cast<std::size_t>(m_allyCount) < m_bots.size() ? m_allyCount : -2) : -1;
+    m_attackArrivals.assign(m_bots.size(), -1.0f);
+    m_firstArrivalLogged = false;
     m_dropper = -2;
     m_pickupCooldown = 0;
     placeBombVisual(false);
@@ -2909,6 +2911,36 @@ void GameApp::updateRound(float stepSeconds) {
             }
         }
         if (m_round.bomb() != BombState::Planted) updateBombPlan(stepSeconds);
+        {
+            // Entry timing and togetherness: when each attacker first reached the
+            // site, and how many of the side were there when the first one was.
+            const glm::vec3 site = bombTargetPosition();
+            if (m_attackArrivals.size() != m_bots.size()) m_attackArrivals.assign(m_bots.size(), -1.0f);
+            const float roundClock =
+                static_cast<float>(m_round.config().roundSeconds - m_round.timeRemaining());
+            bool anyArrived = false;
+            for (size_t i = 0; i < m_bots.size(); ++i) {
+                if (m_attackArrivals[i] >= 0.0f) {
+                    anyArrived = true;
+                    continue;
+                }
+                if (!m_bots[i].alive() || m_bots[i].team() != RoundManager::kAttackingTeam) continue;
+                if (glm::length(m_bots[i].feetPosition() - site) > 3.0f) continue;
+                m_attackArrivals[i] = roundClock;
+                anyArrived = true;
+                SF_INFO("ATTACK_ARRIVE bot=%zu t=%.1f", i, static_cast<double>(roundClock));
+            }
+            if (anyArrived && !m_firstArrivalLogged) {
+                m_firstArrivalLogged = true;
+                int together = 0;
+                for (size_t i = 0; i < m_bots.size(); ++i) {
+                    if (!m_bots[i].alive() || m_bots[i].team() != RoundManager::kAttackingTeam) continue;
+                    if (glm::length(m_bots[i].feetPosition() - site) <= 6.0f) ++together;
+                }
+                SF_INFO("ATTACK_TOGETHER attackers=%d at t=%.1f", together,
+                        static_cast<double>(roundClock));
+            }
+        }
         for (size_t i = 0; i < m_bots.size(); ++i) {
             auto& bot = m_bots[i];
             if (!bot.alive()) continue;
