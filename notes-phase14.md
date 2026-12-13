@@ -80,6 +80,23 @@ Result: the player walks the Yard Catwalk route for the first time (11.89 s, all
 nine waypoints) and bots reach the Yard catwalk deck at 2.40 m in 8.1 s from
 either spawn. Yard's bot route check is six of six.
 
+Resolved the player side. Two things were wrong and neither was the stair: the
+walk-route waypoints were all at ground level, and the follower measures arrival
+in three dimensions, so it walked the player back down the flight it had just
+climbed. With heights on the waypoints the player walks Foundry's stair and along
+the walkway in 12.56 s. Second, the bake refused any cell beside a riser because
+the capsule standing on a tread still touches the next riser, which cut every
+stair in the mesh; it now retries such a cell with the capsule lifted most of a
+step, so a knee-high ledge no longer splits the mesh. Foundry's stair is nine
+treads 0.9 m deep and 2.4 m wide, which keeps a 0.75 m cell inside a tread.
+
+Still open: bots do not take Foundry's walkway. With a path to the stair the
+attack bot walks to the west side of it and stops at ground level; the defender
+from the north spawn does not move at all. Yard is unaffected: six of six bot
+route legs pass, the player's Catwalk route passes in 11.89 s, tactics are clean
+on both maps, Foundry's bomb flow and a simulated match are clean, sf_tests 2114
+checks with no failures.
+
 Second attempt, measured rather than guessed. The player's move was logged every
 substep between z 16.8 and 17.0 on Foundry's stair: it oscillates forward to
 z 16.81 and back to 16.97 for the whole round, feet pinned at y 0.73, and

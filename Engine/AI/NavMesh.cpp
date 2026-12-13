@@ -103,7 +103,15 @@ bool NavMesh::build(const CollisionWorld& world, float cellSize, const CapsuleSh
                 }
             }
             const glm::vec3 feet(center.x, surfaceY + kCellEpsilon, center.z);
-            if (world.overlaps(feet, shape)) continue;
+            if (world.overlaps(feet, shape)) {
+                // A cell beside a stair riser is refused by the strict fit: the
+                // capsule standing on the tread still touches the next riser,
+                // which is a step a body walks over, not a wall. Retry with the
+                // capsule lifted most of a step, and keep the cell only if that
+                // is clear, so a knee-high ledge no longer cuts the mesh in two.
+                const glm::vec3 lifted(center.x, surfaceY + stepHeight * 0.6f, center.z);
+                if (world.overlaps(lifted, shape)) continue;
+            }
             Cell& cell = m_cells[static_cast<size_t>(indexOf(x, z))];
             cell.walkable = true;
             cell.groundY = surfaceY;

@@ -1024,21 +1024,15 @@ SpawnPoint buildFoundryMap(Scene& scene, GpuResources& resources, CollisionWorld
            glm::vec3(31.0f, walkwayTop - 0.15f, -2.0f), glm::vec3(4.0f, 0.30f, 26.0f), 0.0f,
            true, "walkway-deck");
     // The steps climb north onto the deck's south edge, so the top tread is the
-    // one you step off onto the walkway, centred on the deck: a stairway beside
-    // it leaves a gap that reads as a way up and is not one. Ten treads, not six,
-    // because the navmesh bakes at 0.75 m cells and refuses a step of more than
-    // 0.5 m between neighbours: at six treads two adjacent cells could land two
-    // treads apart, 0.73 m, and the walkway had no path to it at all.
-    // A landing at the foot, wider than the stair, so a body coming at it on the
-    // diagonal meets a low tread instead of the side of the bottom one.
-    addBox(scene, world, meshes, materials.metal,
-           glm::vec3(31.0f, 0.055f, 16.75f), glm::vec3(3.6f, 0.11f, 1.0f), 0.0f, false,
-           "walkway-landing");
-    for (int step = 0; step < 10; ++step) {
-        const float height = walkwayTop * static_cast<float>(step + 1) / 10.0f;
+    // one you step off onto the walkway, centred on the deck. Nine treads 0.9 m
+    // deep: the navmesh bakes at 0.75 m cells, so a cell then sits inside a tread
+    // instead of astride a riser, which is what gives bots a path up it, and the
+    // capsule (0.72 m across) fits on a tread with 9 cm either side.
+    for (int step = 0; step < 9; ++step) {
+        const float height = walkwayTop * static_cast<float>(step + 1) / 9.0f;
         addBox(scene, world, meshes, materials.metal,
-               glm::vec3(31.0f, height * 0.5f, 11.25f + 0.5f * static_cast<float>(9 - step)),
-               glm::vec3(1.6f, height, 0.5f), 0.0f, false, "walkway-step");
+               glm::vec3(31.0f, height * 0.5f, 11.45f + 0.9f * static_cast<float>(8 - step)),
+               glm::vec3(2.4f, height, 0.9f), 0.0f, false, "walkway-step");
     }
     for (int leg = 0; leg < 4; ++leg) {
         const float z = (leg < 2) ? -13.0f : 9.0f;
