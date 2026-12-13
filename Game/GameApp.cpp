@@ -3088,13 +3088,19 @@ void GameApp::updateRemotePlayers(double stepSeconds) {
     for (RemotePlayer& remote : m_remotePlayers) {
         if (!remote.alive) continue;
         remote.controller.setViewAngles(remote.yaw, remote.pitch);
+        // The controller resolves its own collisions through the world it was
+        // given. Teleporting the result back each frame would zero the velocity
+        // and the player would never get going.
         remote.controller.update(remote.input, step);
-        glm::vec3 feet = remote.controller.feetPosition();
-        m_world.resolve(&feet, remote.controller.capsule(), nullptr);
-        remote.controller.teleport(feet, remote.controller.yaw(), remote.controller.pitch());
+        const glm::vec3 feet = remote.controller.feetPosition();
         const glm::vec3 velocity = remote.controller.velocity();
         remote.horizontalSpeed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
         remote.walkPhase += remote.horizontalSpeed * step;
+        if (m_options.netDebug) {
+            SF_INFO("NETDBG player %u wish %.2f,%.2f vel %.2f alive %d pos %.2f,%.2f,%.2f", remote.id,
+                    remote.input.wishDirection.x, remote.input.wishDirection.z,
+                    remote.horizontalSpeed, remote.alive ? 1 : 0, feet.x, feet.y, feet.z);
+        }
     }
     updateRemoteCombat(stepSeconds);
 }
@@ -3140,6 +3146,11 @@ void GameApp::updateRemoteCombat(double stepSeconds) {
         if (!remote.arsenal.updateTrigger(remote.triggerHeld, pressed, remote.horizontalSpeed,
                                           &shot, &dryFire)) {
             continue;
+        }
+        if (m_options.netDebug) {
+            SF_INFO("NETDBG player %u fired %s ammo %d bodies %zu", remote.id,
+                    remote.arsenal.current().id.c_str(), remote.arsenal.magazineAmmo(),
+                    bodies.size());
         }
 
         const glm::vec3 origin = remote.controller.eyePosition();
@@ -3249,6 +3260,7 @@ void GameApp::updateNetworking(double frameDelta) {
                 remote.controller.teleport(remote.spawnFeet, 90.0f, 0.0f);
                 remote.arsenal.reset(m_weaponDatabase);
                 remote.arsenal.equipById("rifle");
+                remote.controller.setWorld(&m_world);
                 remote.health = 100.0f;
                 remote.alive = true;
                 char prefix[32];
@@ -4959,6 +4971,451 @@ void GameApp::applyScriptedInput(double simulatedTime) {
     }
 }
 
+namespace {
+
+/// One real client on a loopback socket: it sends input and keeps the newest
+/// snapshot it received, so a check can ask what this client actually sees.
+struct NetCheckClient {
+    UdpSocket socket;
+    std::uint32_t id = 0;
+    std::uint32_t sequence = 0;
+    SnapshotMessage latest;
+    bool hasLatest = false;
+    int snapshots = 0;
+    bool hasWelcome = false;
+
+    /// Reads everything waiting and keeps the newest snapshot.
+    void pump() {
+        char buffer[1024];
+        std::string host;
+        unsigned short port = 0;
+        int received = 0;
+        while ((received = socket.receiveFrom(buffer, sizeof(buffer), &host, &port)) > 0) {
+            const auto* header = reinterpret_cast<const NetMessageHeader*>(buffer);
+            if (header->type == static_cast<std::uint8_t>(NetMessageType::Welcome) &&
+                received >= static_cast<int>(sizeof(WelcomeMessage))) {
+                id = reinterpret_cast<const WelcomeMessage*>(buffer)->playerIndex;
+                hasWelcome = true;
+            } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Snapshot) &&
+                       received >= static_cast<int>(sizeof(SnapshotMessage))) {
+                latest = *reinterpret_cast<const SnapshotMessage*>(buffer);
+                hasLatest = true;
+                ++snapshots;
+            }
+        }
+    }
+
+    /// The body this client's snapshots say belongs to `who`.
+    const NetActor* actor(std::uint32_t who) const {
+        for (int i = 0; i < latest.actorCount; ++i) {
+            if (latest.actors[i].id == static_cast<std::uint8_t>(who) && latest.actors[i].isPlayer) {
+                return &latest.actors[i];
+            }
+        }
+        return nullptr;
+    }
+
+    int humanCount() const {
+        int count = 0;
+        for (int i = 0; i < latest.actorCount; ++i) {
+            if (latest.actors[i].isPlayer) ++count;
+        }
+        return count;
+    }
+};
+
+} // namespace
+
+int GameApp::runNetCheck() {
+    // Two real clients over loopback against the real server loop. Nothing here
+    // is a stand-in: the datagrams go through the same socket code the game
+    // uses, and the bodies are driven by the same update the match runs.
+    int failures = 0;
+    const auto check = [&](const char* what, bool ok) {
+        SF_INFO("NETCHECK %s: %s", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+
+    setScreen(Screen::Playing);
+    m_cursorCaptured = true;
+
+    std::string error;
+    if (!m_net.open(0, &error)) {
+        SF_INFO("NETCHECK_FAIL could not open the server socket: %s", error.c_str());
+        return 1;
+    }
+    m_isServer = true;
+    m_isClient = false;
+    m_netSession.reset();
+    m_remotePlayers.clear();
+    const unsigned short serverPort = m_net.localPort();
+    SF_INFO("NETCHECK server listening on loopback port %u", static_cast<unsigned>(serverPort));
+
+    NetCheckClient a;
+    NetCheckClient b;
+    if (!a.socket.open(0, &error) || !b.socket.open(0, &error)) {
+        SF_INFO("NETCHECK_FAIL could not open a client socket: %s", error.c_str());
+        return 1;
+    }
+
+    const double step = m_fixedClock.step();
+
+    // The bots are not the subject of this check. They are parked in the corner
+    // the bomb-site frame uses to hold defenders back, so nothing they do can be
+    // mistaken for a player's damage.
+    const glm::vec3 holdingPen = m_nav.nearestWalkable(glm::vec3(-30.0f, 0.0f, 30.0f));
+    const auto parkBots = [&]() {
+        for (Bot& bot : m_bots) {
+            bot.spawn(holdingPen, 0.0f);
+        }
+    };
+
+    // One turn of the production loop: read the network, then step the world.
+    const auto pumpWorld = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            updateNetworking(static_cast<float>(step));
+            parkBots();
+            m_playerHealth = 100.0f;
+            m_playerAlive = true;
+            simulate(step);
+            a.pump();
+            b.pump();
+        }
+    };
+
+    // Both clients say hello. The server hands out a slot to each and answers.
+    HelloMessage hello;
+    a.socket.sendTo("127.0.0.1", serverPort, &hello, sizeof(hello));
+    b.socket.sendTo("127.0.0.1", serverPort, &hello, sizeof(hello));
+    pumpWorld(6);
+    a.pump();
+    b.pump();
+    check("both clients got a welcome", a.hasWelcome && b.hasWelcome);
+    check("the two clients have different player ids", a.id != 0 && b.id != 0 && a.id != b.id);
+    check("the server holds two players", m_netSession.playerCount() == 2);
+    check("the server built a body for each client", m_remotePlayers.size() == 2);
+    SF_INFO("NETCHECK ids: client A is player %u, client B is player %u", a.id, b.id);
+
+    // Both clients keep talking while the round counts down. A connected client
+    // that says nothing for five seconds is dropped, which is the behaviour the
+    // timeout check wants and not what this stretch is testing.
+    const auto keepAlive = [&]() {
+        InputMessage quietA;
+        quietA.sequence = ++a.sequence;
+        quietA.yaw = 0.0f;
+        a.socket.sendTo("127.0.0.1", serverPort, &quietA, sizeof(quietA));
+        InputMessage quietB;
+        quietB.sequence = ++b.sequence;
+        quietB.yaw = 0.0f;
+        b.socket.sendTo("127.0.0.1", serverPort, &quietB, sizeof(quietB));
+    };
+
+    // Wait for the round to go live: shots only count while it is.
+    int liveTicks = 0;
+    while (m_round.phase() != RoundPhase::Live && liveTicks < 4000) {
+        keepAlive();
+        pumpWorld(1);
+        ++liveTicks;
+    }
+    check("the round reached live with clients connected", m_round.phase() == RoundPhase::Live);
+
+    // Put both clients in one open lane in front of the host, facing each other,
+    // so movement and shots have somewhere to happen.
+    glm::vec3 laneA(0.0f);
+    glm::vec3 laneB(0.0f);
+    bool laneFound = false;
+    for (int attempt = 0; attempt < 24 && !laneFound; ++attempt) {
+        const float yaw = static_cast<float>(attempt) * 15.0f;
+        const glm::vec3 forward = viewForward(yaw, 0.0f);
+        const glm::vec3 stand = m_player.feetPosition();
+        const glm::vec3 candidate = m_nav.nearestWalkable(stand + forward * 9.0f);
+        const glm::vec3 far = m_nav.nearestWalkable(stand + forward * 13.0f);
+        if (glm::length(candidate - stand) < 6.0f) continue;
+        if (glm::length(far - candidate) < 3.0f) continue;
+        RayHit hit;
+        const glm::vec3 from = candidate + glm::vec3(0.0f, 1.5f, 0.0f);
+        const glm::vec3 delta = (far + glm::vec3(0.0f, 1.5f, 0.0f)) - from;
+        const float distance = glm::length(delta);
+        if (m_world.raycast(from, delta / distance, distance, &hit)) continue;
+        laneA = candidate;
+        laneB = far;
+        laneFound = true;
+    }
+    if (!laneFound) {
+        SF_INFO("NETCHECK_FAIL no open lane for the two clients");
+        return 1;
+    }
+
+    RemotePlayer* bodyA = nullptr;
+    RemotePlayer* bodyB = nullptr;
+    for (RemotePlayer& remote : m_remotePlayers) {
+        if (remote.id == a.id) bodyA = &remote;
+        if (remote.id == b.id) bodyB = &remote;
+    }
+    if (bodyA == nullptr || bodyB == nullptr) {
+        SF_INFO("NETCHECK_FAIL the server lost a client body");
+        return 1;
+    }
+    // A defends, B attacks: opposite teams, so their shots can hurt each other
+    // and the host (an attacker) can hurt A.
+    bodyA->team = RoundManager::kDefendingTeam;
+    bodyB->team = RoundManager::kAttackingTeam;
+    const float facingYaw = degreesf(std::atan2(laneB.z - laneA.z, laneB.x - laneA.x));
+    bodyA->controller.teleport(laneA, facingYaw, 0.0f);
+    bodyB->controller.teleport(laneB, facingYaw + 180.0f, 0.0f);
+    bodyA->yaw = facingYaw;
+    bodyA->pitch = 0.0f;
+    bodyB->yaw = facingYaw + 180.0f;
+    bodyB->pitch = 0.0f;
+    const glm::vec3 hostFeet = m_player.feetPosition();
+    pumpWorld(20);
+
+    // --- Simultaneous movement, each on its own body ------------------------
+    // A walks forward along its own facing; B walks sideways to its own right,
+    // in the same ticks. Neither may touch the host's body or each other's.
+    const glm::vec3 startA = bodyA->controller.feetPosition();
+    const glm::vec3 startB = bodyB->controller.feetPosition();
+    const glm::vec3 startHost = m_player.feetPosition();
+    for (int i = 0; i < 90; ++i) {
+        InputMessage inputA;
+        inputA.sequence = ++a.sequence;
+        inputA.yaw = facingYaw;
+        inputA.moveZ = 1.0f;
+        inputA.sprint = 1;
+        a.socket.sendTo("127.0.0.1", serverPort, &inputA, sizeof(inputA));
+
+        InputMessage inputB;
+        inputB.sequence = ++b.sequence;
+        inputB.yaw = facingYaw;
+        inputB.moveX = 1.0f;
+        inputB.sprint = 1;
+        b.socket.sendTo("127.0.0.1", serverPort, &inputB, sizeof(inputB));
+
+        updateNetworking(static_cast<float>(step));
+        parkBots();
+        m_playerHealth = 100.0f;
+        m_playerAlive = true;
+        simulate(step);
+        a.pump();
+        b.pump();
+    }
+    const glm::vec3 movedA = bodyA->controller.feetPosition() - startA;
+    const glm::vec3 movedB = bodyB->controller.feetPosition() - startB;
+    const float hostDrift = glm::length(m_player.feetPosition() - startHost);
+    const glm::vec3 forwardA(std::cos(radiansf(facingYaw)), 0.0f, std::sin(radiansf(facingYaw)));
+    const glm::vec3 rightA(-std::sin(radiansf(facingYaw)), 0.0f, std::cos(radiansf(facingYaw)));
+    SF_INFO("NETCHECK movement: A %.2f m along its facing, B %.2f m along its right, host drift %.4f m",
+            glm::dot(movedA, forwardA), glm::dot(movedB, rightA), hostDrift);
+    check("client A moved its own body forward", glm::dot(movedA, forwardA) > 1.0f);
+    check("client B moved its own body sideways", glm::dot(movedB, rightA) > 1.0f);
+    check("neither client moved the host's body", hostDrift < 0.01f);
+    check("client A did not drag client B", glm::length(movedB - rightA * glm::dot(movedB, rightA)) < 0.75f);
+
+    // --- Invalid input is refused ------------------------------------------
+    // A stops first: the body is still carrying speed from the walk, and coasting
+    // to a halt is not what this check is about.
+    for (int i = 0; i < 40; ++i) {
+        InputMessage stop;
+        stop.sequence = ++a.sequence;
+        stop.yaw = facingYaw;
+        a.socket.sendTo("127.0.0.1", serverPort, &stop, sizeof(stop));
+        keepAlive();
+        pumpWorld(1);
+    }
+    const glm::vec3 beforeBad = bodyA->controller.feetPosition();
+    InputMessage nanInput;
+    nanInput.sequence = ++a.sequence;
+    nanInput.moveZ = std::numeric_limits<float>::quiet_NaN();
+    a.socket.sendTo("127.0.0.1", serverPort, &nanInput, sizeof(nanInput));
+    InputMessage staleInput;
+    staleInput.sequence = 1;
+    staleInput.moveZ = 1.0f;
+    a.socket.sendTo("127.0.0.1", serverPort, &staleInput, sizeof(staleInput));
+    InputMessage wildInput;
+    wildInput.sequence = ++a.sequence;
+    wildInput.moveX = 900.0f;
+    a.socket.sendTo("127.0.0.1", serverPort, &wildInput, sizeof(wildInput));
+    pumpWorld(30);
+    const float badMove = glm::length(bodyA->controller.feetPosition() - beforeBad);
+    SF_INFO("NETCHECK invalid input: body moved %.3f m after a NaN, a stale and an out-of-range packet",
+            badMove);
+    check("a NaN, a stale and an out-of-range packet moved nothing", badMove < 0.05f);
+
+    // --- Damage travels both ways ------------------------------------------
+    // A shoots B. B's health must fall, and both clients must be told.
+    const auto aimAt = [](RemotePlayer& shooter, const glm::vec3& target) {
+        const glm::vec3 eye = shooter.controller.eyePosition();
+        const glm::vec3 delta = target - eye;
+        const float flat = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+        shooter.yaw = degreesf(std::atan2(delta.z, delta.x));
+        shooter.pitch = degreesf(std::atan2(delta.y, flat));
+    };
+    aimAt(*bodyA, bodyB->controller.eyePosition());
+    aimAt(*bodyB, bodyA->controller.eyePosition());
+    const float healthABefore = bodyB->health;
+    for (int i = 0; i < 90; ++i) {
+        InputMessage inputA;
+        inputA.sequence = ++a.sequence;
+        inputA.yaw = bodyA->yaw;
+        inputA.pitch = bodyA->pitch;
+        inputA.firing = 1;
+        a.socket.sendTo("127.0.0.1", serverPort, &inputA, sizeof(inputA));
+        pumpWorld(1);
+        if (bodyB->health < healthABefore) break;
+    }
+    // Let the server finish the burst and put a snapshot on the wire, so the
+    // clients' view is what the server decided rather than a stale one.
+    for (int i = 0; i < 10; ++i) {
+        InputMessage hold;
+        hold.sequence = ++a.sequence;
+        hold.yaw = bodyA->yaw;
+        hold.pitch = bodyA->pitch;
+        a.socket.sendTo("127.0.0.1", serverPort, &hold, sizeof(hold));
+        keepAlive();
+        pumpWorld(1);
+    }
+    const float healthBAfter = bodyB->health;
+    SF_INFO("NETCHECK damage: A's fire took B from %.0f to %.0f health", healthABefore, healthBAfter);
+    check("A's shots damaged B on the server", healthBAfter < healthABefore);
+    const NetActor* bSeenByA = a.actor(b.id);
+    const NetActor* bSeenByB = b.actor(b.id);
+    check("client A's snapshot shows B's new health",
+          bSeenByA != nullptr && std::fabs(bSeenByA->health - healthBAfter) < 1.5f);
+    check("client B's snapshot shows B's own new health",
+          bSeenByB != nullptr && std::fabs(bSeenByB->health - healthBAfter) < 1.5f);
+    check("each snapshot names the client it was written for", a.latest.yourId == a.id &&
+                                                                  b.latest.yourId == b.id);
+    check("a client sees both other players in its snapshot", a.humanCount() == 3);
+
+    // The host shoots A: the server takes the damage and both clients hear of it.
+    const float healthABeforeHost = bodyA->health;
+    const auto aimHostAt = [&](const glm::vec3& point) {
+        const glm::vec3 delta = point - m_player.eyePosition();
+        const float flat = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+        m_player.setViewAngles(degreesf(std::atan2(delta.z, delta.x)),
+                               degreesf(std::atan2(delta.y, flat)));
+    };
+    aimHostAt(bodyA->controller.feetPosition() + glm::vec3(0.0f, 1.05f, 0.0f));
+    ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 1;
+    shot.damage = 25.0f;
+    shot.headshotMultiplier = 4.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 100.0f;
+    shot.falloffEnd = 200.0f;
+    shot.falloffMin = 1.0f;
+    firePlayerShot(shot);
+    pumpWorld(10);
+    SF_INFO("NETCHECK host damage: A went from %.0f to %.0f health", healthABeforeHost, bodyA->health);
+    check("the host's shot damaged A on the server", bodyA->health < healthABeforeHost);
+    const NetActor* aSeenByA = a.actor(a.id);
+    check("client A is told it was hit",
+          aSeenByA != nullptr && std::fabs(aSeenByA->health - bodyA->health) < 1.5f);
+
+    // --- Death synchronization ---------------------------------------------
+    // A is put back on its feet first: the host's shot above was meant to prove
+    // damage arrives, not to take A out of the rest of the check.
+    bodyA->health = 100.0f;
+    bodyA->alive = true;
+    aimAt(*bodyA, bodyB->controller.eyePosition());
+    for (int i = 0; i < 400 && bodyB->alive; ++i) {
+        InputMessage inputA;
+        inputA.sequence = ++a.sequence;
+        inputA.yaw = bodyA->yaw;
+        inputA.pitch = bodyA->pitch;
+        inputA.firing = 1;
+        a.socket.sendTo("127.0.0.1", serverPort, &inputA, sizeof(inputA));
+        InputMessage inputB;
+        inputB.sequence = ++b.sequence;
+        inputB.yaw = bodyB->yaw;
+        b.socket.sendTo("127.0.0.1", serverPort, &inputB, sizeof(inputB));
+        pumpWorld(1);
+    }
+    for (int i = 0; i < 12; ++i) {
+        InputMessage hold;
+        hold.sequence = ++a.sequence;
+        hold.yaw = bodyA->yaw;
+        hold.pitch = bodyA->pitch;
+        a.socket.sendTo("127.0.0.1", serverPort, &hold, sizeof(hold));
+        keepAlive();
+        pumpWorld(1);
+    }
+    check("B died on the server", !bodyB->alive);
+    const NetActor* deadSeenByA = a.actor(b.id);
+    const NetActor* deadSeenByB = b.actor(b.id);
+    check("client A is told B died", deadSeenByA != nullptr && deadSeenByA->alive == 0);
+    check("client B is told it died", deadSeenByB != nullptr && deadSeenByB->alive == 0);
+
+    // --- Missing packets ----------------------------------------------------
+    // B goes silent for a third of a second. The server must keep running and
+    // keep talking to A, and B's body must not teleport anywhere.
+    const glm::vec3 bQuiet = bodyB->controller.feetPosition();
+    const int snapshotsBefore = a.snapshots;
+    const float roundTimeBefore = m_round.timeRemaining();
+    for (int i = 0; i < 40; ++i) {
+        InputMessage inputA;
+        inputA.sequence = ++a.sequence;
+        inputA.yaw = facingYaw;
+        a.socket.sendTo("127.0.0.1", serverPort, &inputA, sizeof(inputA));
+        pumpWorld(1);
+    }
+    SF_INFO("NETCHECK packet loss: A got %d snapshots while B was silent, round clock %.1f -> %.1f",
+            a.snapshots - snapshotsBefore, roundTimeBefore, m_round.timeRemaining());
+    check("the server kept sending snapshots while a client was silent",
+          a.snapshots - snapshotsBefore >= 5);
+    check("the server kept running its clock while a client was silent",
+          m_round.timeRemaining() < roundTimeBefore);
+    check("the silent client's body stayed where it was",
+          glm::length(bodyB->controller.feetPosition() - bQuiet) < 0.5f);
+    check("a silent client is not dropped before the timeout", m_netSession.playerCount() == 2);
+
+    // --- Delayed packets ----------------------------------------------------
+    // A packet that arrives out of order must not undo a newer one.
+    InputMessage newer;
+    newer.sequence = a.sequence + 5;
+    newer.yaw = facingYaw;
+    newer.moveZ = 1.0f;
+    a.socket.sendTo("127.0.0.1", serverPort, &newer, sizeof(newer));
+    pumpWorld(4);
+    a.sequence = newer.sequence;
+    InputMessage older = newer;
+    older.sequence = newer.sequence - 2;
+    older.moveX = 1.0f;
+    older.moveZ = 0.0f;
+    const glm::vec3 beforeLate = bodyA->controller.feetPosition();
+    a.socket.sendTo("127.0.0.1", serverPort, &older, sizeof(older));
+    pumpWorld(4);
+    check("a late packet did not move the body the newer one had already moved",
+          glm::length(bodyA->controller.feetPosition() - beforeLate) < 1.0f);
+
+    // --- Clean disconnect ---------------------------------------------------
+    NetMessageHeader bye;
+    bye.type = static_cast<std::uint8_t>(NetMessageType::Bye);
+    b.socket.sendTo("127.0.0.1", serverPort, &bye, sizeof(bye));
+    pumpWorld(4);
+    check("the server dropped the client that said goodbye", m_netSession.playerCount() == 1);
+    check("the departed client's body is gone", m_remotePlayers.size() == 1);
+    const NetActor* goneFromA = a.actor(b.id);
+    check("client A no longer sees the departed player", goneFromA == nullptr);
+
+    // --- Timeout ------------------------------------------------------------
+    // A goes silent for longer than the timeout and is dropped without a word.
+    for (int i = 0; i < 700 && m_netSession.playerCount() > 0; ++i) {
+        updateNetworking(static_cast<float>(step));
+        a.pump();
+    }
+    SF_INFO("NETCHECK timeout: %d players left after %.1f s of silence", m_netSession.playerCount(),
+            static_cast<double>(step) * 700.0);
+    check("a silent client is dropped after the timeout", m_netSession.playerCount() == 0);
+
+    a.socket.close();
+    b.socket.close();
+    m_net.close();
+    SF_INFO("NETCHECK_RESULT failures=%d", failures);
+    return failures;
+}
+
 int GameApp::run(const AppOptions& options) {
     if (!initialize(options)) {
         shutdown();
@@ -5349,6 +5806,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.bombSiteCheck) {
         const int failures = runBombSiteCheck(150.0);
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.netCheck) {
+        const int failures = runNetCheck();
         shutdown();
         return failures == 0 ? 0 : 1;
     }

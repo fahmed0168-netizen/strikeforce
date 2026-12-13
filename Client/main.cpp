@@ -98,6 +98,10 @@ int main(int argc, char** argv) {
             options.combatCheck = true;
         } else if (argument == "--bomb-site-check") {
             options.bombSiteCheck = true;
+        } else if (argument == "--net-check") {
+            options.netCheck = true;
+        } else if (argument == "--net-debug") {
+            options.netDebug = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

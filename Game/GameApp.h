@@ -77,6 +77,7 @@ struct AppOptions {
     bool bombSiteCheck = false;
     /// Headless: two real clients over loopback against a real server.
     bool netCheck = false;
+    bool netDebug = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// How hard the bots play, from the command line for checks.
@@ -209,6 +210,8 @@ private:
     /// Headless check: the attacking side picks a site, the carrier walks to it
     /// and plants there, for both sites.
     int runBombSiteCheck(double maxSeconds);
+    /// Headless: two real clients over loopback against the real server loop.
+    int runNetCheck();
 
     /// Every bot spends its own money on a weapon from the database, and the
     /// mesh in its hands is set to that weapon.
