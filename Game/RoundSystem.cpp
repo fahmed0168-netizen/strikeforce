@@ -201,6 +201,12 @@ void GameApp::updateRound(float stepSeconds) {
         // match, and the bots hunt. Their teams are set once at spawn, one team
         // each, so every body in the match is an enemy of every other.
         m_round.update(stepSeconds, RoundInput());
+        if (m_round.matchOver() && m_screen == Screen::Playing) {
+            SF_INFO("Deathmatch over: %s wins with %d kills, %d kills in the match",
+                    m_round.matchWinner() == 0 ? "you" : "a bot", m_round.leaderKills(),
+                    m_round.totalKills());
+            setScreen(Screen::MatchOver);
+        }
         return;
     }
     const int roundBefore = m_round.roundNumber();

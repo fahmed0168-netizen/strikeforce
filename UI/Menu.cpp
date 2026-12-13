@@ -411,7 +411,11 @@ void GameApp::drawMenu() {
         subtitle = "MATCH SUSPENDED";
     } else if (m_screen == Screen::MatchOver) {
         title = "MATCH OVER";
-        subtitle = m_round.playerScore() > m_round.opponentScore() ? "VICTORY" : "DEFEAT";
+        if (m_mode == GameMode::Deathmatch) {
+            subtitle = m_round.matchWinner() == 0 ? "VICTORY" : "DEFEAT";
+        } else {
+            subtitle = m_round.playerScore() > m_round.opponentScore() ? "VICTORY" : "DEFEAT";
+        }
     }
     uiTitle(m_overlay, theme, margin, theme.px(58.0f), title, subtitle);
 
@@ -661,15 +665,29 @@ void GameApp::drawMenu() {
         uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "RESULT");
         innerY += theme.px(28.0f);
         char buffer[64];
-        std::snprintf(buffer, sizeof(buffer), "%d - %d", m_round.playerScore(), m_round.opponentScore());
-        stat("FINAL SCORE", buffer);
-        stat("OUTCOME", m_round.playerScore() > m_round.opponentScore() ? "YOU WON"
-                          : m_round.playerScore() < m_round.opponentScore() ? "YOU LOST"
-                                                                            : "DRAW");
-        stat("ROUNDS PLAYED", std::to_string(m_round.roundNumber() - 1));
+        if (m_mode == GameMode::Deathmatch) {
+            // A deathmatch is scored in kills, not rounds: yours, the winner's
+            // and what the whole match came to.
+            stat("YOUR KILLS", std::to_string(m_round.kills(0)));
+            stat("WINNER", m_round.matchWinner() == 0 ? "YOU"
+                                                      : "BOT " + std::to_string(m_round.matchWinner() - 1));
+            stat("WINNING KILLS", std::to_string(m_round.leaderKills()));
+            stat("KILLS IN MATCH", std::to_string(m_round.totalKills()));
+        } else {
+            std::snprintf(buffer, sizeof(buffer), "%d - %d", m_round.playerScore(),
+                          m_round.opponentScore());
+            stat("FINAL SCORE", buffer);
+            stat("OUTCOME", m_round.playerScore() > m_round.opponentScore() ? "YOU WON"
+                              : m_round.playerScore() < m_round.opponentScore() ? "YOU LOST"
+                                                                                : "DRAW");
+            stat("ROUNDS PLAYED", std::to_string(m_round.roundNumber() - 1));
+        }
         innerY += theme.px(10.0f);
-        paragraph({"Play again starts a fresh match with the",
-                   "same settings, back on the attacking side."});
+        paragraph(m_mode == GameMode::Deathmatch
+                      ? std::vector<std::string>{"Play again starts a fresh match with the",
+                                                 "same settings and a full clock."}
+                      : std::vector<std::string>{"Play again starts a fresh match with the",
+                                                 "same settings, back on the attacking side."});
     }
 
     const char* hint = m_screen == Screen::Settings
