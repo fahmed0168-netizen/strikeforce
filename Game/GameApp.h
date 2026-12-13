@@ -314,6 +314,8 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// How far off the site a defender holds the approach, in metres.
+    static constexpr float kDefenderHoldDistance = 9.0f;
     /// How far along its line a thrown flash actually lands, as a fraction of the
     /// distance it was aimed at. Used to judge who a burst will catch.
     static constexpr float kFlashLandingFraction = 0.6f;

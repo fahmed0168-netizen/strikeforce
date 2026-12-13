@@ -3014,7 +3014,25 @@ void GameApp::updateRound(float stepSeconds) {
                 const bool holdHotSite = (i % 3) != 0;
                 const glm::vec3 hot = bombTargetPosition();
                 const glm::vec3 cold = m_bombPlan.site == 1 ? m_bombSites.siteA : m_bombSites.siteB;
-                bot.goToObjective(holdHotSite ? hot : cold);
+                // Hold the approach, not the plant spot. A defender standing on
+                // the site is behind the fight by the time anyone arrives, and one
+                // standing in the open lane is the first thing shot. The hold
+                // point sits off the site on the side the attackers come from, and
+                // the two men on a site are offset sideways so they do not stand
+                // in each other's line.
+                const glm::vec3 watched = holdHotSite ? hot : cold;
+                glm::vec3 approach = m_spawnPoint.feetPosition - watched;
+                approach.y = 0.0f;
+                if (glm::length(approach) < 1.0f) approach = glm::vec3(1.0f, 0.0f, 0.0f);
+                approach = glm::normalize(approach);
+                const glm::vec3 sideways =
+                    glm::normalize(glm::cross(approach, glm::vec3(0.0f, 1.0f, 0.0f)));
+                const float lateral = (i % 2 == 0) ? 1.0f : -1.0f;
+                const glm::vec3 holdPoint = m_nav.nearestWalkable(
+                    watched + approach * kDefenderHoldDistance + sideways * (lateral * 3.0f));
+                // A snapped hold point that lands nowhere near the site is worse
+                // than standing on it.
+                bot.goToObjective(glm::length(holdPoint - watched) <= 16.0f ? holdPoint : watched);
             }
             if (!attacker && m_round.bomb() == BombState::Planted &&
                 glm::length(bot.feetPosition()-m_bombPosition) < 2.0f &&
@@ -5504,6 +5522,30 @@ int GameApp::runTacticsCheck() {
             static_cast<double>(yawBefore), static_cast<double>(m_bots[2].yawDegrees()),
             m_bots[2].canSeeTarget() ? 1 : 0);
     check("a teammate's callout turns a bot that cannot see", turned);
+
+    // --- Defenders hold the approach, not the plant spot -------------------
+    {
+        int watching = 0;
+        for (const Bot& b : m_bots) {
+            if (!b.alive() || b.team() != RoundManager::kDefendingTeam) continue;
+            if (!b.hasObjective()) continue;
+            const float toA = glm::length(b.feetPosition() - m_bombSites.siteA);
+            const float toB = glm::length(b.feetPosition() - m_bombSites.siteB);
+            const glm::vec3 site = toA <= toB ? m_bombSites.siteA : m_bombSites.siteB;
+            glm::vec3 approach = m_spawnPoint.feetPosition - site;
+            approach.y = 0.0f;
+            if (glm::length(approach) < 1.0f) continue;
+            approach = glm::normalize(approach);
+            glm::vec3 toHold = b.objective() - site;
+            toHold.y = 0.0f;
+            const float fromSite = glm::length(toHold);
+            if (fromSite < 3.0f || fromSite > 16.0f) continue;
+            if (glm::dot(toHold / fromSite, approach) > 0.3f) ++watching;
+        }
+        SF_INFO("TACTICS hold: %d defenders standing off their site on the approach side",
+                watching);
+        check("a defender's objective is the approach to its site, not the site", watching > 0);
+    }
 
     // --- Grenade judgement, not grenade spraying ---------------------------
     {

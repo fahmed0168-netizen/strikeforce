@@ -95,8 +95,35 @@ The middle two rows are the finding: a bot that judges a flash by the enemy's
 position blinds its own side more than the enemy's, because the grenade lands
 short of what it was thrown at. Judging by the landing point and requiring the
 sphere to hold an enemy and no teammate is what makes it a grenade rather than a
-grenade-shaped random event. Fifteen throws in 57 rounds is rare, which is the
-point.
+grenade-shaped random event. Per match across the six seeds on the final build: 22 throws in total, spread as
+0, 2, 3, 4, 5 and 8 throws across the six matches. Five of the six matches had bot
+flashes and four had several; one had none. The gate is not too strict to be a
+feature, so no condition was loosened.
+
+Round split as each change landed, six seeds x 900 s:
+
+| build | rounds | planted | attacker wins | defused | elim |
+| --- | --- | --- | --- | --- | --- |
+| flashes judged by landing point, smoke once per match | 57 | 50 (88%) | 24 | 28 | 27 |
+| + smoke and flash counters per round | 55 | 43 (78%) | 16 | 29 | 24 |
+| + defenders hold the approach | 59 | 53 (90%) | 20 | 33 | 23 |
+
+More smoke costs the attack four points of plant rate and eight attacker wins,
+because attackers smoke their own entry as well as their retreat. Holding the
+approach gives the attack its plant rate back and the defenders their defuses.
+
+**Defensive angle holding**
+
+- Defenders no longer stand on the plant spot: the two men on a site take hold
+  points 9 m off it on the side the attackers come from, offset 3 m sideways so
+  they do not stand in each other's line, snapped to the nav mesh and abandoned
+  for the site if the snap lands more than 16 m away. A defender on the site is
+  behind the fight by the time anyone arrives.
+
+**Smoke and flash counters**
+
+- Both reset on spawn, so each bot has one of each per round. A bot that spent its
+  smoke in round one used to be unarmed for the rest of the match.
 
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->

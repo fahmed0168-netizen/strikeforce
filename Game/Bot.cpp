@@ -66,6 +66,9 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     m_reserve = m_weapon.reserve;
     m_reloadTimer = 0.0f;
     m_respawnTimer = 0.0f;
+    // One of each per round: a bot that spent its smoke in round one is unarmed
+    // for the rest of the match.
+    m_smokesLeft = 1;
     m_flashesLeft = 1;
 }
 
