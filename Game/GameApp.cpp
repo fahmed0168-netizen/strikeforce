@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cstdint>
+#include <limits>
+#include <thread>
 
 #include <glad/gl.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -3078,6 +3080,10 @@ void GameApp::sendSnapshot() {
         SnapshotMessage perClient = snapshot;
         perClient.yourId = player.id;
         perClient.ackSequence = player.acknowledgedSequence;
+        if (m_options.netDebug && (m_snapshotsSent % 20) == 0) {
+            SF_INFO("NETDBG sent yourId=%u ack=%u seq=%u sizeof=%zu", perClient.yourId,
+                    perClient.ackSequence, player.lastSequence, sizeof(SnapshotMessage));
+        }
         if (m_net.sendTo(player.host, player.port, &perClient, sizeof(perClient))) ++m_snapshotsSent;
     }
 }
@@ -3096,7 +3102,8 @@ void GameApp::applySnapshot(const SnapshotMessage& snapshot) {
         if (mine == nullptr) mine = &actor;
     }
     if (mine != nullptr) {
-        m_player.teleport(glm::vec3(mine->x, mine->y, mine->z), mine->yaw, mine->pitch);
+        // Position is reconciled, not copied: reconcileLocalPlayer has already put
+        // this body where the server says plus our own unacknowledged input.
         m_playerHealth = mine->health;
         m_playerAlive = mine->alive != 0;
         // Ammunition is the server's to count, so the HUD shows its number and
@@ -3278,6 +3285,22 @@ void GameApp::updateRemoteCombat(double stepSeconds) {
     }
 }
 
+void GameApp::predictLocalFrame(float deltaSeconds) {
+    if (!m_isClient || !m_playerAlive || deltaSeconds <= 0.0f) return;
+    PendingInput pending;
+    pending.sequence = m_clientFrameSequence;
+    pending.input = m_clientFrameInput;
+    pending.dt = deltaSeconds;
+    m_pendingInputs.push_back(pending);
+    // Nothing the server will not acknowledge for a while; a long silence must not
+    // grow this without bound.
+    if (m_pendingInputs.size() > 240) m_pendingInputs.erase(m_pendingInputs.begin());
+
+    const glm::vec3 before = m_player.feetPosition();
+    m_player.update(m_clientFrameInput, deltaSeconds);
+    m_predictedTravel += glm::length(m_player.feetPosition() - before);
+}
+
 void GameApp::watchNearestPlayer() {
     if (m_remotePlayers.empty()) return;
 
@@ -3361,15 +3384,34 @@ void GameApp::syncRemotePlayerEntities() {
 void GameApp::reconcileLocalPlayer(const SnapshotMessage& snapshot) {
     for (int i = 0; i < static_cast<int>(snapshot.actorCount); ++i) {
         const NetActor& actor = snapshot.actors[i];
-        if (actor.id != m_localPlayerId || actor.isPlayer == 0) continue;
+        if (actor.id != snapshot.yourId || actor.isPlayer == 0) continue;
         const glm::vec3 authoritative(actor.x, actor.y, actor.z);
         const glm::vec3 predicted = m_player.feetPosition();
-        if (glm::length(authoritative - predicted) > kReconcileSnapDistance) {
-            m_player.teleport(authoritative, actor.yaw, actor.pitch);
-            m_previousEyePosition = m_player.eyePosition();
-            m_previousYawDegrees = m_player.yaw();
-            m_previousPitchDegrees = m_player.pitch();
+
+        // Everything the server has applied is settled; everything after it is
+        // still ours to replay.
+        while (!m_pendingInputs.empty() &&
+               m_pendingInputs.front().sequence <= snapshot.ackSequence) {
+            m_pendingInputs.erase(m_pendingInputs.begin());
         }
+
+        // The view is this machine's to own: the server's yaw and pitch are what
+        // we sent it, so taking them back would fight the mouse.
+        m_player.teleport(authoritative, m_player.yaw(), m_player.pitch());
+        for (const PendingInput& pending : m_pendingInputs) {
+            m_player.update(pending.input, pending.dt);
+        }
+
+        const float error = glm::length(m_player.feetPosition() - predicted);
+        if (!m_clientPlaced) {
+            // The first snapshot puts this body where the server spawned it. That
+            // is a placement, not a drift, so it is reported on its own.
+            m_clientPlaced = true;
+            m_firstPlacementGap = error;
+            return;
+        }
+        m_maxReplayError = std::max(m_maxReplayError, error);
+        if (error > kReconcileSnapDistance) ++m_clientSnaps;
         return;
     }
 }
@@ -3532,6 +3574,19 @@ void GameApp::updateNetworking(double frameDelta) {
         if (keys.keyPressed(Key::F)) input.grenade = 1;
         if (keys.keyPressed(Key::V)) input.grenade = 2;
         m_net.sendTo(m_connectHost, m_connectPort, &input, sizeof(input));
+
+        // The same wish the server will build from this packet, so this machine
+        // can move its own body now instead of waiting for the round trip.
+        const float yawRadians = radiansf(input.yaw);
+        const glm::vec3 forward(std::cos(yawRadians), 0.0f, std::sin(yawRadians));
+        const glm::vec3 right(-std::sin(yawRadians), 0.0f, std::cos(yawRadians));
+        glm::vec3 wish = forward * input.moveZ + right * input.moveX;
+        if (glm::length(wish) > 1.0f) wish = glm::normalize(wish);
+        m_clientFrameInput.wishDirection = wish;
+        m_clientFrameInput.jump = input.jump != 0;
+        m_clientFrameInput.crouch = input.crouch != 0;
+        m_clientFrameInput.sprint = input.sprint != 0;
+        m_clientFrameSequence = input.sequence;
     }
 }
 
@@ -6061,6 +6116,55 @@ int GameApp::run(const AppOptions& options) {
         return failures == 0 ? 0 : 1;
     }
 
+    constexpr double kNetPredictFrameSeconds = 1.0 / 60.0;
+    if (options.netPredictSeconds > 0.0) {
+        // Client-side prediction measured from outside: walk forward, and compare
+        // where this machine put its own body against where the server says it is.
+        m_cursorCaptured = true;
+        setScreen(Screen::Playing);
+        m_lastFrameSeconds = nowSeconds();
+        const double start = m_lastFrameSeconds;
+        while (m_running && nowSeconds() - start < options.netPredictSeconds) {
+            m_window.pollEvents();
+            m_window.input().injectKey(Key::W, true);
+            const double now = nowSeconds();
+            double frameDelta = now - m_lastFrameSeconds;
+            m_lastFrameSeconds = now;
+            if (frameDelta <= 0.0) frameDelta = 1.0 / 60.0;
+            if (frameDelta > 0.25) frameDelta = 0.25;   // a stalled frame must not teleport anyone
+            updateNetworking(frameDelta);
+            const int steps = m_fixedClock.advance(frameDelta);
+            if (steps > 0) predictLocalFrame(static_cast<float>(steps) * m_fixedClock.step());
+            applyCameraInterpolation(m_fixedClock.alpha());
+            ++m_framesRendered;
+            // A real client is paced by its renderer. Without a cap this loop runs
+            // thousands of times a second and the measurement means nothing.
+            const double frameSeconds = nowSeconds() - m_lastFrameSeconds;
+            if (frameSeconds < kNetPredictFrameSeconds) {
+                const double wait = kNetPredictFrameSeconds - frameSeconds;
+                std::this_thread::sleep_for(std::chrono::duration<double>(wait));
+            }
+        }
+
+        // How far this client's own body is from the server's latest word on it.
+        SnapshotMessage newest;
+        float gap = -1.0f;
+        if (m_snapshots.latest(&newest)) {
+            for (int i = 0; i < newest.actorCount; ++i) {
+                if (newest.actors[i].id != newest.yourId || newest.actors[i].isPlayer == 0) continue;
+                gap = glm::length(m_player.feetPosition() -
+                                  glm::vec3(newest.actors[i].x, newest.actors[i].y,
+                                            newest.actors[i].z));
+            }
+        }
+        SF_INFO("NETPRED_OK seconds=%.1f predicted_move=%.2f replay_error=%.3f snaps=%d "
+                "pending=%zu server_gap=%.2f snapshots=%d first_placement=%.2f",
+                options.netPredictSeconds, m_predictedTravel, m_maxReplayError, m_clientSnaps,
+                m_pendingInputs.size(), gap, m_snapshotsReceived, m_firstPlacementGap);
+        shutdown();
+        return 0;
+    }
+
     if (options.pickupFlow) {
         const int failures = runPickupFlow(200.0);
         shutdown();
@@ -6219,6 +6323,12 @@ int GameApp::run(const AppOptions& options) {
         if (m_isClient && scripted) m_captureTime += frameDelta;
 
         const int steps = m_fixedClock.advance(frameDelta);
+        if (m_isClient) {
+            // A client predicts its own body for the same span of time the server
+            // would have simulated, so the two agree when the next snapshot lands.
+            if (steps > 0) predictLocalFrame(static_cast<float>(steps) * m_fixedClock.step());
+            if (scripted) m_captureTime += static_cast<double>(steps) * m_fixedClock.step();
+        }
         for (int i = 0; i < steps && !m_isClient; ++i) {
             simulate(m_fixedClock.step());
             if (scripted) m_captureTime += m_fixedClock.step();
@@ -6282,9 +6392,11 @@ int GameApp::run(const AppOptions& options) {
             }
             if (m_netWatchFrames >= 6) {
                 SF_INFO("NETWATCH_OK frames=%d snapshots_received=%d remote_bodies=%zu "
-                        "drawn_span=%.2f lag_max=%.2f",
+                        "drawn_span=%.2f lag_max=%.2f predicted_move=%.2f replay_error=%.3f "
+                        "snaps=%d pending=%zu",
                         m_netWatchFrames, m_snapshotsReceived, m_remotePlayers.size(),
-                        m_netWatchMaxX - m_netWatchMinX, m_netWatchMaxLag);
+                        m_netWatchMaxX - m_netWatchMinX, m_netWatchMaxLag, m_predictedTravel,
+                        m_maxReplayError, m_clientSnaps, m_pendingInputs.size());
                 break;
             }
         }

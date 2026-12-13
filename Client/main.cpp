@@ -106,6 +106,10 @@ int main(int argc, char** argv) {
             options.netWatch = true;
         } else if (argument == "--net-demo-walk") {
             options.netDemoWalk = true;
+        } else if (argument == "--net-predict") {
+            const char* value = nextValue("--net-predict");
+            if (!value) return 1;
+            options.netPredictSeconds = std::atof(value);
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

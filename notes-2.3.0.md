@@ -75,3 +75,19 @@ STILL NOT DONE IN THIS PHASE
   machines that can reach each other.
 - The client does not predict its own movement; it follows the server and is
   put back when it drifts.
+
+CLIENT-SIDE PREDICTION AND SERVER RECONCILIATION
+
+The client used to follow the server and nothing else, so every input waited a
+round trip and the view was put back whenever it drifted 1.5 m. It now moves its
+own body by its own input immediately, remembers what it sent, and on each
+snapshot drops everything the server has acknowledged, starts from the server's
+position and replays what it has not. The view stays the client's own: the
+server's yaw and pitch are only what the client sent it.
+
+Measured across two real processes (`--net-predict 4`, walking forward):
+predicted_move 9.45 m moved on the client's own authority, replay_error 0.350 m
+between the prediction and the replayed result, snaps 0 (the server never had to
+put the body back), server_gap 0.03 m between the client's body and the newest
+snapshot. The first snapshot moves the body to the server's spawn, which is a
+placement rather than a drift and is reported on its own: first_placement 43.60 m.

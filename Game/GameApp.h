@@ -84,6 +84,9 @@ struct AppOptions {
     /// Server side: walk the host's body in a small circle, so a connected client
     /// has something moving to look at.
     bool netDemoWalk = false;
+    /// Client side: walk forward for this many seconds and report what prediction
+    /// and reconciliation did. Zero disables it.
+    double netPredictSeconds = 0.0;
     bool netDebug = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
@@ -241,6 +244,9 @@ private:
     bool captureScreenshot(const std::string& name);
     /// Points this client's camera at the nearest other player's body.
     void watchNearestPlayer();
+    /// Client-side prediction: moves this client's own body by its own input, so
+    /// the view does not wait for a round trip.
+    void predictLocalFrame(float deltaSeconds);
     int runKeyChecks();
     void updateNetworking(double frameDelta);
     void sendSnapshot();
@@ -301,6 +307,22 @@ private:
     int m_bombPlayerCarrier = 0;
     /// How many frames the two-process interpolation capture has written.
     int m_netWatchFrames = 0;
+    /// One input the client has sent and the server has not acknowledged yet.
+    struct PendingInput {
+        std::uint32_t sequence = 0;
+        PlayerInputState input;
+        float dt = 0.0f;
+    };
+    /// Client-side prediction: this frame's input, and the inputs still waiting to
+    /// be acknowledged so they can be replayed on top of the server's position.
+    PlayerInputState m_clientFrameInput;
+    std::uint32_t m_clientFrameSequence = 0;
+    std::vector<PendingInput> m_pendingInputs;
+    float m_predictedTravel = 0.0f;
+    float m_maxReplayError = 0.0f;
+    int m_clientSnaps = 0;
+    bool m_clientPlaced = false;
+    float m_firstPlacementGap = 0.0f;
     /// The fixed camera the interpolation capture watches from.
     bool m_netWatchPlaced = false;
     glm::vec3 m_netWatchEye{0.0f};
