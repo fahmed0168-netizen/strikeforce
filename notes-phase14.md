@@ -1,0 +1,66 @@
+# Phase 14 notes — maps and game modes
+
+## Part A: the map system
+
+`Game/Maps.h` / `Game/Maps.cpp` hold the map table (`mapCount`, `mapAt`,
+`mapIndexOf`, `defaultMapId`, `buildMap`, `mapHighGround`), the `MapSpawns`
+struct (player attacker slot plus five attacker and five defender slots) and the
+`--map <id>` flag. An unknown id warns and falls back to the default map, so a
+bad setting never leaves the game with no level.
+
+Maps shipped: `yard` (the original, unchanged behaviour) and `foundry`.
+
+Foundry is 72 by 56 m: a furnace block 18 by 14 in the middle with a 4 m gap on
+each side, a lane down each flank, a walkway along the east wall (deck top
+2.2 m, steps at the south end), bomb sites at (17, 0) and (-17, 0), cover placed
+by what it protects, four lamp posts, overhead roofs. 53 collision boxes.
+NavMesh bakes 99 by 78 cells at 87% walkable. Nine bots spawn, plant, and play
+rounds: `--map foundry --simulate-match 150` reports three rounds, a bomb picked
+up and planted, and eliminations.
+
+## Open defect: bots cannot use raised ground
+
+Measured with `--walk-route bot-check`, which sends a bot from each spawn to the
+map's bomb sites and to its high ground.
+
+- Yard: a bot sent to the catwalk deck (3.8, 2.4, -8.5) stalls at the foot of
+  the steps at (4.1, -1.2) and reports FAIL after 30 s. `NavMesh::findPath` for
+  that goal **succeeds** (4 nodes, goal ground 2.4 m), so the grid knows a way
+  up and the failure is in movement or collision, not in the mesh. Prime suspect:
+  the walking capsule has no step-up, so a 0.37 m riser stops it dead.
+- Foundry: a bot sent to the walkway deck (31, 2.2, -2) does not move at all
+  because `findPath` **fails** (0 nodes). The deck's cells are baked (nearest
+  walkable to the goal is at 2.2 m) but nothing connects them to the ground, so
+  the steps at the south end are the suspect: either the cells on the treads do
+  not bake as walkable or the rise between adjacent cells exceeds the 0.5 m step
+  the mesh allows.
+
+Both need a fix before Phase 14 closes: the spec asks for multiple routes per
+map and for bots that navigate every map, and a walkway that sees both lanes is
+the whole point of putting one on the map. Do not publish the phase with either
+leg failing.
+
+## Checks now follow the map they run on
+
+- The defender-hold check in `Verification.cpp` chose a defender's site by where
+  its feet were, so a man walking to A while still nearer B was judged against
+  the wrong site and the check failed on Foundry for a reason that was not in the
+  game. It now uses the site its objective sits on. TACTICS passes on both maps.
+- The bot route check had the Yard catwalk hard-coded as its third goal. Maps now
+  report their own high ground through `mapHighGround`, and the check skips that
+  leg on a map without one.
+
+## Still to do in Part A
+
+- Wire `m_mapSpawns` into bot spawning: bots still derive their positions from
+  the player spawn, so a map's ten slots are not used yet.
+- Map selection in the menu (`UI/Menu.cpp` has a MAP row reading "YARD") and the
+  map name on the HUD.
+- Dress Foundry's flanks: they are bare concrete, and the roof edges read as
+  voids from the spawn.
+
+## Part B: deathmatch (not started)
+
+Free for all against bots, configurable duration, kills and score, respawn,
+weapon pickups, match-end screen, its own settings, correct HUD, its own init,
+sharing the match framework with defusal, defusal untouched.
