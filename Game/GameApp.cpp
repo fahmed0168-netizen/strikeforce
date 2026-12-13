@@ -6385,14 +6385,19 @@ int GameApp::run(const AppOptions& options) {
         int lastRound = m_round.roundNumber();
         RoundPhase lastPhase = m_round.phase();
         double elapsed = 0.0;
+        // The script plays one round's worth of moves. Restarting it every round is
+        // the difference between measuring the mode and measuring the first round
+        // and then standing still with the bomb for the rest of the match.
+        double roundStart = 0.0;
         while (m_running && elapsed < options.simulateMatchSeconds && !m_round.matchOver()) {
-            applyScriptedInput(elapsed);
+            applyScriptedInput(elapsed - roundStart);
             processInput(step);
             simulate(step);
             elapsed += step;
             if (m_round.roundNumber() != lastRound) {
                 ++roundsSeen;
                 lastRound = m_round.roundNumber();
+                roundStart = elapsed;
             }
             lastPhase = m_round.phase();
         }
