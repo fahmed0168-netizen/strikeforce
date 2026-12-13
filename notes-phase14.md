@@ -80,7 +80,13 @@ Result: the player walks the Yard Catwalk route for the first time (11.89 s, all
 nine waypoints) and bots reach the Yard catwalk deck at 2.40 m in 8.1 s from
 either spawn. Yard's bot route check is six of six.
 
-Foundry's walkway is still not reachable. A bot sent to it jams at (29.9, 15.65),
+Foundry's walkway is still not reachable by a bot, though the map itself is
+sound: nothing occupies (29.9, 15.65), the only geometry there is the west face
+of the stair's bottom tread, and a body sliding along it has a clear run north.
+The bot stops there for the whole 30 s, which reads as its own stuck handling
+holding it rather than the level refusing it. That makes this a bot route
+problem, not a broken route, and the player's step-up is the same code that now
+works on Yard. Check next whether the bot's stuck detector is parking it. A bot sent to it jams at (29.9, 15.65),
 beside the stair, and does not move for 30 s; a defender sent from the north
 spawn does not move at all. Adding a wider landing at the foot of the stair
 changed nothing, so the block is not the stair's side face. Next: read what
