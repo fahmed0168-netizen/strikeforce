@@ -83,13 +83,21 @@ every time it runs. Raise a number to make that level miss more; lower it to mak
 it deadlier. The table is the measurement, so the loop is: change one number,
 rebuild, run `--duel-check`, compare the row.
 
-## Balance note
+## Balance change, stated plainly
+
+Difficulty now rests entirely on one number per level: how wide a bot's aim
+wanders. There are no other difficulty numbers left, because the weapons are real.
 
 The old table hid weak weapons behind weak bots: a REGULAR bot did 9 damage a
-shot. With real weapons a REGULAR bot kills a standing player in about 4 s and an
-ELITE bot with a machine gun in under a second. Accuracy is the only difficulty
-lever left, and the four rows were set by measuring this table, not by taste. If
-that is too sharp, the accuracy numbers in `Difficulty.cpp` are the dial.
+shot at a slow rate. A REGULAR bot now kills a player standing still in the open
+at 20 m in about four seconds, and an ELITE bot in under one. That is a large
+change in how the game feels and it is not a changelog detail.
+
+The dial is the `accuracyDegrees` column in `Game/Difficulty.cpp`: four numbers,
+one per level. Nothing else in the game decides how hard a bot is to survive. If
+REGULAR is too passive or ELITE too sharp, that column is the only thing to
+change, and the loop is one edit: change the number, rebuild, run `--duel-check`,
+compare the row against the table above.
 
 ## Not done in this phase
 
