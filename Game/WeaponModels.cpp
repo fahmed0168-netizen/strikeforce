@@ -135,7 +135,42 @@ glm::mat4 at(const glm::vec3& position, float pitchDegrees = 0.0f, float yawDegr
 
 } // namespace
 
-MeshData buildWeaponMesh(const std::string& weaponId, WeaponGeometry* geometry) {
+namespace {
+
+/// The magazine as its own piece, so a reload can take it out of the weapon.
+/// Coordinates match where the body mesh puts it, which means an installed
+/// magazine needs no transform at all.
+void addMagazine(MeshBuilder& builder, const Shape& shape) {
+// Magazine: curved, drum or straight, below the receiver.
+if (shape.magazineLength > 0.0f) {
+    if (shape.drumMagazine) {
+        builder.addCylinder(at(glm::vec3(0.0f, -shape.bodyHeight * 0.45f, -0.02f),
+                               glm::radians(-90.0f)),
+                            shape.magazineWidth * 0.5f, shape.magazineWidth * 0.5f, 0.055f, 14);
+    } else {
+        const float angle = shape.magazineAngle;
+        const float top = -shape.bodyHeight * 0.45f;
+        const int sections = shape.curvedMagazine ? 3 : 2;
+        for (int i = 0; i < sections; ++i) {
+            const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(sections);
+            const float drop = top - shape.magazineLength * t * 0.92f;
+            const float zShift = -0.02f - std::tan(glm::radians(angle)) * shape.magazineLength * t;
+            const float sectionHeight = shape.magazineLength / static_cast<float>(sections);
+            const float extraAngle = shape.curvedMagazine ? angle * t * 0.7f : 0.0f;
+            builder.addTaperedBox(
+                at(glm::vec3(0.0f, drop, zShift), angle + extraAngle),
+                glm::vec3(shape.magazineWidth, sectionHeight, 0.075f),
+                glm::vec3(shape.magazineWidth * 0.96f, sectionHeight, 0.070f));
+        }
+    }
+}
+
+}
+
+} // namespace
+
+MeshData buildWeaponMesh(const std::string& weaponId, WeaponGeometry* geometry,
+                         bool withMagazine) {
     const Shape shape = shapeFor(weaponId);
     MeshBuilder builder;
 
@@ -242,29 +277,7 @@ MeshData buildWeaponMesh(const std::string& weaponId, WeaponGeometry* geometry) 
                        glm::vec3(0.008f, 0.030f, 0.010f));
     }
 
-    // Magazine: curved, drum or straight, below the receiver.
-    if (shape.magazineLength > 0.0f) {
-        if (shape.drumMagazine) {
-            builder.addCylinder(at(glm::vec3(0.0f, -shape.bodyHeight * 0.45f, -0.02f),
-                                   glm::radians(-90.0f)),
-                                shape.magazineWidth * 0.5f, shape.magazineWidth * 0.5f, 0.055f, 14);
-        } else {
-            const float angle = shape.magazineAngle;
-            const float top = -shape.bodyHeight * 0.45f;
-            const int sections = shape.curvedMagazine ? 3 : 2;
-            for (int i = 0; i < sections; ++i) {
-                const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(sections);
-                const float drop = top - shape.magazineLength * t * 0.92f;
-                const float zShift = -0.02f - std::tan(glm::radians(angle)) * shape.magazineLength * t;
-                const float sectionHeight = shape.magazineLength / static_cast<float>(sections);
-                const float extraAngle = shape.curvedMagazine ? angle * t * 0.7f : 0.0f;
-                builder.addTaperedBox(
-                    at(glm::vec3(0.0f, drop, zShift), angle + extraAngle),
-                    glm::vec3(shape.magazineWidth, sectionHeight, 0.075f),
-                    glm::vec3(shape.magazineWidth * 0.96f, sectionHeight, 0.070f));
-            }
-        }
-    }
+    if (withMagazine) addMagazine(builder, shape);
 
     // Pistol grip, angled back.
     builder.addTaperedBox(at(glm::vec3(0.0f, -shape.bodyHeight * 0.62f, backOfBody * 0.62f), 22.0f),
@@ -322,7 +335,34 @@ MeshData buildWeaponMesh(const std::string& weaponId, WeaponGeometry* geometry) 
     return builder.build();
 }
 
-MeshData buildWeaponHandsMesh(const std::string& weaponId) {
+
+MeshData buildWeaponMagazineMesh(const std::string& weaponId) {
+    const Shape shape = shapeFor(weaponId);
+    MeshBuilder builder;
+    addMagazine(builder, shape);
+    return builder.build();
+}
+
+glm::vec3 weaponSupportHandAnchor(const std::string& weaponId) {
+    const Shape shape = shapeFor(weaponId);
+    const float frontOfBody = -shape.bodyLength * 0.5f;
+    const float handguardCentre = frontOfBody - std::max(0.05f, shape.handguardLength * 0.55f);
+    return glm::vec3(-0.006f, -shape.handguardRadius * 0.85f, handguardCentre);
+}
+
+glm::vec3 weaponMagazineAnchor(const std::string& weaponId) {
+    const Shape shape = shapeFor(weaponId);
+    const float top = -shape.bodyHeight * 0.45f;
+    // The middle of the magazine stack, in the weapon mesh's own space.
+    return glm::vec3(0.0f, top - shape.magazineLength * 0.45f,
+                     -0.02f - std::tan(glm::radians(shape.magazineAngle)) * shape.magazineLength * 0.45f);
+}
+
+bool weaponHasMagazine(const std::string& weaponId) {
+    return shapeFor(weaponId).magazineLength > 0.0f;
+}
+
+MeshData buildWeaponHandsMesh(const std::string& weaponId, bool leftHand, bool rightHand) {
     const Shape shape = shapeFor(weaponId);
     MeshBuilder builder;
     const float halfBody = shape.bodyLength * 0.5f;
@@ -331,19 +371,23 @@ MeshData buildWeaponHandsMesh(const std::string& weaponId) {
 
     // Right hand on the grip, left hand under the handguard; forearms run back
     // toward the camera and down out of frame.
-    const glm::vec3 rightHand(0.004f, -shape.bodyHeight * 0.70f, backOfBody * 0.60f);
-    builder.addTaperedBox(at(rightHand, 22.0f), glm::vec3(0.062f, 0.085f, 0.080f),
-                          glm::vec3(0.056f, 0.080f, 0.076f));
-    builder.addTaperedBox(at(rightHand + glm::vec3(0.010f, -0.070f, 0.085f), 30.0f, -12.0f),
-                          glm::vec3(0.062f, 0.062f, 0.130f), glm::vec3(0.066f, 0.066f, 0.140f));
+    const glm::vec3 gripHand(0.004f, -shape.bodyHeight * 0.70f, backOfBody * 0.60f);
+    if (rightHand) {
+        builder.addTaperedBox(at(gripHand, 22.0f), glm::vec3(0.062f, 0.085f, 0.080f),
+                              glm::vec3(0.056f, 0.080f, 0.076f));
+        builder.addTaperedBox(at(gripHand + glm::vec3(0.010f, -0.070f, 0.085f), 30.0f, -12.0f),
+                              glm::vec3(0.062f, 0.062f, 0.130f), glm::vec3(0.066f, 0.066f, 0.140f));
+    }
 
     const float handguardCentre =
         frontOfBody - std::max(0.05f, shape.handguardLength * 0.55f);
-    const glm::vec3 leftHand(-0.006f, -shape.handguardRadius * 0.85f, handguardCentre);
-    builder.addTaperedBox(at(leftHand), glm::vec3(0.070f, 0.062f, 0.100f),
-                          glm::vec3(0.066f, 0.058f, 0.095f));
-    builder.addTaperedBox(at(leftHand + glm::vec3(-0.024f, -0.055f, 0.110f), 26.0f, 18.0f),
-                          glm::vec3(0.064f, 0.060f, 0.150f), glm::vec3(0.068f, 0.064f, 0.160f));
+    const glm::vec3 supportHand(-0.006f, -shape.handguardRadius * 0.85f, handguardCentre);
+    if (leftHand) {
+        builder.addTaperedBox(at(supportHand), glm::vec3(0.070f, 0.062f, 0.100f),
+                              glm::vec3(0.066f, 0.058f, 0.095f));
+        builder.addTaperedBox(at(supportHand + glm::vec3(-0.024f, -0.055f, 0.110f), 26.0f, 18.0f),
+                              glm::vec3(0.064f, 0.060f, 0.150f), glm::vec3(0.068f, 0.064f, 0.160f));
+    }
     return builder.build();
 }
 

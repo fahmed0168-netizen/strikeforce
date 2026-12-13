@@ -174,22 +174,26 @@ void GameApp::drawFrame() {
         const HeldWeapon* held = heldWeaponFor(weaponId);
 
         const float kick = m_weaponKick * 0.035f;
-        const float reload =
-            m_arsenal.reloading() ? std::sin(m_arsenal.reloadProgress() * 3.14159f) : 0.0f;
+        // The reload pose is read from the arsenal's own progress, so the hands
+        // and the magazine can never be out of step with the ammo state, and a
+        // weapon switched mid-reload simply stops being drawn in a reload pose.
+        const bool reloadingNow = m_arsenal.reloading() && held != nullptr;
+        const ReloadPose reload =
+            reloadingNow ? reloadPose(held->reloadStyle, m_arsenal.reloadProgress()) : idlePose();
         const glm::vec3 velocity = m_player.velocity();
         const float bob = std::sin(m_footstepTimer * 18.0f) * 0.004f *
                           std::min(1.0f, std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z) / 6.0f);
         const float importedWeapon = held != nullptr && held->material != 0 ? 1.0f : 0.0f;
-        const glm::vec3 proceduralBase(0.135f + bob,
-                                       -0.165f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
-                                       -0.68f + kick + reload * 0.06f);
-        const glm::vec3 importedBase(0.240f + bob,
-                                     -0.200f + kick * 0.4f + bob * 0.6f - reload * 0.12f,
-                                     -0.26f + kick + reload * 0.06f);
+        const glm::vec3 proceduralBase(0.135f + bob + reload.weaponOffset.x,
+                                       -0.165f + kick * 0.4f + bob * 0.6f + reload.weaponOffset.y,
+                                       -0.68f + kick + reload.weaponOffset.z);
+        const glm::vec3 importedBase(0.240f + bob + reload.weaponOffset.x,
+                                     -0.200f + kick * 0.4f + bob * 0.6f + reload.weaponOffset.y,
+                                     -0.26f + kick + reload.weaponOffset.z);
         const bool gripOrigin = held && held->gripOrigin;
         glm::vec3 base = glm::mix(proceduralBase, importedBase, importedWeapon);
         if (gripOrigin) base += held->heldBase - glm::vec3(.240f, -.200f, -.26f);
-        const float tilt = reload * 28.0f;
+        const float tilt = reload.weaponRotation.z;
 
         glm::mat4 model(1.0f);
         if (held != nullptr && held->bodyMesh != 0) {
@@ -199,18 +203,62 @@ void GameApp::drawFrame() {
                                 glm::vec3(1.0f, 0.0f, 0.0f));
             model = glm::rotate(model, glm::radians(gripOrigin ? held->heldAngles.y : 11.0f - importedWeapon * 9.0f),
                                 glm::vec3(0.0f, 1.0f, 0.0f));
+            model = glm::rotate(model, glm::radians(reload.weaponRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+            model = glm::rotate(model, glm::radians(reload.weaponRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
             if (gripOrigin && weaponId == "knife")
                 model = glm::rotate(model, glm::radians(27.0f), glm::vec3(0.0f, 0.0f, 1.0f));
             model = glm::scale(model, glm::vec3(0.82f));
-            const uint32_t bodyMaterial =
-                held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
-            ++m_viewModelDraws;
-            m_renderer.renderViewModel(m_scene, m_camera, held->bodyMesh, bodyMaterial, model,
-                                       true);
-            if (held->handsMesh != 0) {
+
+            // While a reload runs, the weapon is drawn with its magazine as a
+            // separate piece and its hands split apart, so the support hand and
+            // the magazine can move. The rest of the time the combined meshes
+            // are drawn and the view-model costs the same two draws as before.
+            const bool animatedReload =
+                reloadingNow && held->reloadStyle != ReloadStyle::None && held->bodyNoMagMesh != 0;
+            if (animatedReload) {
+                const uint32_t bodyMaterial =
+                    held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
                 ++m_viewModelDraws;
-                m_renderer.renderViewModel(m_scene, m_camera, held->handsMesh, m_gloveMaterial,
-                                           model, false);
+                m_renderer.renderViewModel(m_scene, m_camera, held->bodyNoMagMesh, bodyMaterial,
+                                           model, true);
+                if (held->rightHandMesh != 0) {
+                    ++m_viewModelDraws;
+                    m_renderer.renderViewModel(m_scene, m_camera, held->rightHandMesh,
+                                               m_gloveMaterial, model, false);
+                }
+                if (held->leftHandMesh != 0) {
+                    glm::mat4 hand = model;
+                    hand = glm::translate(hand, held->supportHandAnchor + reload.handOffset);
+                    hand = glm::rotate(hand, glm::radians(reload.handRotation.z),
+                                       glm::vec3(0.0f, 0.0f, 1.0f));
+                    hand = glm::rotate(hand, glm::radians(reload.handRotation.x),
+                                       glm::vec3(1.0f, 0.0f, 0.0f));
+                    hand = glm::translate(hand, -held->supportHandAnchor);
+                    ++m_viewModelDraws;
+                    m_renderer.renderViewModel(m_scene, m_camera, held->leftHandMesh,
+                                               m_gloveMaterial, hand, false);
+                }
+                if (held->magazineMesh != 0 && reload.magazineVisible) {
+                    glm::mat4 magazine = model;
+                    magazine = glm::translate(magazine, held->magazineAnchor + reload.magazineOffset);
+                    magazine = glm::rotate(magazine, glm::radians(reload.magazineRotation.x),
+                                           glm::vec3(1.0f, 0.0f, 0.0f));
+                    magazine = glm::translate(magazine, -held->magazineAnchor);
+                    ++m_viewModelDraws;
+                    m_renderer.renderViewModel(m_scene, m_camera, held->magazineMesh,
+                                               m_gloveMaterial, magazine, false);
+                }
+            } else {
+                const uint32_t bodyMaterial =
+                    held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
+                ++m_viewModelDraws;
+                m_renderer.renderViewModel(m_scene, m_camera, held->bodyMesh, bodyMaterial, model,
+                                           true);
+                if (held->handsMesh != 0) {
+                    ++m_viewModelDraws;
+                    m_renderer.renderViewModel(m_scene, m_camera, held->handsMesh, m_gloveMaterial,
+                                               model, false);
+                }
             }
         }
 

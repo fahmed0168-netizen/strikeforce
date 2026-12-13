@@ -882,6 +882,58 @@ int GameApp::run(const AppOptions& options) {
                 processInput(step);
                 simulate(step);
             }
+        } else if (options.screenshotScreen == "reload") {
+            // The reload animation, one frame per stage, so the pose can be
+            // looked at instead of described. The frames come from the real
+            // arsenal progress, the same number the game draws from.
+            setScreen(Screen::Playing);
+            m_cursorCaptured = true;
+            m_showDebugOverlay = false;
+            const double step = m_fixedClock.step();
+            double elapsed = 0.0;
+            while (m_running && elapsed < 20.0 && m_round.phase() != RoundPhase::Live) {
+                processInput(step);
+                simulate(step);
+                elapsed += step;
+            }
+            for (int i = 0; i < 30; ++i) {
+                processInput(step);
+                simulate(step);
+            }
+            // Spend a few rounds so a reload has something to do.
+            m_arsenal.setMagazine(m_arsenal.current().id, 4);
+            const float reloadSeconds = m_arsenal.current().reloadTime;
+            if (!m_arsenal.startReload()) SF_WARN("RELOAD capture: the arsenal refused to reload");
+            const float targets[] = {0.10f, 0.30f, 0.46f, 0.62f, 0.78f, 0.92f};
+            float captured = 0.0f;
+            int frameIndex = 0;
+            for (float target : targets) {
+                while (m_running && m_arsenal.reloading() && m_arsenal.reloadProgress() < target &&
+                       captured < reloadSeconds) {
+                    processInput(step);
+                    simulate(step);
+                    captured += static_cast<float>(step);
+                }
+                char name[64];
+                std::snprintf(name, sizeof(name), "reload-%02d", frameIndex);
+                SF_INFO("RELOAD capture %s at progress %.2f (%.2f of %.2f s)", name,
+                        m_arsenal.reloadProgress(), captured, reloadSeconds);
+                applyCameraInterpolation(1.0);
+                drawFrame();
+                captureScreenshot(name);
+                ++frameIndex;
+            }
+            // And the frame after the reload finishes: the weapon back on the
+            // sights, which is the pose it has to return to exactly.
+            for (int i = 0; i < 40; ++i) {
+                processInput(step);
+                simulate(step);
+            }
+            SF_INFO("RELOAD capture reload-06 at progress %.2f (reloading %d)",
+                    m_arsenal.reloadProgress(), m_arsenal.reloading() ? 1 : 0);
+            applyCameraInterpolation(1.0);
+            drawFrame();
+            captureScreenshot("reload-06");
         } else if (options.screenshotScreen == "bombsite") {
             // Play the attacking side until the bomb is down, then capture where it
             // went: the frame that shows the plan working.

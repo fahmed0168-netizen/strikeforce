@@ -129,7 +129,8 @@ endif()
 
 # --- Client -----------------------------------------------------------------
 add_executable(STRIKEFORCE Client/main.cpp Game/GameApp.cpp Game/MapBuilder.cpp
-               Game/Verification.cpp Game/BotSystem.cpp Game/RoundSystem.cpp
+               Game/Verification.cpp
+    Game/Viewmodel.cpp Game/BotSystem.cpp Game/RoundSystem.cpp
                Game/NetworkSession.cpp Game/PlayerSystem.cpp Game/Settings.cpp
                Game/Input.cpp
                UI/Menu.cpp UI/Hud.cpp UI/Frame.cpp)

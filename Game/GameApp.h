@@ -26,6 +26,7 @@
 #include "Game/MapBuilder.h"
 #include "Game/PlayerController.h"
 #include "Game/WeaponModels.h"
+#include "Game/Viewmodel.h"
 #include "Game/Weapons.h"
 #include "Graphics/Camera.h"
 #include "Physics/Collision.h"
@@ -544,6 +545,16 @@ private:
         glm::vec3 muzzle{0.0f};
         glm::vec3 heldBase{0.0f};
         glm::vec2 heldAngles{0.0f};
+        /// The same weapon with its magazine as a separate piece, plus the hands
+        /// split apart, so a reload can move the magazine and the support hand
+        /// independently. Drawn only while a reload is running.
+        uint32_t bodyNoMagMesh = 0;
+        uint32_t leftHandMesh = 0;
+        uint32_t rightHandMesh = 0;
+        uint32_t magazineMesh = 0;
+        glm::vec3 magazineAnchor{0.0f};
+        glm::vec3 supportHandAnchor{0.0f};
+        ReloadStyle reloadStyle = ReloadStyle::Magazine;
     };
     std::vector<HeldWeapon> m_heldWeapons;
 

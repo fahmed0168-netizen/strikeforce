@@ -273,6 +273,17 @@ void GameApp::buildHeldWeapons() {
         held.id = id;
         held.bodyMesh = resources.addMesh(buildWeaponMesh(held.id, &held.geometry));
         held.handsMesh = resources.addMesh(buildWeaponHandsMesh(held.id));
+        held.reloadStyle = reloadStyleFor(held.id);
+        if (held.reloadStyle != ReloadStyle::None) {
+            held.bodyNoMagMesh = resources.addMesh(buildWeaponMesh(held.id, nullptr, false));
+            held.leftHandMesh = resources.addMesh(buildWeaponHandsMesh(held.id, true, false));
+            held.rightHandMesh = resources.addMesh(buildWeaponHandsMesh(held.id, false, true));
+            held.magazineAnchor = weaponMagazineAnchor(held.id);
+            held.supportHandAnchor = weaponSupportHandAnchor(held.id);
+            if (weaponHasMagazine(held.id)) {
+                held.magazineMesh = resources.addMesh(buildWeaponMagazineMesh(held.id));
+            }
+        }
         totalTriangles += static_cast<std::size_t>(held.geometry.triangleCount);
         m_heldWeapons.push_back(held);
     }
