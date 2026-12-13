@@ -77,11 +77,36 @@ bool NavMesh::build(const CollisionWorld& world, float cellSize, const CapsuleSh
                 continue;
             }
             if (hit.normal.y < maxSlopeY) continue;
-            const glm::vec3 feet(center.x, hit.point.y + kCellEpsilon, center.z);
+            // A stair riser that falls inside a cell used to make that cell a
+            // hole: the centre ray hit the lower tread, and the capsule standing
+            // there overlapped the riser. On a flight of stairs that left a
+            // walkable cell, a hole, a walkable cell, and A* moves one cell at a
+            // time, so the stair could not be climbed at all. Sample the cell at
+            // its corners and stand on the highest floor-like surface found,
+            // never one more than a step above the centre's floor, so a wall top
+            // inside the cell does not become standing room.
+            float surfaceY = hit.point.y;
+            const float quarter = m_cellSize * 0.25f;
+            for (int sz = -1; sz <= 1; sz += 2) {
+                for (int sx = -1; sx <= 1; sx += 2) {
+                    const glm::vec3 sample(center.x + quarter * static_cast<float>(sx), 0.0f,
+                                           center.z + quarter * static_cast<float>(sz));
+                    RayHit corner;
+                    if (!world.raycast(glm::vec3(sample.x, rayTop, sample.z),
+                                       glm::vec3(0.0f, -1.0f, 0.0f), rayLength, &corner)) {
+                        continue;
+                    }
+                    if (corner.normal.y < maxSlopeY) continue;
+                    if (corner.point.y <= hit.point.y + m_stepHeight) {
+                        surfaceY = std::max(surfaceY, corner.point.y);
+                    }
+                }
+            }
+            const glm::vec3 feet(center.x, surfaceY + kCellEpsilon, center.z);
             if (world.overlaps(feet, shape)) continue;
             Cell& cell = m_cells[static_cast<size_t>(indexOf(x, z))];
             cell.walkable = true;
-            cell.groundY = hit.point.y;
+            cell.groundY = surfaceY;
             ++m_walkableCount;
         }
     }
