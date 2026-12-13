@@ -379,7 +379,7 @@ void GameApp::startMatch() {
 int GameApp::menuItemCount() const {
     switch (m_screen) {
         case Screen::MainMenu: return 4;
-        case Screen::Settings: return 15;
+        case Screen::Settings: return 16;
         case Screen::Controls: return 1;
         case Screen::Paused: return 4;
         case Screen::MatchOver: return 2;
@@ -413,6 +413,7 @@ std::string GameApp::menuLabel(int index) const {
                 case 11: return "Fog";
                 case 12: return "Render distance";
                 case 13: return "MSAA (restart)";
+                case 14: return "Render scale";
                 default: return "BACK";
             }
         case Screen::Controls: return "BACK";
@@ -461,6 +462,9 @@ std::string GameApp::menuValue(int index) const {
         case 13:
             std::snprintf(buffer, sizeof(buffer), "%dx", m_options.msaa);
             return buffer;
+        case 14:
+            std::snprintf(buffer, sizeof(buffer), "%.0f%%", m_graphics.renderScale * 100.0f);
+            return buffer;
         default: return std::string();
     }
 }
@@ -483,6 +487,9 @@ void GameApp::applyGraphicsControls() {
         SF_WARN("Could not apply the graphics controls: %s", error.c_str());
     }
     m_camera.setPerspective(m_fieldOfView, m_window.aspect(), 0.05f, m_graphics.renderDistance);
+    if (!m_renderer.setRenderScale(m_graphics.renderScale, &error)) {
+        SF_WARN("Could not set the render scale: %s", error.c_str());
+    }
 }
 
 void GameApp::adoptPreset(const QualityPreset& preset) {
@@ -588,6 +595,18 @@ void GameApp::adjustMenuItem(int index, int direction) {
             }
             current = (current + direction + 3) % 3;
             m_graphics.renderDistance = distances[current];
+            m_presetName = "CUSTOM";
+            applyGraphicsControls();
+            break;
+        }
+        case 14: {
+            static const float scales[3] = {0.5f, 0.75f, 1.0f};
+            int current = 2;
+            for (int i = 0; i < 3; ++i) {
+                if (std::fabs(m_graphics.renderScale - scales[i]) < 0.01f) current = i;
+            }
+            current = (current + direction + 3) % 3;
+            m_graphics.renderScale = scales[current];
             m_presetName = "CUSTOM";
             applyGraphicsControls();
             break;
@@ -2429,6 +2448,9 @@ void GameApp::loadSettings() {
             m_graphics.fog = value == "on" || value == "1" || value == "true";
         } else if (key == "aniso") {
             m_graphics.anisotropy = value == "on" || value == "1" || value == "true";
+        } else if (key == "renderscale") {
+            m_graphics.renderScale =
+                clampf(static_cast<float>(std::atof(value.c_str())), 0.5f, 1.0f);
         } else if (key == "distance") {
             m_graphics.renderDistance =
                 clampf(static_cast<float>(std::atof(value.c_str())), 150.0f, 800.0f);
@@ -2444,12 +2466,13 @@ void GameApp::saveSettings() const {
     std::snprintf(buffer, sizeof(buffer),
                   "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\nmsaa %d\ndebug %s\n"
                   "difficulty %s\nshadows %s\nshadowmap %d\nlights %d\nfog %s\naniso %s\n"
-                  "distance %.0f\n",
+                  "distance %.0f\nrenderscale %.2f\n",
                   m_sensitivity, m_fieldOfView, m_volume, m_presetName.c_str(), m_options.msaa,
                   m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty),
                   m_graphics.shadows ? "on" : "off", m_graphics.shadowMapSize,
                   m_graphics.pointLights, m_graphics.fog ? "on" : "off",
-                  m_graphics.anisotropy ? "on" : "off", m_graphics.renderDistance);
+                  m_graphics.anisotropy ? "on" : "off", m_graphics.renderDistance,
+                  m_graphics.renderScale);
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }

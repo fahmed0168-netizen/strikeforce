@@ -39,6 +39,13 @@ public:
     void shutdown();
 
     bool applyPreset(const QualityPreset& preset, std::string* error);
+
+    /// Renders the scene into an offscreen target this fraction of the window's
+    /// size and blits it up, so a fill-rate-bound card can trade sharpness for
+    /// frame time. 1.0 renders straight to the window. The HUD and menus are
+    /// drawn after the blit, so they stay at full resolution either way.
+    bool setRenderScale(float scale, std::string* error);
+    float renderScale() const { return m_renderScale; }
     const QualityPreset& preset() const { return m_preset; }
 
     /// Draws the scene. The caller builds and draws the overlay afterwards so
@@ -55,8 +62,12 @@ public:
 
     /// Pixel size of the drawable area; set once per frame from the window.
     void setViewport(int width, int height) {
+        if (width == m_viewportWidth && height == m_viewportHeight) return;
         m_viewportWidth = width > 0 ? width : 1;
         m_viewportHeight = height > 0 ? height : 1;
+        // The offscreen target is sized from the window, so it is rebuilt on the
+        // next frame rather than left at the old size.
+        m_sceneTargetDirty = true;
     }
     int viewportWidth() const { return m_viewportWidth; }
     int viewportHeight() const { return m_viewportHeight; }
@@ -75,6 +86,17 @@ private:
     GpuResources m_resources;
 
     QualityPreset m_preset;
+
+    bool ensureSceneTarget(std::string* error);
+    void destroySceneTarget();
+
+    GLuint m_sceneFramebuffer = 0;
+    GLuint m_sceneColor = 0;
+    GLuint m_sceneDepth = 0;
+    int m_sceneWidth = 0;
+    int m_sceneHeight = 0;
+    float m_renderScale = 1.0f;
+    bool m_sceneTargetDirty = true;
 
     GLuint m_shadowFramebuffer = 0;
     GLuint m_shadowTexture = 0;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cmath>
 #include <cstring>
 
 #include <glm/gtc/matrix_inverse.hpp>
@@ -372,18 +373,106 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     weaponMesh.draw();
 }
 
+void Renderer::destroySceneTarget() {
+    if (m_sceneDepth) glDeleteRenderbuffers(1, &m_sceneDepth);
+    if (m_sceneColor) glDeleteTextures(1, &m_sceneColor);
+    if (m_sceneFramebuffer) glDeleteFramebuffers(1, &m_sceneFramebuffer);
+    m_sceneDepth = 0;
+    m_sceneColor = 0;
+    m_sceneFramebuffer = 0;
+    m_sceneWidth = 0;
+    m_sceneHeight = 0;
+}
+
+bool Renderer::ensureSceneTarget(std::string* error) {
+    const int width = std::max(1, static_cast<int>(static_cast<float>(m_viewportWidth) *
+                                                   m_renderScale + 0.5f));
+    const int height = std::max(1, static_cast<int>(static_cast<float>(m_viewportHeight) *
+                                                    m_renderScale + 0.5f));
+    if (m_sceneFramebuffer != 0 && width == m_sceneWidth && height == m_sceneHeight) {
+        return true;
+    }
+    destroySceneTarget();
+    m_sceneWidth = width;
+    m_sceneHeight = height;
+    glGenTextures(1, &m_sceneColor);
+    glBindTexture(GL_TEXTURE_2D, m_sceneColor);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                 nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenRenderbuffers(1, &m_sceneDepth);
+    glBindRenderbuffer(GL_RENDERBUFFER, m_sceneDepth);
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, width, height);
+    glGenFramebuffers(1, &m_sceneFramebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, m_sceneFramebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, m_sceneColor, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, m_sceneDepth);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE) {
+        if (error) *error = "render-scale target is incomplete";
+        destroySceneTarget();
+        return false;
+    }
+    SF_INFO("Render scale target: %dx%d for a %dx%d window", width, height, m_viewportWidth,
+            m_viewportHeight);
+    return true;
+}
+
+bool Renderer::setRenderScale(float scale, std::string* error) {
+    const float clamped = std::clamp(scale, 0.5f, 1.0f);
+    if (std::fabs(clamped - m_renderScale) < 0.001f && !m_sceneTargetDirty) return true;
+    m_renderScale = clamped;
+    m_sceneTargetDirty = true;
+    if (m_renderScale >= 0.999f) {
+        destroySceneTarget();
+        return true;
+    }
+    m_sceneTargetDirty = false;
+    return ensureSceneTarget(error);
+}
+
 void Renderer::renderFrame(const Scene& scene, const Camera& camera, FrameStats& stats) {
     m_sunDirectionForSky = scene.sun().direction;
     updateLightMatrices(scene, camera);
     renderShadowPass(scene, stats);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, m_viewportWidth, m_viewportHeight);
+    // The scene goes to the offscreen target when the render scale is below 1,
+    // then gets blitted up to the window. The HUD is drawn by the caller after
+    // this, straight to the window, so it never loses resolution.
+    const bool scaled = m_renderScale < 0.999f;
+    if (scaled) {
+        if (m_sceneTargetDirty) {
+            m_sceneTargetDirty = false;
+            std::string error;
+            if (!ensureSceneTarget(&error)) {
+                SF_WARN("Render scale disabled: %s", error.c_str());
+                m_renderScale = 1.0f;
+            }
+        }
+    }
+    const bool offscreen = m_renderScale < 0.999f && m_sceneFramebuffer != 0;
+    glBindFramebuffer(GL_FRAMEBUFFER, offscreen ? m_sceneFramebuffer : 0);
+    glViewport(0, 0, offscreen ? m_sceneWidth : m_viewportWidth,
+               offscreen ? m_sceneHeight : m_viewportHeight);
     glClearColor(m_fogColor.r, m_fogColor.g, m_fogColor.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     renderSkyPass(camera);
     renderGeometryPass(scene, camera, stats);
+
+    if (offscreen) {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, m_sceneFramebuffer);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+        glViewport(0, 0, m_viewportWidth, m_viewportHeight);
+        glBlitFramebuffer(0, 0, m_sceneWidth, m_sceneHeight, 0, 0, m_viewportWidth,
+                          m_viewportHeight, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glViewport(0, 0, m_viewportWidth, m_viewportHeight);
+    }
 
     m_lastDrawCalls = stats.drawCalls();
 }

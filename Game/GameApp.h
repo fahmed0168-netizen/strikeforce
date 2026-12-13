@@ -188,6 +188,7 @@ private:
         bool fog = true;
         bool anisotropy = false;
         float renderDistance = 400.0f;
+        float renderScale = 1.0f;
     };
     GraphicsControls m_graphics;
     /// The preset the controls were last taken from, so the menu can name it.
