@@ -218,9 +218,13 @@ void GameApp::drawFrame() {
             if (animatedReload) {
                 const uint32_t bodyMaterial =
                     held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
+                // An imported weapon is one glTF mesh with no magazine to take
+                // out, so its whole body is drawn; a procedural one is drawn
+                // without its magazine so the magazine can move on its own.
+                const uint32_t reloadBody =
+                    held->material != 0 ? held->bodyMesh : held->bodyNoMagMesh;
                 ++m_viewModelDraws;
-                m_renderer.renderViewModel(m_scene, m_camera, held->bodyNoMagMesh, bodyMaterial,
-                                           model, true);
+                m_renderer.renderViewModel(m_scene, m_camera, reloadBody, bodyMaterial, model, true);
                 if (held->rightHandMesh != 0) {
                     ++m_viewModelDraws;
                     m_renderer.renderViewModel(m_scene, m_camera, held->rightHandMesh,

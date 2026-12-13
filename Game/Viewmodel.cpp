@@ -122,12 +122,42 @@ ReloadPose shellReload(float progress) {
     return pose;
 }
 
+ReloadPose leverReload(float progress) {
+    ReloadPose pose;
+
+    // A lever rifle stays close to the shoulder: it tips a little and the
+    // support hand drops to the loop, throws it down and forward, then comes
+    // back up. Nothing comes out of the weapon.
+    const float hold = span(progress, 0.00f, 0.14f) - span(progress, 0.86f, 1.00f);
+    pose.weaponRotation.z = 18.0f * hold;
+    pose.weaponRotation.x = -5.0f * hold;
+    pose.weaponOffset.x = -0.070f * hold;
+    pose.weaponOffset.y = -0.015f * hold;
+    pose.weaponOffset.z = 0.020f * hold;
+
+    // The support hand starts on the handguard and has to travel back to the
+    // lever under the receiver, which is most of the length of the fore-end.
+    const float reach = span(progress, 0.14f, 0.28f) * (1.0f - span(progress, 0.74f, 0.90f));
+    const float throwDown = window(progress, 0.30f, 0.46f, 0.62f);
+    pose.handOffset = glm::vec3(-0.018f * reach, -0.030f * reach - 0.030f * throwDown,
+                                0.215f * reach + 0.020f * throwDown);
+    pose.handRotation.z = -10.0f * reach;
+    pose.handRotation.x = -34.0f * throwDown;
+    pose.handOffWeapon = reach > 0.02f;
+    pose.magazineVisible = true;
+    return pose;
+}
+
 } // namespace
 
-ReloadStyle reloadStyleFor(const std::string& weaponId) {
+ReloadStyle reloadStyleFor(const std::string& weaponId, bool importedBody) {
     if (weaponId == "knife") return ReloadStyle::None;
     if (weaponId == "shotgun") return ReloadStyle::Shell;
     if (weaponId == "sniper") return ReloadStyle::Bolt;
+    // The imported rifle is a lever-action model with no magazine to drop, so
+    // it reloads the way that model actually reloads. Without the file the
+    // procedural rifle, which does have a magazine, is what gets drawn.
+    if (weaponId == "rifle" && importedBody) return ReloadStyle::Lever;
     return ReloadStyle::Magazine;
 }
 
@@ -140,6 +170,8 @@ ReloadPose reloadPose(ReloadStyle style, float progress) {
         return magazineReload(t, false);
     case ReloadStyle::Bolt:
         return magazineReload(t, true);
+    case ReloadStyle::Lever:
+        return leverReload(t);
     case ReloadStyle::Shell:
         return shellReload(t);
     case ReloadStyle::None:

@@ -38,7 +38,7 @@ MeshData buildWeaponHandsMesh(const std::string& weaponId, bool leftHand = true,
 
 /// Gloved hands and forearms for an imported weapon. The coordinates are in the
 /// imported mesh's own space: stock at z = 0, muzzle towards -z, bore along y = 0.
-MeshData buildImportedRifleHands();
+MeshData buildImportedRifleHands(bool leftHand = true, bool rightHand = true);
 MeshData buildGripHands(const glm::vec3& support, bool hasSupport);
 
 } // namespace sf

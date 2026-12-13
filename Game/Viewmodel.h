@@ -12,10 +12,13 @@ enum class ReloadStyle {
     Magazine, ///< Pistol, rifle, SMG, machine gun: out with the old, in with the new.
     Shell,    ///< Shotgun: shells fed one at a time into the loading port.
     Bolt,     ///< Sniper: magazine change, then the bolt is worked.
+    Lever,    ///< Lever-action rifle: the support hand works the lever under the
+              ///< receiver. The imported rifle model is one of these, and it has
+              ///< no detachable magazine to take out.
     None,     ///< Knife: nothing to reload.
 };
 
-ReloadStyle reloadStyleFor(const std::string& weaponId);
+ReloadStyle reloadStyleFor(const std::string& weaponId, bool importedBody = false);
 
 /// One instant of the reload animation. All offsets are in metres and all
 /// rotations in degrees, in the space the held weapon is drawn in, and every

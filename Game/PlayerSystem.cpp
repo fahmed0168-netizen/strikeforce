@@ -304,6 +304,18 @@ void GameApp::buildHeldWeapons() {
                     // The procedural hands were built around the box rifle, so
                     // the imported mesh gets its own set in its own space.
                     held.handsMesh = resources.addMesh(buildImportedRifleHands());
+                    // The imported model is a lever rifle: no magazine to take
+                    // out, so the reload is the lever throw and there is no
+                    // separate magazine mesh to draw.
+                    held.reloadStyle = reloadStyleFor(held.id, true);
+                    held.magazineMesh = 0;
+                    // Split hands in the imported model's own space, so the
+                    // support hand can work the lever while the grip hand stays
+                    // on the wrist of the stock.
+                    held.leftHandMesh = resources.addMesh(buildImportedRifleHands(true, false));
+                    held.rightHandMesh = resources.addMesh(buildImportedRifleHands(false, true));
+                    held.supportHandAnchor = glm::vec3(-0.005f, 0.004f, -0.430f);
+                    held.bodyNoMagMesh = held.bodyMesh;
                 }
             }
             SF_INFO("Imported weapon '%s': %zu triangles, long axis %s, source length %.3f",

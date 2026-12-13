@@ -420,10 +420,10 @@ void addGlovedSleeve(MeshBuilder& builder, glm::vec3 hand, glm::vec3 elbow, bool
 }
 }
 
-MeshData buildImportedRifleHands() {
+MeshData buildImportedRifleHands(bool leftHand, bool rightHand) {
     MeshBuilder builder;
-    addGlovedSleeve(builder,{.012f,-.028f,-.115f},{.15f,-.225f,.17f},true);
-    addGlovedSleeve(builder,{-.005f,.004f,-.430f},{-.19f,-.25f,.04f},false);
+    if (rightHand) addGlovedSleeve(builder,{.012f,-.028f,-.115f},{.15f,-.225f,.17f},true);
+    if (leftHand) addGlovedSleeve(builder,{-.005f,.004f,-.430f},{-.19f,-.25f,.04f},false);
     return builder.build();
 }
 
