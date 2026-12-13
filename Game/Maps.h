@@ -32,6 +32,10 @@ int mapCount();
 const MapDefinition& mapAt(int index);
 /// Index of a map id, or -1 when there is no such map.
 int mapIndexOf(const std::string& id);
+/// A map's one piece of high ground, for the bot route check. A map without
+/// any returns a zero vector and the check skips that leg.
+glm::vec3 mapHighGround(const std::string& id);
+
 /// The map a fresh install starts on.
 const char* defaultMapId();
 

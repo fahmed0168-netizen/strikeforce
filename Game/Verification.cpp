@@ -1822,8 +1822,11 @@ int GameApp::runTacticsCheck() {
         for (const Bot& b : m_bots) {
             if (!b.alive() || b.team() != RoundManager::kDefendingTeam) continue;
             if (!b.hasObjective()) continue;
-            const float toA = glm::length(b.feetPosition() - m_bombSites.siteA);
-            const float toB = glm::length(b.feetPosition() - m_bombSites.siteB);
+            // The site a defender is holding is the one its objective sits on, not
+            // the one its feet are nearest: a man walking to A is still nearer B
+            // halfway across the map.
+            const float toA = glm::length(b.objective() - m_bombSites.siteA);
+            const float toB = glm::length(b.objective() - m_bombSites.siteB);
             const glm::vec3 site = toA <= toB ? m_bombSites.siteA : m_bombSites.siteB;
             glm::vec3 approach = m_spawnPoint.feetPosition - site;
             approach.y = 0.0f;

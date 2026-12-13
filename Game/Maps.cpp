@@ -32,6 +32,11 @@ int mapIndexOf(const std::string& id) {
     return -1;
 }
 
+glm::vec3 mapHighGround(const std::string& id) {
+    if (id == "foundry") return glm::vec3(31.0f, 2.2f, -2.0f);
+    return glm::vec3(3.8f, 2.4f, -8.5f);
+}
+
 const char* defaultMapId() { return kMaps[0].id; }
 
 SpawnPoint buildMap(Scene& scene, GpuResources& resources, CollisionWorld& world,

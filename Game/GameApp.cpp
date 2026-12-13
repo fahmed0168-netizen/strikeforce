@@ -679,10 +679,12 @@ int GameApp::run(const AppOptions& options) {
     if (options.walkRoute == "bot-check") {
         int failed = 0;
         const glm::vec3 starts[] = {m_spawnPoint.feetPosition, {0, 0, -26}};
-        const glm::vec3 goals[] = {m_bombSites.siteA, m_bombSites.siteB, {3.8f, 2.4f, -8.5f}};
-        const char* names[] = {"A", "B", "Catwalk"};
+        const glm::vec3 highGround = mapHighGround(m_mapId);
+        const glm::vec3 goals[] = {m_bombSites.siteA, m_bombSites.siteB, highGround};
+        const char* names[] = {"A", "B", "high ground"};
+        const int goalCount = highGround.x == 0.0f && highGround.y == 0.0f && highGround.z == 0.0f ? 2 : 3;
         for (int team = 0; team < 2; ++team) {
-            for (int site = 0; site < 3; ++site) {
+            for (int site = 0; site < goalCount; ++site) {
                 Bot bot;
                 bot.spawn(starts[team], 0.0f);
                 bot.setTeam(team);
