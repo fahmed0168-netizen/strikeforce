@@ -610,6 +610,20 @@ void testBotCannotSeeThroughAWall() {
     }
 }
 
+void testCalloutRangeRisesWithDifficulty() {
+    // Teamwork is a difficulty lever in its own right, and it must not be bought
+    // with accuracy: the aim spread is unchanged by this.
+    const float recruit = sf::difficultyConfig(sf::Difficulty::Recruit).calloutRange;
+    const float regular = sf::difficultyConfig(sf::Difficulty::Regular).calloutRange;
+    const float veteran = sf::difficultyConfig(sf::Difficulty::Veteran).calloutRange;
+    const float elite = sf::difficultyConfig(sf::Difficulty::Elite).calloutRange;
+    CHECK_NEAR(recruit, 0.0f, 1e-4);
+    CHECK(regular > recruit);
+    CHECK(veteran > regular);
+    CHECK(elite > veteran);
+    CHECK_NEAR(sf::difficultyConfig(sf::Difficulty::Regular).accuracyDegrees, 4.2f, 1e-4);
+}
+
 void testSquadIntelSharesAndForgets() {
     sf::SquadIntel intel;
     intel.reset();
@@ -2463,6 +2477,7 @@ int main() {
     testNavMeshPathGoesThroughTheDoorway();
     testBotWalksToThePlayerAndEngages();
     testBotCannotSeeThroughAWall();
+    testCalloutRangeRisesWithDifficulty();
     testSquadIntelSharesAndForgets();
     testBotTurnsToATeammatesCallout();
     testBotTakesDamageAndRespawns();

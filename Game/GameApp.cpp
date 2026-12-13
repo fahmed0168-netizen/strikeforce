@@ -2442,8 +2442,9 @@ void GameApp::updateBots(float stepSeconds) {
         if (!m_bots[i].alive() || m_bots[i].canSeeTarget()) continue;
         const int team = std::clamp(m_bots[i].team(), 0, 1);
         EnemyContact contact;
-        if (!m_squadIntel[team].freshest(m_bots[i].feetPosition(), 1.5f, 30.0f,
-                                         static_cast<int>(i), &contact)) {
+        if (!m_squadIntel[team].freshest(m_bots[i].feetPosition(), 1.5f,
+                                         m_bots[i].config().calloutRange, static_cast<int>(i),
+                                         &contact)) {
             continue;
         }
         m_bots[i].noteTeammateContact(contact.position, contact.age);

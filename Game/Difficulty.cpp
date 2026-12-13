@@ -15,6 +15,7 @@ struct DifficultyRow {
     float turnRateDegrees;
     float loseSightTime;
     float preferredRange;
+    float calloutRange;
 };
 
 // The spread is deliberately wide: a recruit has to be beatable by someone who
@@ -26,10 +27,12 @@ struct DifficultyRow {
 // recruit miss and an elite not. The numbers were set by measuring the duel
 // table, not by taste.
 const DifficultyRow kRows[kDifficultyCount] = {
-    {"RECRUIT", "recruit", 0.75f, 7.5f, 52.0f, 18.0f, 150.0f, 0.9f, 10.0f},
-    {"REGULAR", "regular", 0.45f, 4.2f, 70.0f, 28.0f, 260.0f, 1.4f, 14.0f},
-    {"VETERAN", "veteran", 0.30f, 2.4f, 78.0f, 34.0f, 300.0f, 1.9f, 16.0f},
-    {"ELITE", "elite", 0.20f, 1.3f, 88.0f, 42.0f, 360.0f, 2.4f, 18.0f},
+    // Callout range is the teamwork lever, kept separate from accuracy: a recruit
+    // fights alone, a regular shares a room, an elite shares the map.
+    {"RECRUIT", "recruit", 0.75f, 7.5f, 52.0f, 18.0f, 150.0f, 0.9f, 10.0f, 0.0f},
+    {"REGULAR", "regular", 0.45f, 4.2f, 70.0f, 28.0f, 260.0f, 1.4f, 14.0f, 16.0f},
+    {"VETERAN", "veteran", 0.30f, 2.4f, 78.0f, 34.0f, 300.0f, 1.9f, 16.0f, 26.0f},
+    {"ELITE", "elite", 0.20f, 1.3f, 88.0f, 42.0f, 360.0f, 2.4f, 18.0f, 36.0f},
 };
 
 int rowIndex(Difficulty level) {
@@ -65,6 +68,7 @@ BotConfig difficultyConfig(Difficulty level) {
     config.turnRateDegrees = row.turnRateDegrees;
     config.loseSightTime = row.loseSightTime;
     config.preferredRange = row.preferredRange;
+    config.calloutRange = row.calloutRange;
     return config;
 }
 

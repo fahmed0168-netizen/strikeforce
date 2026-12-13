@@ -75,6 +75,9 @@ struct BotConfig {
     /// Distance the bot tries to keep from the player while shooting.
     float preferredRange = 14.0f;
     float turnRateDegrees = 260.0f;
+    /// How far a teammate's callout carries. Zero means this bot does not act on
+    /// what its side knows, only on what it can see: a recruit fights alone.
+    float calloutRange = 30.0f;
 };
 
 /// One enemy. Pure logic: no OpenGL, no scene, so the whole thing runs in the
