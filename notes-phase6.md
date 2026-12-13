@@ -47,10 +47,10 @@ at LOW with nine bots, and the 40.43 ms CPU frame.
 
 ## Still to do in this phase
 
-- Per-control settings: render-resolution scaling, MSAA 0x/2x/4x in the menu,
-  shadow quality, texture filtering, particle quality, effects quality, lighting
-  quality, render distance, all persisted.
+- Render-resolution scaling: needs an offscreen target and a blit, which the
+  renderer does not have yet.
+- Particle quality and effects quality: the smoke puffs and the flash tint are the
+  only effects and neither has a quality knob yet.
 - MEDIUM and HIGH preset contents filled out to what the document asks for.
-- Correct default configuration reporting inside the settings screen itself.
 - OpenGL 3.3 compatibility audit: nothing in the new settings may pull a 4.x
   requirement in.
