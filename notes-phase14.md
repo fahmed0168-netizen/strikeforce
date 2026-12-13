@@ -200,6 +200,24 @@ The mode belongs in that framework, not beside it:
    `--tactics-check`, `--simulate-match` and `--net-check` are the regression
    gate, and `--mode deathmatch` needs its own check.
 
+## Before this phase is published
+
+Everything in the specification is in and the checks pass, but the release is not
+cut yet. Two things to settle first:
+
+1. Foundry's dressing. Seen from the south spawn the furnace reads as one flat
+   orange slab, and the overhead roof shows as a black band at the top right. The
+   user rejects a map that reads as grey boxes, so the flanks and the roof need
+   work before this is a build to defend.
+2. Bots on Foundry's walkway, still open (see above).
+
+Packaging is ready when those are: `build_windows.sh` reports v2.13.0,
+`package_windows.sh` writes 16,429,111 bytes with digest
+536e80f43ca4f8047a6437caedb92bafe8bd3d3b0c8eb36ecf62e20f975c004c, and the zip
+extracted into an empty directory passes `--asset-check` (36 assets, all baked,
+external 0, pack hash matches) and captures a menu and a Foundry deathmatch frame
+from that copy.
+
 ## Part B: where deathmatch stands
 
 Done and committed: `GameMode` on the round config, `--mode defusal|deathmatch`,
