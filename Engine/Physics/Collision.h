@@ -17,6 +17,25 @@ struct Aabb {
     glm::vec3 size() const { return max - min; }
 };
 
+/// Oriented solid box: centre, half extents and three orthonormal axes. Every
+/// axis-aligned box is one of these with the identity basis, so the whole world
+/// is stored one way and rotated geometry needs no special case.
+struct Obb {
+    glm::vec3 center{0.0f};
+    glm::vec3 halfExtents{0.0f};
+    glm::mat3 axes{1.0f};
+
+    static Obb fromAabb(const Aabb& box) {
+        Obb result;
+        result.center = box.center();
+        result.halfExtents = box.size() * 0.5f;
+        return result;
+    }
+    /// Axis-aligned bounds that enclose the box, for broadphase cells.
+    Aabb bounds() const;
+    bool axisAligned() const;
+};
+
 /// Vertical capsule used for the player: feet position plus radius and height.
 struct CapsuleShape {
     float radius = 0.35f;
@@ -66,8 +85,9 @@ class CollisionWorld {
 public:
     void clear();
     void addBox(const Aabb& box);
+    void addObb(const Obb& box);
     size_t boxCount() const { return m_boxes.size(); }
-    const std::vector<Aabb>& boxes() const { return m_boxes; }
+    const std::vector<Obb>& boxes() const { return m_boxes; }
 
     bool overlaps(const glm::vec3& feet, const CapsuleShape& shape) const;
 
@@ -92,7 +112,7 @@ public:
                  RayHit* hit) const;
 
 private:
-    std::vector<Aabb> m_boxes;
+    std::vector<Obb> m_boxes;
 };
 
 } // namespace sf

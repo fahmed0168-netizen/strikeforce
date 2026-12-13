@@ -3,27 +3,46 @@
 #include <algorithm>
 #include <cmath>
 
+
 namespace sf {
 namespace {
 
 constexpr float kEpsilon = 1e-4f;
 
-bool sphereBox(const glm::vec3& center, float radius, const Aabb& box, glm::vec3* push,
-               float* depth) {
-    const glm::vec3 closest = glm::clamp(center, box.min, box.max);
-    const glm::vec3 delta = center - closest;
+/// World point to the box's local frame, where the box is centred on the origin
+/// and axis aligned. Everything below works there, so a rotated box costs three
+/// dot products instead of a special case in every test.
+glm::vec3 toLocal(const Obb& box, const glm::vec3& point) {
+    return glm::transpose(box.axes) * (point - box.center);
+}
+
+glm::vec3 toWorldDirection(const Obb& box, const glm::vec3& direction) {
+    return box.axes * direction;
+}
+
+glm::vec3 clampToBox(const glm::vec3& point, const glm::vec3& halfExtents) {
+    return glm::clamp(point, -halfExtents, halfExtents);
+}
+
+/// Push and depth for a sphere at a known local point, against the box centred on
+/// the origin. The push comes back in world space.
+bool sphereLocal(const glm::vec3& localCenter, float radius, const Obb& box, glm::vec3* push,
+                 float* depth) {
+    const glm::vec3 closest = clampToBox(localCenter, box.halfExtents);
+    const glm::vec3 delta = localCenter - closest;
     const float distanceSquared = glm::dot(delta, delta);
     if (distanceSquared > radius * radius) return false;
 
     if (distanceSquared > 1e-10f) {
         const float distance = std::sqrt(distanceSquared);
-        *push = delta / distance;
+        *push = toWorldDirection(box, delta / distance);
         *depth = radius - distance;
         return true;
     }
 
-    const glm::vec3 toMin = center - box.min;
-    const glm::vec3 toMax = box.max - center;
+    // Centre inside the box: leave by the nearest face.
+    const glm::vec3 toMin = localCenter + box.halfExtents;
+    const glm::vec3 toMax = box.halfExtents - localCenter;
     float best = toMin.x;
     glm::vec3 normal(-1.0f, 0.0f, 0.0f);
     if (toMax.x < best) { best = toMax.x; normal = glm::vec3(1.0f, 0.0f, 0.0f); }
@@ -31,19 +50,94 @@ bool sphereBox(const glm::vec3& center, float radius, const Aabb& box, glm::vec3
     if (toMax.y < best) { best = toMax.y; normal = glm::vec3(0.0f, 1.0f, 0.0f); }
     if (toMin.z < best) { best = toMin.z; normal = glm::vec3(0.0f, 0.0f, -1.0f); }
     if (toMax.z < best) { best = toMax.z; normal = glm::vec3(0.0f, 0.0f, 1.0f); }
-    *push = normal;
+    *push = toWorldDirection(box, normal);
     *depth = best + radius;
     return true;
 }
 
-bool capsuleBox(const glm::vec3& feet, const CapsuleShape& shape, const Aabb& box,
+bool sphereObb(const glm::vec3& center, float radius, const Obb& box, glm::vec3* push,
+               float* depth) {
+    return sphereLocal(toLocal(box, center), radius, box, push, depth);
+}
+
+/// The point on the segment closest to the box, found by repeatedly clamping to
+/// the box and re-projecting onto the segment. It converges in a few passes for a
+/// convex box and needs no case analysis for a rotated one.
+glm::vec3 closestSegmentToBox(const glm::vec3& localA, const glm::vec3& localB,
+                             const glm::vec3& halfExtents, float* outT) {
+    const glm::vec3 direction = localB - localA;
+    const float lengthSquared = glm::dot(direction, direction);
+    float t = 0.5f;
+    glm::vec3 point = localA + direction * t;
+    for (int iteration = 0; iteration < 6; ++iteration) {
+        const glm::vec3 clamped = clampToBox(point, halfExtents);
+        if (lengthSquared < 1e-12f) { t = 0.0f; break; }
+        const float next = glm::dot(clamped - localA, direction) / lengthSquared;
+        t = std::clamp(next, 0.0f, 1.0f);
+        point = localA + direction * t;
+    }
+    if (outT) *outT = t;
+    return point;
+}
+
+bool capsuleObb(const glm::vec3& feet, const CapsuleShape& shape, const Obb& box,
                 glm::vec3* push, float* depth) {
-    const float segmentMin = shape.segmentMinY(feet.y);
-    const float segmentMax = shape.segmentMaxY(feet.y);
-    const float boxMiddle = (box.min.y + box.max.y) * 0.5f;
-    const float sampleY = std::clamp(boxMiddle, segmentMin, segmentMax);
-    const glm::vec3 sphereCenter(feet.x, sampleY, feet.z);
-    return sphereBox(sphereCenter, shape.radius, box, push, depth);
+    // An axis-aligned box keeps the tuned path it always had: one sphere at the
+    // box's own height, clamped into the capsule's segment. Every piece of level
+    // geometry is axis-aligned, so this is the path the game actually runs, and
+    // keeping it exact is what stops the oriented-box work from changing how the
+    // map plays.
+    if (box.axisAligned()) {
+        const float segmentMin = shape.segmentMinY(feet.y);
+        const float segmentMax = shape.segmentMaxY(feet.y);
+        const float boxMiddle = box.center.y;
+        const float sampleY = std::clamp(boxMiddle, segmentMin, segmentMax);
+        return sphereLocal(toLocal(box, glm::vec3(feet.x, sampleY, feet.z)), shape.radius, box, push,
+                           depth);
+    }
+    // A rotated box: the capsule is a vertical segment in world space, which is a
+    // slanted segment in the box's frame. Find the closest point on it and test a
+    // sphere there.
+    const glm::vec3 worldA(feet.x, shape.segmentMinY(feet.y), feet.z);
+    const glm::vec3 worldB(feet.x, shape.segmentMaxY(feet.y), feet.z);
+    const glm::vec3 localA = toLocal(box, worldA);
+    const glm::vec3 localB = toLocal(box, worldB);
+    const glm::vec3 onSegment = closestSegmentToBox(localA, localB, box.halfExtents, nullptr);
+    return sphereLocal(onSegment, shape.radius, box, push, depth);
+}
+
+/// Ray against an oriented box, as a slab test in the box's own frame.
+bool rayObb(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const Obb& box,
+            float* outDistance, glm::vec3* outNormal) {
+    const glm::vec3 localOrigin = toLocal(box, origin);
+    const glm::vec3 localDirection = glm::transpose(box.axes) * direction;
+    float tMin = 0.0f;
+    float tMax = maxDistance;
+    glm::vec3 normal(0.0f, 1.0f, 0.0f);
+    for (int axis = 0; axis < 3; ++axis) {
+        const float originAxis = localOrigin[axis];
+        const float dirAxis = localDirection[axis];
+        const float extent = box.halfExtents[axis];
+        if (std::fabs(dirAxis) < 1e-8f) {
+            if (originAxis < -extent || originAxis > extent) return false;
+            continue;
+        }
+        float t1 = (-extent - originAxis) / dirAxis;
+        float t2 = (extent - originAxis) / dirAxis;
+        glm::vec3 axisNormal(0.0f);
+        axisNormal[axis] = dirAxis > 0.0f ? -1.0f : 1.0f;
+        if (t1 > t2) std::swap(t1, t2);
+        if (t1 > tMin) {
+            tMin = t1;
+            normal = axisNormal;
+        }
+        tMax = std::min(tMax, t2);
+        if (tMin > tMax) return false;
+    }
+    if (tMin <= 0.0f) return false;
+    if (outDistance) *outDistance = tMin;
+    if (outNormal) *outNormal = toWorldDirection(box, normal);
+    return true;
 }
 
 } // namespace
@@ -159,15 +253,31 @@ bool rayBox(const glm::vec3& origin, const glm::vec3& direction, float maxDistan
     return true;
 }
 
+Aabb Obb::bounds() const {
+    // Half the sum of the absolute axes, scaled by the half extents.
+    const glm::vec3 extent = glm::abs(axes[0]) * halfExtents.x + glm::abs(axes[1]) * halfExtents.y +
+                             glm::abs(axes[2]) * halfExtents.z;
+    Aabb result;
+    result.min = center - extent;
+    result.max = center + extent;
+    return result;
+}
+
+bool Obb::axisAligned() const {
+    return axes[0].x > 0.999f && axes[1].y > 0.999f && axes[2].z > 0.999f;
+}
+
 void CollisionWorld::clear() { m_boxes.clear(); }
 
-void CollisionWorld::addBox(const Aabb& box) { m_boxes.push_back(box); }
+void CollisionWorld::addBox(const Aabb& box) { m_boxes.push_back(Obb::fromAabb(box)); }
+
+void CollisionWorld::addObb(const Obb& box) { m_boxes.push_back(box); }
 
 bool CollisionWorld::overlaps(const glm::vec3& feet, const CapsuleShape& shape) const {
-    for (const Aabb& box : m_boxes) {
+    for (const Obb& box : m_boxes) {
         glm::vec3 push(0.0f);
         float depth = 0.0f;
-        if (capsuleBox(feet, shape, box, &push, &depth)) return true;
+        if (capsuleObb(feet, shape, box, &push, &depth)) return true;
     }
     return false;
 }
@@ -178,10 +288,10 @@ glm::vec3 CollisionWorld::resolve(glm::vec3* feet, const CapsuleShape& shape,
     glm::vec3 totalPush(0.0f);
     for (int pass = 0; pass < 2; ++pass) {
         bool any = false;
-        for (const Aabb& box : m_boxes) {
+        for (const Obb& box : m_boxes) {
             glm::vec3 push(0.0f);
             float depth = 0.0f;
-            if (!capsuleBox(position, shape, box, &push, &depth)) continue;
+            if (!capsuleObb(position, shape, box, &push, &depth)) continue;
             const glm::vec3 correction = push * (depth + kEpsilon);
             position += correction;
             totalPush += correction;
@@ -238,18 +348,25 @@ MoveResult CollisionWorld::move(const glm::vec3& feet, const CapsuleShape& shape
         if (blocked && stepHeight > 0.0f) {
             // Walk up a low ledge: lift, move horizontally, drop back down. Only
             // this substep's horizontal move is retried, never the whole delta.
+            // The clearance checks use a capsule a centimetre fatter, and the
+            // landing is probed a centimetre above the surface: a body exactly
+            // touching a wall or a floor is on the edge of the contact test, and
+            // without the skin the step-up would read a wall it is touching as
+            // clear and climb nothing.
+            CapsuleShape probe = shape;
+            probe.radius = shape.radius + 0.01f;
             const glm::vec3 lifted = before + glm::vec3(0.0f, stepHeight, 0.0f);
-            if (!overlaps(lifted, shape)) {
+            if (!overlaps(lifted, probe)) {
                 glm::vec3 raised = lifted + glm::vec3(increment.x, 0.0f, increment.z);
                 resolve(&raised, shape, nullptr);
                 // Drop onto the highest surface within one step of the lifted
                 // position, instead of dropping a fixed distance.
                 float surfaceY = 0.0f;
-                if (!overlaps(raised, shape) &&
+                if (!overlaps(raised, probe) &&
                     groundHeight(raised, shape, stepHeight, &surfaceY)) {
-                    const glm::vec3 onSurface(raised.x, surfaceY, raised.z);
-                    if (!overlaps(onSurface, shape) && surfaceY <= before.y + stepHeight + 0.02f) {
-                        result.position = onSurface;
+                    const glm::vec3 onSurface(raised.x, surfaceY + 0.01f, raised.z);
+                    if (!overlaps(onSurface, probe) && surfaceY <= before.y + stepHeight + 0.02f) {
+                        result.position = glm::vec3(raised.x, surfaceY, raised.z);
                         stepped = true;
                     }
                 }
@@ -279,10 +396,10 @@ MoveResult CollisionWorld::move(const glm::vec3& feet, const CapsuleShape& shape
 
 float CollisionWorld::deepestPenetration(const glm::vec3& feet, const CapsuleShape& shape) const {
     float deepest = 0.0f;
-    for (const Aabb& box : m_boxes) {
+    for (const Obb& box : m_boxes) {
         glm::vec3 push(0.0f);
         float depth = 0.0f;
-        if (capsuleBox(feet, shape, box, &push, &depth)) {
+        if (capsuleObb(feet, shape, box, &push, &depth)) {
             deepest = std::max(deepest, depth);
         }
     }
@@ -303,41 +420,12 @@ bool CollisionWorld::raycast(const glm::vec3& origin, const glm::vec3& direction
     bool found = false;
     glm::vec3 nearestNormal(0.0f, 1.0f, 0.0f);
 
-    for (const Aabb& box : m_boxes) {
-        // Slab test.
-        float tMin = 0.0f;
-        float tMax = nearest;
-        glm::vec3 normal(0.0f);
-        bool miss = false;
-        for (int axis = 0; axis < 3; ++axis) {
-            const float originAxis = origin[axis];
-            const float dirAxis = dir[axis];
-            if (std::fabs(dirAxis) < 1e-8f) {
-                if (originAxis < box.min[axis] || originAxis > box.max[axis]) {
-                    miss = true;
-                    break;
-                }
-                continue;
-            }
-            float t1 = (box.min[axis] - originAxis) / dirAxis;
-            float t2 = (box.max[axis] - originAxis) / dirAxis;
-            glm::vec3 axisNormal(0.0f);
-            axisNormal[axis] = dirAxis > 0.0f ? -1.0f : 1.0f;
-            if (t1 > t2) {
-                std::swap(t1, t2);
-            }
-            if (t1 > tMin) {
-                tMin = t1;
-                normal = axisNormal;
-            }
-            tMax = std::min(tMax, t2);
-            if (tMin > tMax) {
-                miss = true;
-                break;
-            }
-        }
-        if (miss || tMin <= 0.0f || tMin >= nearest) continue;
-        nearest = tMin;
+    for (const Obb& box : m_boxes) {
+        float distance = 0.0f;
+        glm::vec3 normal(0.0f, 1.0f, 0.0f);
+        if (!rayObb(origin, dir, nearest, box, &distance, &normal)) continue;
+        if (distance >= nearest) continue;
+        nearest = distance;
         nearestNormal = normal;
         found = true;
     }
@@ -355,20 +443,25 @@ bool CollisionWorld::groundHeight(const glm::vec3& feet, const CapsuleShape& sha
                                   float maxDistance, float* outHeight) const {
     bool found = false;
     float best = feet.y;
-    for (const Aabb& box : m_boxes) {
-        const float top = box.max.y;
-        const float gap = feet.y - top;
-        if (gap < -0.02f || gap > maxDistance) continue;
-        const float closestX = std::clamp(feet.x, box.min.x, box.max.x);
-        const float closestZ = std::clamp(feet.z, box.min.z, box.max.z);
-        const float dx = feet.x - closestX;
-        const float dz = feet.z - closestZ;
-        if (std::sqrt(dx * dx + dz * dz) > shape.radius) continue;
-        if (!found || top > best) {
-            best = top;
+    // Straight down from just above the feet. The first face a downward ray meets
+    // is the floor under the capsule, and requiring an upward normal keeps walls
+    // and sloped faces from being reported as ground. For a rotated box this also
+    // means a tilted top is not walkable, which is the honest answer.
+    const glm::vec3 origin(feet.x, feet.y + 0.02f, feet.z);
+    for (const Obb& box : m_boxes) {
+        float distance = 0.0f;
+        glm::vec3 normal(0.0f, 1.0f, 0.0f);
+        if (!rayObb(origin, glm::vec3(0.0f, -1.0f, 0.0f), maxDistance + 0.03f, box, &distance,
+                    &normal))
+            continue;
+        if (normal.y < 0.7f) continue;
+        const float surface = origin.y - distance;
+        if (!found || surface > best) {
+            best = surface;
             found = true;
         }
     }
+    (void)shape;
     if (found && outHeight) *outHeight = best;
     return found;
 }

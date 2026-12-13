@@ -46,9 +46,10 @@ bool NavMesh::build(const CollisionWorld& world, float cellSize, const CapsuleSh
 
     glm::vec3 boundsMin(std::numeric_limits<float>::max());
     glm::vec3 boundsMax(-std::numeric_limits<float>::max());
-    for (const Aabb& box : world.boxes()) {
-        boundsMin = glm::min(boundsMin, box.min);
-        boundsMax = glm::max(boundsMax, box.max);
+    for (const Obb& box : world.boxes()) {
+        const Aabb bounds = box.bounds();
+        boundsMin = glm::min(boundsMin, bounds.min);
+        boundsMax = glm::max(boundsMax, bounds.max);
     }
     boundsMin -= glm::vec3(1.0f);
     boundsMax += glm::vec3(1.0f);

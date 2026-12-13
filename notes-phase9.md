@@ -1,0 +1,47 @@
+# Phase 9 - collision
+
+## What the spec asks for
+
+Rotated collision boxes are approximated with enclosing axis-aligned bounds today, so a rotated
+object blocks more space than it occupies. The phase wants oriented-box collision, capsule
+against oriented box, accurate walls, move and slide, floor detection, raycasts, no tunnelling
+at speed, cheap calculations, and tests for all of it, without breaking movement.
+
+## Oriented boxes, with the axis-aligned path kept exact
+
+The world now stores every solid as an `Obb` (centre, half extents, three axes). `addBox` takes
+the axis-aligned case and builds one with the identity basis, so the map, the tests and the
+navmesh need no changes beyond reading `bounds()`.
+
+Sphere, capsule and ray tests all run in the box's own frame: three dot products to get in, the
+box is then axis aligned and centred on the origin, and the result comes back out. A rotated
+box needs no special case anywhere.
+
+The capsule keeps its tuned axis-aligned path - one sphere at the box's own height, clamped
+into the capsule's segment - and only a rotated box uses the general closest-point solve. Every
+piece of level geometry is axis-aligned, so this is the path the game actually runs, and keeping
+it exact is what stopped the oriented-box work from changing how the map plays.
+
+## Two traps, both found by the tests
+
+A capsule resting exactly on a floor registers as *touching* it, and a capsule touching a wall
+registers as touching it too. Both comparisons sit on a floating-point equality, so the
+step-up in `move` read a wall it was touching as clear, climbed nothing, and never reported
+`hitWall`. The step-up now does its clearance checks with a capsule one centimetre fatter and
+probes the landing a centimetre above the surface.
+
+`groundHeight` measures its gap from the feet, not from the bottom of the capsule: a capsule
+resting on a surface has its lowest sphere centre one radius above it, and measuring from there
+reported no ground at all. It also now casts a ray straight down and requires an upward face
+normal, which is what makes a tilted top honestly unwalkable instead of pretending to be floor.
+
+## State
+
+Tests 2008 checks 0 failures, and the tactics, combat, bomb-flow and net checks pass, so
+movement is unchanged. Frame cost is unchanged: cpu_submit p50 7.98 ms against 7.98 - 8.05
+before. The bots' own update rose from 0.047 to 0.074 ms because every box query now pays the
+frame transform; the broadphase next is what repays that.
+
+Still to do: the broadphase grid with its cost measured separately from the narrowphase,
+rotated geometry where the map needs it, and the new tests - rotated walls, corners, narrow
+passages, capsule movement, raycasts, floor detection, high-speed collisions.
