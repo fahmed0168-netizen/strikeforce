@@ -175,6 +175,17 @@ bool GameApp::initialize(const AppOptions& options) {
                                             : m_characterLineup ? kLineupCount : kBotCount);
         }
 
+        // A seed makes a headless run repeatable, and a batch of seeds is the only
+        // way a rate means anything: the bots' choices, the random walkable points
+        // and the plan's jitter all come from these two generators.
+        if (options.seed != 0u) {
+            m_randomState = options.seed;
+            for (std::size_t i = 0; i < m_bots.size(); ++i) {
+                m_bots[i].setRandomSeed(options.seed * 2654435761u + static_cast<unsigned int>(i) + 1u);
+            }
+            SF_INFO("Seed: %u", options.seed);
+        }
+
         m_bombEntity = m_scene.createEntity("bomb");
         Entity& bomb = m_scene.entity(m_bombEntity);
         bomb.transform.position = glm::vec3(0.0f, -200.0f, 0.0f);

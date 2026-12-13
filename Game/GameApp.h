@@ -81,6 +81,9 @@ struct AppOptions {
     bool netCheck = false;
     /// Headless: the tactical behaviours that are about judgement, not aim.
     bool tacticsCheck = false;
+    /// Seeds every random choice the match makes, so a headless run can be
+    /// repeated and a batch can vary. Zero keeps the built-in behaviour.
+    unsigned int seed = 0;
     /// Client side: point the camera at the nearest other player and save a few
     /// frames, so the interpolation can be looked at rather than only asserted.
     bool netWatch = false;

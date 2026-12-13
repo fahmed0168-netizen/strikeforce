@@ -117,6 +117,12 @@ public:
     /// search on the same simulation step.
     void setRepathPhase(float seconds) { m_repathTimer = seconds; }
 
+    /// Makes this bot's own random choices reproducible. Zero is not a seed: it
+    /// leaves the default in place.
+    void setRandomSeed(unsigned int seed) {
+        if (seed != 0u) m_randomState = seed;
+    }
+
     /// A teammate saw an enemy here. The bot turns to cover that spot and holds
     /// the angle, without being told to walk anywhere: what it does with its feet
     /// is still its own decision.
