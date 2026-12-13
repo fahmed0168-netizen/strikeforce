@@ -212,8 +212,9 @@ and a mode-aware hint line. Twelve checks in the tactics run cover the logic;
 sf_tests 2114, bomb flow, net check and a 90 s deathmatch sim are clean.
 
 Left for Part B:
-- Match-end screen: `Screen::MatchOver` exists; deathmatch needs a kill table
-  instead of a round score.
+- Match-end screen: done. The clock ends the match, logs the result, switches to
+  the match-over screen, and the panel lists your kills, the winner, the winning
+  kill count and the kills in the match.
 - Weapon pickups placed on the map for deathmatch. Weapon drops already exist
   (`dropWeapon`, `--pickup-flow`), so this is placement plus a respawn timer.
 - Menu row for the mode and a match-duration setting, both persisted. The MATCH
