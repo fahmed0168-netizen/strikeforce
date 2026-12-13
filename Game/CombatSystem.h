@@ -29,6 +29,41 @@ struct TestTarget {
     Aabb headBox() const;
 };
 
+/// A team value no shot treats as friendly. Practice targets are neutral, so
+/// every shot can damage them whoever fires.
+constexpr int kNeutralTeam = -1;
+
+/// One body a shot can hit, described the same way whatever it belongs to: a
+/// practice target, a bot, the player, or a networked player later on. Every
+/// body goes through the same raycast, spread, falloff and head/body rules, so
+/// a bot cannot take different damage from a target standing next to it.
+struct HitTarget {
+    int handle = -1;
+    int team = kNeutralTeam;
+    bool alive = true;
+    glm::vec3 feetPosition{0.0f};
+    /// Body capsule. It stops at the shoulders so a head hit can never also read
+    /// as a body hit.
+    CapsuleShape body;
+    glm::vec3 headCentre{0.0f};
+    float headRadius = 0.15f;
+
+    /// Builds a humanoid from a feet position and a total height. The head sphere
+    /// sits at the top of the body, which is where an eye line and a headshot
+    /// have to agree.
+    static HitTarget humanoid(int handle, int team, bool alive, const glm::vec3& feet, float radius,
+                              float totalHeight, float headRadius = 0.15f);
+};
+
+/// One body struck by one pellet, with the damage the shared rules produced.
+struct TargetHit {
+    int handle = -1;
+    bool headshot = false;
+    float damage = 0.0f;
+    float distance = 0.0f;
+    glm::vec3 point{0.0f};
+};
+
 /// What one trigger pull produced.
 struct ShotOutcome {
     bool fired = false;
@@ -38,6 +73,12 @@ struct ShotOutcome {
     float damage = 0.0f;
     glm::vec3 impactPoint{0.0f};
     int targetIndex = -1;
+    /// Every external body (bot, player, networked player) this trigger pull hit,
+    /// one entry per pellet. The caller applies these to its own entities; the
+    /// damage was already worked out here.
+    std::vector<TargetHit> targetHits;
+    /// A teammate's body stopped at least one pellet, which does no damage.
+    bool friendlyBlocked = false;
 };
 
 /// Central combat system: resolves hitscan shots against the world and the
@@ -49,10 +90,14 @@ public:
     void update(float deltaSeconds, Scene& scene);
 
     /// Resolves one trigger pull. Called once per shot, pellets are handled here.
-    /// lines may be null (the unit tests run without an OpenGL context).
+    /// targets holds every body outside the practice range (bots, players); the
+    /// practice targets are added by this call. A body on the shooter's team
+    /// blocks the pellet and takes no damage. lines may be null (the unit tests
+    /// run without an OpenGL context).
     ShotOutcome resolveShot(const ShotRequest& shot, const glm::vec3& origin,
                             const glm::vec3& direction, const CollisionWorld& world,
-                            LineRenderer* lines);
+                            LineRenderer* lines, const std::vector<HitTarget>& targets = {},
+                            int shooterTeam = kNeutralTeam, bool includePracticeTargets = true);
 
     const std::vector<TestTarget>& targets() const { return m_targets; }
     int kills() const { return m_kills; }
@@ -64,7 +109,8 @@ public:
 
     /// Records a hit that came from outside the practice targets (a bot), so
     /// the hit marker, the damage total and the kill feed stay in one place.
-    void registerExternalHit(float damage, bool killed, const std::string& label);
+    void registerExternalHit(float damage, bool killed, const std::string& label,
+                             bool headshot = false);
     float hitMarkerTimer() const { return m_hitMarker; }
     bool lastHitWasHeadshot() const { return m_lastHitHeadshot; }
     int aliveTargetCount() const;

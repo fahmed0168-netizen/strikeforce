@@ -429,6 +429,7 @@ void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
         shot.damage = m_config.damagePerShot;
         shot.range = m_config.viewDistance;
         shot.team = m_team;
+        shot.shooter = m_shotIndex;
         shots->push_back(shot);
     }
     --m_magazine;
@@ -439,6 +440,9 @@ void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
 void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
                  const std::vector<ActorView>& actors, int selfIndex,
                  std::vector<BotShot>* shots) {
+    // The game's actor list starts with the player, so this bot's own body index
+    // is one below its actor index.
+    m_shotIndex = selfIndex - 1;
     if (m_blindTimer > 0.0f) m_blindTimer = std::max(0.0f, m_blindTimer - deltaSeconds);
     updatePerception(nav, world, actors, selfIndex);
     updateState(deltaSeconds, nav, world, actors);

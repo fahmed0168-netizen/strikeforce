@@ -41,6 +41,9 @@ struct BotShot {
     /// The shooter's team. The game resolves the shot and decides who it hurts,
     /// so a bot can never damage its own side.
     int team = 0;
+    /// The shooter's own body index, so a shot cannot land on the body it left.
+    /// The muzzle sits inside the shooter's own capsule.
+    int shooter = -1;
 };
 
 struct BotConfig {
@@ -144,6 +147,9 @@ private:
     bool withinFov(const glm::vec3& target) const;
     float nextRandom();
 
+    /// This bot's own body index, taken from the actor index the game passes in
+    /// minus the player's slot. A shot carries it so it cannot land on itself.
+    int m_shotIndex = -1;
     glm::vec3 m_objective{0};
     bool m_hasObjective = false;
     BotConfig m_config;

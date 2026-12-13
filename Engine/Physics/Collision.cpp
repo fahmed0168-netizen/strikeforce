@@ -48,6 +48,117 @@ bool capsuleBox(const glm::vec3& feet, const CapsuleShape& shape, const Aabb& bo
 
 } // namespace
 
+float rayToCapsuleDistance(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+                           const glm::vec3& feet, const CapsuleShape& shape, float* outRayT) {
+    const glm::vec3 s0(feet.x, shape.segmentMinY(feet.y), feet.z);
+    const glm::vec3 s1(feet.x, shape.segmentMaxY(feet.y), feet.z);
+    const glm::vec3 u = direction * maxDistance;
+    const glm::vec3 v = s1 - s0;
+    const glm::vec3 w = origin - s0;
+    const float a = glm::dot(u, u);
+    const float b = glm::dot(u, v);
+    const float c = glm::dot(v, v);
+    const float d = glm::dot(u, w);
+    const float e = glm::dot(v, w);
+    const float denominator = a * c - b * b;
+    float sNumerator = 0.0f;
+    float sDenominator = denominator;
+    float tNumerator = 0.0f;
+    float tDenominator = denominator;
+    if (denominator < 1e-6f) {
+        sNumerator = 0.0f;
+        sDenominator = 1.0f;
+        tNumerator = e;
+        tDenominator = c;
+    } else {
+        sNumerator = b * e - c * d;
+        tNumerator = a * e - b * d;
+        if (sNumerator < 0.0f) {
+            sNumerator = 0.0f;
+            tNumerator = e;
+            tDenominator = c;
+        } else if (sNumerator > sDenominator) {
+            sNumerator = sDenominator;
+            tNumerator = e + b;
+            tDenominator = c;
+        }
+    }
+    if (tNumerator < 0.0f) {
+        tNumerator = 0.0f;
+        if (-d < 0.0f) {
+            sNumerator = 0.0f;
+        } else if (-d > a) {
+            sNumerator = sDenominator;
+        } else {
+            sNumerator = -d;
+            sDenominator = a;
+        }
+    } else if (tNumerator > tDenominator) {
+        tNumerator = tDenominator;
+        if (-d + b < 0.0f) {
+            sNumerator = 0.0f;
+        } else if (-d + b > a) {
+            sNumerator = sDenominator;
+        } else {
+            sNumerator = -d + b;
+            sDenominator = a;
+        }
+    }
+    const float sClosest = std::fabs(sNumerator) < 1e-6f ? 0.0f : sNumerator / sDenominator;
+    const float tClosest = std::fabs(tNumerator) < 1e-6f ? 0.0f : tNumerator / tDenominator;
+    const glm::vec3 pointOnRay = origin + u * sClosest;
+    const glm::vec3 pointOnSegment = s0 + v * tClosest;
+    const float axisDistance = glm::length(pointOnRay - pointOnSegment);
+    if (outRayT) {
+        // Report where the ray enters the capsule, not where it comes closest to
+        // the axis: hitscan damage falls off with the distance the bullet
+        // travelled, and a point inside the body is not where it landed.
+        float distance = sClosest * maxDistance;
+        if (axisDistance <= shape.radius) {
+            distance -= std::sqrt(std::max(shape.radius * shape.radius - axisDistance * axisDistance,
+                                           0.0f));
+        }
+        *outRayT = std::max(distance, 0.0f);
+    }
+    return axisDistance;
+}
+
+bool raySphere(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+               const glm::vec3& centre, float radius, float* outDistance) {
+    const glm::vec3 dir = glm::normalize(direction);
+    const glm::vec3 offset = origin - centre;
+    const float b = glm::dot(offset, dir);
+    const float c = glm::dot(offset, offset) - radius * radius;
+    if (c > 0.0f && b > 0.0f) return false;
+    const float discriminant = b * b - c;
+    if (discriminant < 0.0f) return false;
+    float distance = -b - std::sqrt(discriminant);
+    if (distance < 0.0f) distance = 0.0f;
+    if (distance > maxDistance) return false;
+    if (outDistance) *outDistance = distance;
+    return true;
+}
+
+bool rayBox(const glm::vec3& origin, const glm::vec3& direction, float maxDistance, const Aabb& box,
+            float* outDistance) {
+    float tMin = 0.0f;
+    float tMax = maxDistance;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (std::fabs(direction[axis]) < 1e-8f) {
+            if (origin[axis] < box.min[axis] || origin[axis] > box.max[axis]) return false;
+            continue;
+        }
+        float t1 = (box.min[axis] - origin[axis]) / direction[axis];
+        float t2 = (box.max[axis] - origin[axis]) / direction[axis];
+        if (t1 > t2) std::swap(t1, t2);
+        tMin = std::max(tMin, t1);
+        tMax = std::min(tMax, t2);
+        if (tMin > tMax) return false;
+    }
+    if (outDistance) *outDistance = tMin;
+    return true;
+}
+
 void CollisionWorld::clear() { m_boxes.clear(); }
 
 void CollisionWorld::addBox(const Aabb& box) { m_boxes.push_back(box); }

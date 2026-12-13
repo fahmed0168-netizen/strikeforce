@@ -26,6 +26,22 @@ struct CapsuleShape {
     float segmentMaxY(float feetY) const { return feetY + height - radius; }
 };
 
+/// Closest distance between a ray and a vertical capsule, plus where along the
+/// ray that happens. Bots, the player and the combat system share this one test,
+/// so a hit means the same thing whichever direction a shot travels.
+float rayToCapsuleDistance(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+                           const glm::vec3& feet, const CapsuleShape& shape, float* outRayT);
+
+/// Ray against a sphere. outDistance is the distance along direction to the
+/// nearest intersection, in metres.
+bool raySphere(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+               const glm::vec3& centre, float radius, float* outDistance);
+
+/// Ray against an axis aligned box. outDistance is the distance along direction
+/// to the entry point, in metres.
+bool rayBox(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
+            const Aabb& box, float* outDistance);
+
 /// Result of a ray query.
 struct RayHit {
     bool hit = false;

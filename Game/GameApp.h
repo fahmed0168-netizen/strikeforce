@@ -69,6 +69,7 @@ struct AppOptions {
     bool pickupFlow = false;
     /// Runs the one-on-one duel table at every difficulty, headless.
     bool duelCheck = false;
+    bool combatCheck = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// How hard the bots play, from the command line for checks.
@@ -189,6 +190,14 @@ private:
     /// One bot against a player who stands in the open and does not shoot back,
     /// at each difficulty, so a level is a row of numbers and not an opinion.
     int runDuelCheck(double seconds);
+
+    /// One player trigger pull: builds the body list from the bots, resolves the
+    /// shot through the shared combat system and applies the hits. The live
+    /// trigger and --combat-check both come through here.
+    ShotOutcome firePlayerShot(const ShotRequest& shot);
+
+    /// Headless check: one bot in an open lane, shot through firePlayerShot.
+    int runCombatCheck();
     void updateGrenades(float stepSeconds);
     void drawSmoke();
     void updateRound(float stepSeconds);

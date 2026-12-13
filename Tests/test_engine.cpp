@@ -1,5 +1,6 @@
 // Headless unit tests for the engine systems that do not need an OpenGL context.
 // Run after every change: ./sf_tests
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -1227,6 +1228,165 @@ void testCombatWallBlocksShots() {
     CHECK(combat.hits() == 0);
 }
 
+// Phase 1 of the master spec: every body a shot can reach is resolved by one
+// set of rules. These tests exist so a bot can never quietly go back to taking
+// different damage from a practice target standing at the same range.
+void testCombatSharedRulesForEveryBody() {
+    sf::Scene scene;
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-50.0f, -1.0f, -50.0f, 50.0f, 0.0f, 50.0f));
+
+    sf::ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 1;
+    shot.spreadDegrees = 0.0f;
+    shot.damage = 40.0f;
+    shot.headshotMultiplier = 3.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 5.0f;
+    shot.falloffEnd = 45.0f;
+    shot.falloffMin = 0.5f;
+
+    // A practice target and a bot body at the same range, each shot on its own.
+    sf::CombatSystem onTarget;
+    onTarget.buildTargets(scene, 0, 0, {glm::vec3(0.0f, 0.0f, 0.0f)});
+    const sf::ShotOutcome targetBody =
+        onTarget.resolveShot(shot, glm::vec3(0.0f, 1.0f, 20.0f), glm::vec3(0.0f, 0.0f, -1.0f),
+                             world, nullptr);
+
+    sf::CombatSystem onBot;
+    std::vector<sf::HitTarget> bodies;
+    bodies.push_back(sf::HitTarget::humanoid(7, 1, true, glm::vec3(0.0f, 0.0f, 0.0f), 0.35f, 1.80f));
+    const sf::ShotOutcome botBody =
+        onBot.resolveShot(shot, glm::vec3(0.0f, 1.0f, 20.0f), glm::vec3(0.0f, 0.0f, -1.0f), world,
+                          nullptr, bodies, 0, false);
+
+    CHECK(targetBody.hitTarget);
+    CHECK(botBody.hitTarget);
+    CHECK(botBody.targetHits.size() == 1);
+    if (botBody.targetHits.size() == 1) {
+        CHECK(botBody.targetHits[0].handle == 7);
+        CHECK(!botBody.targetHits[0].headshot);
+        // Same rules, so the same falloff curve: the damage has to be the curve
+        // evaluated at the distance the resolver reported. A box target and a
+        // capsule body have slightly different surfaces, which is the only
+        // reason the two numbers are not identical to the last digit.
+        const float span = shot.falloffEnd - shot.falloffStart;
+        const float t = std::clamp((botBody.targetHits[0].distance - shot.falloffStart) / span,
+                                   0.0f, 1.0f);
+        const float expected = shot.damage * (1.0f + (shot.falloffMin - 1.0f) * t);
+        CHECK_NEAR(botBody.targetHits[0].damage, expected, 1e-2);
+        CHECK_NEAR(botBody.targetHits[0].damage, targetBody.damage, 1.0f);
+    }
+
+    // The same falloff must reach a bot: further away hurts less.
+    sf::CombatSystem far;
+    const sf::ShotOutcome botFar =
+        far.resolveShot(shot, glm::vec3(0.0f, 1.0f, 40.0f), glm::vec3(0.0f, 0.0f, -1.0f), world,
+                        nullptr, bodies, 0, false);
+    CHECK(botFar.targetHits.size() == 1);
+    if (botFar.targetHits.size() == 1) {
+        CHECK(botFar.targetHits[0].damage < botBody.targetHits[0].damage);
+    }
+
+    // A head shot on a bot body takes the head multiplier, like a target does.
+    sf::CombatSystem onHead;
+    const sf::ShotOutcome botHead =
+        onHead.resolveShot(shot, glm::vec3(0.0f, 1.65f, 20.0f), glm::vec3(0.0f, 0.0f, -1.0f), world,
+                           nullptr, bodies, 0, false);
+    CHECK(botHead.targetHits.size() == 1);
+    if (botHead.targetHits.size() == 1) {
+        CHECK(botHead.targetHits[0].headshot);
+        CHECK_NEAR(botHead.targetHits[0].damage,
+                   botBody.targetHits[0].damage * shot.headshotMultiplier, 1.0f);
+    }
+}
+
+void testCombatFriendlyFireAndNearestBody() {
+    sf::Scene scene;
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-50.0f, -1.0f, -50.0f, 50.0f, 0.0f, 50.0f));
+    sf::CombatSystem combat;
+
+    sf::ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 1;
+    shot.damage = 30.0f;
+    shot.headshotMultiplier = 2.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 100.0f;
+    shot.falloffEnd = 100.0f;
+    shot.falloffMin = 1.0f;
+
+    // A teammate in front of an enemy: the shot stops on the teammate and does
+    // nothing to either of them.
+    std::vector<sf::HitTarget> bodies;
+    bodies.push_back(sf::HitTarget::humanoid(0, 1, true, glm::vec3(0.0f, 0.0f, 4.0f), 0.35f, 1.80f));
+    bodies.push_back(sf::HitTarget::humanoid(1, 1, true, glm::vec3(0.0f, 0.0f, 0.0f), 0.35f, 1.80f));
+    const sf::ShotOutcome friendly =
+        combat.resolveShot(shot, glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f, 0.0f, -1.0f), world,
+                           nullptr, bodies, 1, false);
+    CHECK(friendly.friendlyBlocked);
+    CHECK(friendly.targetHits.empty());
+    CHECK(!friendly.hitTarget);
+
+    // Nearest wins: a bot in front of a practice target takes the shot, not the
+    // target behind it.
+    sf::CombatSystem mixed;
+    mixed.buildTargets(scene, 0, 0, {glm::vec3(0.0f, 0.0f, 0.0f)});
+    std::vector<sf::HitTarget> front;
+    front.push_back(sf::HitTarget::humanoid(3, 1, true, glm::vec3(0.0f, 0.0f, 4.0f), 0.35f, 1.80f));
+    const sf::ShotOutcome nearest =
+        mixed.resolveShot(shot, glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f, 0.0f, -1.0f), world,
+                          nullptr, front, 0, true);
+    CHECK(nearest.targetHits.size() == 1);
+    CHECK(nearest.targetIndex == -1);
+    CHECK(mixed.hits() == 0);
+    CHECK_NEAR(mixed.targets()[0].health, 100.0f, 1e-3);
+
+    // A wall still stops the pellet before it reaches a bot body.
+    sf::CollisionWorld walled;
+    walled.addBox(makeBox(-50.0f, -1.0f, -50.0f, 50.0f, 0.0f, 50.0f));
+    walled.addBox(makeBox(-5.0f, 0.0f, 6.0f, 5.0f, 4.0f, 7.0f));
+    sf::CombatSystem behindWall;
+    const sf::ShotOutcome blocked =
+        behindWall.resolveShot(shot, glm::vec3(0.0f, 1.0f, 10.0f), glm::vec3(0.0f, 0.0f, -1.0f),
+                               walled, nullptr, front, 0, false);
+    CHECK(blocked.targetHits.empty());
+    CHECK(!blocked.hitTarget);
+}
+
+void testCombatShotgunPelletsReachABot() {
+    // The old bot path applied one flat damage per trigger pull, so a shotgun
+    // hit a bot once and a practice target eight times. A pellet count above one
+    // has to produce more than one hit on a body.
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-50.0f, -1.0f, -50.0f, 50.0f, 0.0f, 50.0f));
+    sf::CombatSystem combat;
+
+    sf::ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 8;
+    shot.spreadDegrees = 1.5f;
+    shot.damage = 12.0f;
+    shot.headshotMultiplier = 1.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 100.0f;
+    shot.falloffEnd = 100.0f;
+    shot.falloffMin = 1.0f;
+
+    std::vector<sf::HitTarget> bodies;
+    bodies.push_back(sf::HitTarget::humanoid(0, 1, true, glm::vec3(0.0f, 0.0f, 0.0f), 0.35f, 1.80f));
+    const sf::ShotOutcome outcome =
+        combat.resolveShot(shot, glm::vec3(0.0f, 1.0f, 6.0f), glm::vec3(0.0f, 0.0f, -1.0f), world,
+                           nullptr, bodies, 0, false);
+    CHECK(outcome.targetHits.size() > 1);
+    float total = 0.0f;
+    for (const sf::TargetHit& hit : outcome.targetHits) total += hit.damage;
+    CHECK_NEAR(outcome.damage, total, 1e-3);
+    CHECK(total > shot.damage);
+}
+
 void testArsenalSpreadGrowsWithSpeed() {
     sf::WeaponDatabase database;
     std::string error;
@@ -1847,6 +2007,9 @@ int main() {
     testBotCannotSeeThroughSmokeAndGoesBlind();
     testCombatHitscan();
     testCombatWallBlocksShots();
+    testCombatSharedRulesForEveryBody();
+    testCombatFriendlyFireAndNearestBody();
+    testCombatShotgunPelletsReachABot();
     testArsenalSpreadGrowsWithSpeed();
 
     testJsonParser();

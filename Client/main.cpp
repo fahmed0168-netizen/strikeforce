@@ -92,6 +92,8 @@ int main(int argc, char** argv) {
             options.pickupFlow = true;
         } else if (argument == "--duel-check") {
             options.duelCheck = true;
+        } else if (argument == "--combat-check") {
+            options.combatCheck = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;

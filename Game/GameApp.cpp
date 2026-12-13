@@ -21,73 +21,6 @@
 namespace sf {
 namespace {
 
-/// Closest distance between a ray and a vertical capsule, plus where along the
-/// ray that happens. Bots and the player use the same test, so a hit means the
-/// same thing in both directions.
-float rayToCapsuleDistance(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
-                           const glm::vec3& feet, const CapsuleShape& shape, float* outRayT) {
-    const glm::vec3 s0(feet.x, shape.segmentMinY(feet.y), feet.z);
-    const glm::vec3 s1(feet.x, shape.segmentMaxY(feet.y), feet.z);
-    const glm::vec3 u = direction * maxDistance;
-    const glm::vec3 v = s1 - s0;
-    const glm::vec3 w = origin - s0;
-    const float a = glm::dot(u, u);
-    const float b = glm::dot(u, v);
-    const float c = glm::dot(v, v);
-    const float d = glm::dot(u, w);
-    const float e = glm::dot(v, w);
-    const float denominator = a * c - b * b;
-    float sNumerator = 0.0f;
-    float sDenominator = denominator;
-    float tNumerator = 0.0f;
-    float tDenominator = denominator;
-    if (denominator < 1e-6f) {
-        sNumerator = 0.0f;
-        sDenominator = 1.0f;
-        tNumerator = e;
-        tDenominator = c;
-    } else {
-        sNumerator = b * e - c * d;
-        tNumerator = a * e - b * d;
-        if (sNumerator < 0.0f) {
-            sNumerator = 0.0f;
-            tNumerator = e;
-            tDenominator = c;
-        } else if (sNumerator > sDenominator) {
-            sNumerator = sDenominator;
-            tNumerator = e + b;
-            tDenominator = c;
-        }
-    }
-    if (tNumerator < 0.0f) {
-        tNumerator = 0.0f;
-        if (-d < 0.0f) {
-            sNumerator = 0.0f;
-        } else if (-d > a) {
-            sNumerator = sDenominator;
-        } else {
-            sNumerator = -d;
-            sDenominator = a;
-        }
-    } else if (tNumerator > tDenominator) {
-        tNumerator = tDenominator;
-        if (-d + b < 0.0f) {
-            sNumerator = 0.0f;
-        } else if (-d + b > a) {
-            sNumerator = sDenominator;
-        } else {
-            sNumerator = -d + b;
-            sDenominator = a;
-        }
-    }
-    const float sClosest = std::fabs(sNumerator) < 1e-6f ? 0.0f : sNumerator / sDenominator;
-    const float tClosest = std::fabs(tNumerator) < 1e-6f ? 0.0f : tNumerator / tDenominator;
-    const glm::vec3 pointOnRay = origin + u * sClosest;
-    const glm::vec3 pointOnSegment = s0 + v * tClosest;
-    if (outRayT) *outRayT = sClosest * maxDistance;
-    return glm::length(pointOnRay - pointOnSegment);
-}
-
 constexpr float kMinSensitivity = 0.05f;
 constexpr float kMaxSensitivity = 2.0f;
 constexpr float kMinFieldOfView = 60.0f;
@@ -120,6 +53,9 @@ constexpr int kLineupCount = 14;
 constexpr int kPlayerTeam = 0;
 #endif
 constexpr int kMaxMatchBots = 9;
+/// Handle the shot resolver reports when a bot's bullet reaches the player.
+/// Bots report their own index, so the player needs a value none of them use.
+constexpr int kPlayerHitHandle = -2;
 
 std::string formatFloat(float value, int decimals = 1) {
     char buffer[64];
@@ -855,53 +791,7 @@ void GameApp::simulate(double stepSeconds) {
     ShotRequest shot;
     bool dryFire = false;
     if (roundLive && m_arsenal.updateTrigger(triggerHeld, triggerPressed, horizontalSpeed, &shot, &dryFire)) {
-        const float yawRadians = radiansf(m_player.yaw());
-        const float pitchRadians = radiansf(m_player.pitch());
-        const glm::vec3 forward(std::cos(yawRadians) * std::cos(pitchRadians),
-                                std::sin(pitchRadians),
-                                std::sin(yawRadians) * std::cos(pitchRadians));
-        const glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f)));
-        const glm::vec3 muzzleOffset = CombatSystem::muzzleOffsetFromEye();
-        const glm::vec3 muzzle =
-            m_player.eyePosition() + right * muzzleOffset.x + glm::vec3(0.0f, muzzleOffset.y, 0.0f);
-
-        const ShotOutcome outcome = m_combat.resolveShot(shot, muzzle, forward, m_world, &m_lines);
-
-        // Bots take hits on the same ray the practice targets use. Whichever is
-        // nearer wins, so a bot behind a target cannot be shot through it.
-        if (m_nav.valid()) {
-            float nearest = outcome.hitTarget ? glm::length(outcome.impactPoint - muzzle) : shot.range;
-            int nearestBot = -1;
-            for (size_t i = 0; i < m_bots.size(); ++i) {
-                if (!m_bots[i].alive()) continue;
-                float rayT = 0.0f;
-                const float distance = rayToCapsuleDistance(muzzle, forward, nearest, m_bots[i].feetPosition(),
-                                                            m_bots[i].capsule(), &rayT);
-                if (distance <= m_bots[i].capsule().radius && rayT < nearest) {
-                    nearest = rayT;
-                    nearestBot = static_cast<int>(i);
-                }
-            }
-            if (nearestBot >= 0) {
-                RayHit worldHit;
-                const bool blocked = m_world.raycast(muzzle, forward, nearest, &worldHit);
-                if (!blocked) {
-                    Bot& bot = m_bots[static_cast<size_t>(nearestBot)];
-                    const float damage = shot.damage;
-                    if (bot.team() != playerRole()) {
-                        const bool killed = bot.applyDamage(damage);
-                        m_botHitTimer = 0.16f;
-                        m_combat.registerExternalHit(damage, killed, "BOT");
-                        m_audio.play(killed ? SoundId::KillMarker : SoundId::HitMarker, 0.8f);
-                        if (killed) {
-                            ++m_botKills;
-                            m_playerMoney = m_economy.awardKill(playerRole(), m_playerMoney, false);
-                            SF_INFO("Bot down, %d bot kills, $%d", m_botKills, m_playerMoney);
-                        }
-                    }
-                }
-            }
-        }
+        firePlayerShot(shot);
 
         m_muzzleFlash = m_arsenal.current().id == "knife" ? 0.0f : 0.055f;
         const float shotVolume = 0.80f + 0.11f * Arsenal::nextRandom(&m_randomState);
@@ -2559,41 +2449,59 @@ void GameApp::resolveBotShots(float stepSeconds) {
     (void)stepSeconds;
     for (const BotShot& shot : m_botShots) {
         ++m_botShotsFired;
-        float nearest = shot.range;
-        RayHit worldHit;
-        if (m_world.raycast(shot.origin, shot.direction, shot.range, &worldHit)) {
-            nearest = worldHit.distance;
-        }
 
-        // The player, if they are on the other team.
-        if (m_playerAlive && playerRole() != shot.team) {
-            float rayT = 0.0f;
-            const float distance = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
-                                                        m_player.feetPosition(), m_player.capsule(),
-                                                        &rayT);
-            if (distance <= m_player.capsule().radius && rayT <= nearest) {
-                nearest = rayT;
-                ++m_botShotsOnPlayer;
-                m_botDamageToPlayer += shot.damage;
-                damagePlayer(shot.damage, shot.origin);
-            }
+        // A bot's shot goes through the same resolver the player's does: same
+        // raycast, same head and body hitboxes, same friendly-fire rule. Only the
+        // numbers differ, because a bot's aim error already stands in for spread.
+        std::vector<HitTarget> bodies;
+        bodies.reserve(m_bots.size() + 1);
+        if (m_playerAlive) {
+            bodies.push_back(HitTarget::humanoid(kPlayerHitHandle, playerRole(), true,
+                                                 m_player.feetPosition(),
+                                                 m_player.capsule().radius,
+                                                 m_player.capsule().height));
         }
-
-        // Other bots. A shot never hurts the shooter's own team.
         for (size_t i = 0; i < m_bots.size(); ++i) {
-            Bot& bot = m_bots[i];
-            if (!bot.alive() || bot.team() == shot.team) continue;
-            float rayT = 0.0f;
-            const float distance = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
-                                                        bot.feetPosition(), bot.capsule(), &rayT);
-            if (distance <= bot.capsule().radius && rayT <= nearest) {
-                nearest = rayT;
-                const bool killed = bot.applyDamage(shot.damage);
-                if (killed) {
-                    SF_INFO("Bot %zu down (%s)", i, bot.team() != playerRole() ? "enemy" : "ally");
-                    if (i < m_botWeaponIds.size() && !m_botWeaponIds[i].empty()) {
-                        dropWeapon(m_botWeaponIds[i], bot.feetPosition(), 30);
-                    }
+            if (!m_bots[i].alive()) continue;
+            // The muzzle sits inside the shooter's own capsule, so the shooter
+            // must not be a body its own shot can reach.
+            if (static_cast<int>(i) == shot.shooter) continue;
+            bodies.push_back(HitTarget::humanoid(static_cast<int>(i), m_bots[i].team(), true,
+                                                 m_bots[i].feetPosition(),
+                                                 m_bots[i].config().bodyRadius,
+                                                 m_bots[i].config().bodyHeight));
+        }
+
+        ShotRequest request;
+        request.fired = true;
+        request.pellets = 1;
+        request.damage = shot.damage;
+        request.headshotMultiplier = 1.0f;
+        request.range = shot.range;
+        request.falloffStart = shot.range;
+        request.falloffEnd = shot.range;
+        request.falloffMin = 1.0f;
+
+        const ShotOutcome outcome = m_combat.resolveShot(request, shot.origin, shot.direction,
+                                                         m_world, nullptr, bodies, shot.team, false);
+
+        for (const TargetHit& hit : outcome.targetHits) {
+            if (hit.handle == kPlayerHitHandle) {
+                ++m_botShotsOnPlayer;
+                m_botDamageToPlayer += hit.damage;
+                damagePlayer(hit.damage, shot.origin);
+                continue;
+            }
+            if (hit.handle < 0 || static_cast<size_t>(hit.handle) >= m_bots.size()) continue;
+            Bot& bot = m_bots[static_cast<size_t>(hit.handle)];
+            if (!bot.alive()) continue;
+            const bool killed = bot.applyDamage(hit.damage);
+            if (killed) {
+                SF_INFO("Bot %d down (%s)", hit.handle,
+                        bot.team() != playerRole() ? "enemy" : "ally");
+                if (static_cast<size_t>(hit.handle) < m_botWeaponIds.size() &&
+                    !m_botWeaponIds[static_cast<size_t>(hit.handle)].empty()) {
+                    dropWeapon(m_botWeaponIds[static_cast<size_t>(hit.handle)], bot.feetPosition(), 30);
                 }
             }
         }
@@ -2606,8 +2514,7 @@ void GameApp::resolveBotShots(float stepSeconds) {
                        0.92f + 0.1f * static_cast<float>(m_randomState % 5) / 5.0f);
 
         if (m_showDebugOverlay) {
-            m_lines.addLine(shot.origin, shot.origin + shot.direction * nearest,
-                            glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
+            m_lines.addLine(shot.origin, outcome.impactPoint, glm::vec4(1.0f, 0.72f, 0.36f, 0.5f));
         }
     }
 }
@@ -3680,6 +3587,165 @@ int GameApp::runAudioProbe() {
     return failures;
 }
 
+ShotOutcome GameApp::firePlayerShot(const ShotRequest& shot) {
+    const float yawRadians = radiansf(m_player.yaw());
+    const float pitchRadians = radiansf(m_player.pitch());
+    const glm::vec3 forward(std::cos(yawRadians) * std::cos(pitchRadians), std::sin(pitchRadians),
+                            std::sin(yawRadians) * std::cos(pitchRadians));
+    glm::vec3 right = glm::cross(forward, glm::vec3(0.0f, 1.0f, 0.0f));
+    if (glm::dot(right, right) < 1e-6f) right = glm::cross(forward, glm::vec3(1.0f, 0.0f, 0.0f));
+    right = glm::normalize(right);
+    const glm::vec3 muzzleOffset = CombatSystem::muzzleOffsetFromEye();
+    const glm::vec3 muzzle =
+        m_player.eyePosition() + right * muzzleOffset.x + glm::vec3(0.0f, muzzleOffset.y, 0.0f);
+
+    // Every body the shot can hit goes into one list, so a bot takes exactly the
+    // damage a practice target at the same range would.
+    std::vector<HitTarget> bodies;
+    bodies.reserve(m_bots.size());
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        if (!m_bots[i].alive()) continue;
+        bodies.push_back(HitTarget::humanoid(static_cast<int>(i), m_bots[i].team(), true,
+                                             m_bots[i].feetPosition(),
+                                             m_bots[i].config().bodyRadius,
+                                             m_bots[i].config().bodyHeight));
+    }
+    const ShotOutcome outcome =
+        m_combat.resolveShot(shot, muzzle, forward, m_world, &m_lines, bodies, playerRole(), true);
+
+    for (const TargetHit& hit : outcome.targetHits) {
+        if (hit.handle < 0 || static_cast<size_t>(hit.handle) >= m_bots.size()) continue;
+        Bot& bot = m_bots[static_cast<size_t>(hit.handle)];
+        if (!bot.alive()) continue;
+        const bool killed = bot.applyDamage(hit.damage);
+        m_botHitTimer = 0.16f;
+        m_combat.registerExternalHit(hit.damage, killed, "BOT", hit.headshot);
+        m_audio.play(killed ? SoundId::KillMarker : SoundId::HitMarker, 0.8f);
+        if (killed) {
+            ++m_botKills;
+            m_playerMoney = m_economy.awardKill(playerRole(), m_playerMoney, false);
+            SF_INFO("Bot down (%s), %d bot kills, $%d", hit.headshot ? "headshot" : "body hit",
+                    m_botKills, m_playerMoney);
+        }
+    }
+    return outcome;
+}
+
+int GameApp::runCombatCheck() {
+    // Headless: one bot in an open lane, shot through the same path the trigger
+    // uses. The unit tests cover the resolver; this covers the wiring, so a bot
+    // cannot go back to taking flat damage the resolver never produced.
+    const glm::vec3 stand = m_player.feetPosition();
+    glm::vec3 spot(0.0f);
+    bool foundSpot = false;
+    for (int attempt = 0; attempt < 24 && !foundSpot; ++attempt) {
+        const float yaw = static_cast<float>(attempt) * 15.0f;
+        const glm::vec3 forward = viewForward(yaw, -4.0f);
+        glm::vec3 flat(forward.x, 0.0f, forward.z);
+        if (glm::length(flat) < 1e-3f) continue;
+        flat = glm::normalize(flat);
+        const glm::vec3 candidate = m_nav.nearestWalkable(stand + flat * 10.0f);
+        const glm::vec3 from = stand + glm::vec3(0.0f, 1.62f, 0.0f);
+        const glm::vec3 to = candidate + glm::vec3(0.0f, 1.30f, 0.0f);
+        const glm::vec3 delta = to - from;
+        const float distance = glm::length(delta);
+        if (distance < 6.0f) continue;
+        RayHit hit;
+        if (m_world.raycast(from, delta / distance, distance, &hit)) continue;
+        spot = candidate;
+        foundSpot = true;
+    }
+    if (!foundSpot) {
+        SF_INFO("COMBAT_CHECK_FAIL no open lane");
+        return 1;
+    }
+
+    const auto aimAt = [&](const glm::vec3& point) {
+        const glm::vec3 delta = point - m_player.eyePosition();
+        const float flat = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+        m_player.setViewAngles(degreesf(std::atan2(delta.z, delta.x)),
+                               degreesf(std::atan2(delta.y, flat)));
+    };
+
+    int failures = 0;
+    Bot bot;
+    bot.configure(difficultyConfig(Difficulty::Regular));
+    bot.setTeam(1);
+    bot.spawn(spot, 0.0f);
+    m_bots.clear();
+    m_bots.push_back(bot);
+
+    ShotRequest shot;
+    shot.fired = true;
+    shot.pellets = 1;
+    shot.damage = 25.0f;
+    shot.headshotMultiplier = 4.0f;
+    shot.range = 100.0f;
+    shot.falloffStart = 100.0f;
+    shot.falloffEnd = 100.0f;
+    shot.falloffMin = 1.0f;
+
+    aimAt(spot + glm::vec3(0.0f, 1.0f, 0.0f));
+    const float beforeBody = m_bots[0].health();
+    const ShotOutcome body = firePlayerShot(shot);
+    const float bodyDrop = beforeBody - m_bots[0].health();
+    SF_INFO("COMBAT_CHECK body hits=%zu damage=%.1f healthDrop=%.1f", body.targetHits.size(),
+            body.damage, bodyDrop);
+    if (body.targetHits.size() != 1 || std::fabs(bodyDrop - 25.0f) > 0.01f) {
+        SF_INFO("COMBAT_CHECK_FAIL a body shot must land once for its full damage");
+        ++failures;
+    }
+    if (body.headshot) {
+        SF_INFO("COMBAT_CHECK_FAIL a chest shot read as a headshot");
+        ++failures;
+    }
+
+    m_bots[0].spawn(spot, 0.0f);
+    aimAt(spot + glm::vec3(0.0f, 1.65f, 0.0f));
+    const ShotOutcome head = firePlayerShot(shot);
+    const bool headFlag = !head.targetHits.empty() && head.targetHits[0].headshot;
+    SF_INFO("COMBAT_CHECK head hits=%zu headshot=%d damage=%.1f", head.targetHits.size(),
+            headFlag ? 1 : 0, head.damage);
+    if (!headFlag || std::fabs(head.damage - 100.0f) > 0.01f) {
+        SF_INFO("COMBAT_CHECK_FAIL a head shot must take the head multiplier");
+        ++failures;
+    }
+
+    // A shotgun blast at this range has to put more than one pellet into the body.
+    m_bots[0].spawn(spot, 0.0f);
+    aimAt(spot + glm::vec3(0.0f, 1.0f, 0.0f));
+    ShotRequest blast = shot;
+    blast.pellets = 8;
+    blast.spreadDegrees = 1.2f;
+    blast.damage = 6.0f;
+    blast.headshotMultiplier = 1.0f;
+    const ShotOutcome pellets = firePlayerShot(blast);
+    SF_INFO("COMBAT_CHECK shotgun pellets=%zu damage=%.1f", pellets.targetHits.size(),
+            pellets.damage);
+    if (pellets.targetHits.size() < 2) {
+        SF_INFO("COMBAT_CHECK_FAIL the shotgun reached a bot with a single pellet");
+        ++failures;
+    }
+
+    // A teammate in the line takes no damage from the player's shot.
+    m_bots[0].spawn(spot, 0.0f);
+    m_bots[0].setTeam(playerRole());
+    aimAt(spot + glm::vec3(0.0f, 1.0f, 0.0f));
+    const float beforeFriendly = m_bots[0].health();
+    const ShotOutcome friendly = firePlayerShot(shot);
+    const float friendlyDrop = beforeFriendly - m_bots[0].health();
+    SF_INFO("COMBAT_CHECK friendly hits=%zu healthDrop=%.1f blocked=%d", friendly.targetHits.size(),
+            friendlyDrop, friendly.friendlyBlocked ? 1 : 0);
+    if (friendlyDrop > 0.01f || !friendly.targetHits.empty()) {
+        SF_INFO("COMBAT_CHECK_FAIL a teammate took damage from the player's shot");
+        ++failures;
+    }
+
+    m_bots.clear();
+    SF_INFO("COMBAT_CHECK_RESULT failures=%d", failures);
+    return failures;
+}
+
 int GameApp::runDuelCheck(double seconds) {
     // A fixed duel: the player stands in the open, does not move and does not
     // shoot back, and one enemy bot starts 20 m away. Same ground, same seed,
@@ -3741,17 +3807,28 @@ int GameApp::runDuelCheck(double seconds) {
             for (const BotShot& shot : shots) {
                 ++shotsFired;
                 if (firstShot < 0.0f) firstShot = elapsed;
-                RayHit worldHit;
-                float nearest = shot.range;
-                if (m_world.raycast(shot.origin, shot.direction, shot.range, &worldHit)) {
-                    nearest = worldHit.distance;
-                }
-                float rayT = 0.0f;
-                const float miss = rayToCapsuleDistance(shot.origin, shot.direction, nearest,
-                                                        stand, m_player.capsule(), &rayT);
-                if (miss <= m_player.capsule().radius && rayT <= nearest) {
+                // The same resolver the live game uses, so this table measures
+                // real combat rather than a second copy of the hit test.
+                std::vector<HitTarget> bodies;
+                bodies.push_back(HitTarget::humanoid(kPlayerHitHandle, 0, true, stand,
+                                                     m_player.capsule().radius,
+                                                     m_player.capsule().height));
+                ShotRequest request;
+                request.fired = true;
+                request.pellets = 1;
+                request.damage = shot.damage;
+                request.headshotMultiplier = 1.0f;
+                request.range = shot.range;
+                request.falloffStart = shot.range;
+                request.falloffEnd = shot.range;
+                request.falloffMin = 1.0f;
+                const ShotOutcome outcome = m_combat.resolveShot(request, shot.origin,
+                                                                 shot.direction, m_world, nullptr,
+                                                                 bodies, shot.team, false);
+                for (const TargetHit& hit : outcome.targetHits) {
+                    if (hit.handle != kPlayerHitHandle) continue;
                     ++hits;
-                    damage += shot.damage;
+                    damage += hit.damage;
                     if (firstHit < 0.0f) firstHit = elapsed;
                 }
             }
@@ -4516,6 +4593,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.duelCheck) {
         const int failures = runDuelCheck(20.0);
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.combatCheck) {
+        const int failures = runCombatCheck();
         shutdown();
         return failures == 0 ? 0 : 1;
     }
