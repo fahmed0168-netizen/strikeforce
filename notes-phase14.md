@@ -54,6 +54,18 @@ reached, which it never has been: a player walking the Catwalk route stalls at
 (3.8, -1.15) at the foot of its 0.4 m first riser and the mesh there does have a
 path, so Yard may need the movement fix as well as the bake fix.
 
+The bake is fixed as far as it goes (see the commit that samples a cell's
+corners): Foundry's walkway now has a path to it and the bot walks to the foot of
+the stair before stopping. What is left is the movement's step-up, which does not
+fire on either map: Yard's first riser is 0.40 m against a 0.42 m step height and
+Foundry's is 0.22 m against the bot's 0.45 m, and neither a bot nor the player
+climbs either one. Extending the step-up's forward probe to a quarter of the
+capsule radius changed nothing, so the rejection happens before the ledge is
+probed: either `blocked` is false because sliding along the riser counts as
+progress, or the lifted capsule already overlaps something. Instrument
+`CollisionWorld::move` at the stair foot and log which branch rejects before
+changing the geometry or the constants again.
+
 Both need a fix before Phase 14 closes: the spec asks for multiple routes per
 map and for bots that navigate every map, and a walkway that sees both lanes is
 the whole point of putting one on the map. Do not publish the phase with either
