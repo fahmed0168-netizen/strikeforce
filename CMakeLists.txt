@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(Strikeforce VERSION 2.0.0 LANGUAGES C CXX)
+project(Strikeforce VERSION 2.1.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # STRIKEFORCE - original competitive 5v5 tactical FPS.
@@ -85,6 +85,7 @@ set(SF_ENGINE_SOURCES
     Game/Weapons.cpp
     Game/CombatSystem.cpp
     Game/Bot.cpp
+    Game/BotLoadout.cpp
     Game/Difficulty.cpp
     Game/CharacterModel.cpp
     Game/WeaponModels.cpp

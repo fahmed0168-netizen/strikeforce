@@ -10,8 +10,6 @@ struct DifficultyRow {
     const char* key;
     float reactionTime;
     float accuracyDegrees;
-    float fireInterval;
-    float damagePerShot;
     float viewDistance;
     float hearingRadius;
     float turnRateDegrees;
@@ -23,11 +21,15 @@ struct DifficultyRow {
 // has never played a shooter, and an elite bot has to punish standing in the
 // open. Reaction time is the biggest lever, then accuracy, then how hard it
 // hits.
+// Accuracy is the lever now that every bot fires its weapon's real damage at its
+// real rate: a bot's aim wanders by this many degrees, and that is what makes a
+// recruit miss and an elite not. The numbers were set by measuring the duel
+// table, not by taste.
 const DifficultyRow kRows[kDifficultyCount] = {
-    {"RECRUIT", "recruit", 0.75f, 5.5f, 0.34f, 7.0f, 52.0f, 18.0f, 150.0f, 0.9f, 10.0f},
-    {"REGULAR", "regular", 0.45f, 2.6f, 0.22f, 9.0f, 70.0f, 28.0f, 260.0f, 1.4f, 14.0f},
-    {"VETERAN", "veteran", 0.30f, 1.7f, 0.18f, 11.0f, 78.0f, 34.0f, 300.0f, 1.9f, 16.0f},
-    {"ELITE", "elite", 0.20f, 1.1f, 0.15f, 13.0f, 88.0f, 42.0f, 360.0f, 2.4f, 18.0f},
+    {"RECRUIT", "recruit", 0.75f, 7.5f, 52.0f, 18.0f, 150.0f, 0.9f, 10.0f},
+    {"REGULAR", "regular", 0.45f, 4.2f, 70.0f, 28.0f, 260.0f, 1.4f, 14.0f},
+    {"VETERAN", "veteran", 0.30f, 2.4f, 78.0f, 34.0f, 300.0f, 1.9f, 16.0f},
+    {"ELITE", "elite", 0.20f, 1.3f, 88.0f, 42.0f, 360.0f, 2.4f, 18.0f},
 };
 
 int rowIndex(Difficulty level) {
@@ -58,8 +60,6 @@ BotConfig difficultyConfig(Difficulty level) {
     BotConfig config;
     config.reactionTime = row.reactionTime;
     config.accuracyDegrees = row.accuracyDegrees;
-    config.fireInterval = row.fireInterval;
-    config.damagePerShot = row.damagePerShot;
     config.viewDistance = row.viewDistance;
     config.hearingRadius = row.hearingRadius;
     config.turnRateDegrees = row.turnRateDegrees;

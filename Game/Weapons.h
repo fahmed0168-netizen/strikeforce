@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "Audio/Audio.h"
+
 namespace sf {
 
 /// How a weapon fires.
@@ -39,6 +41,15 @@ struct WeaponDefinition {
     /// Damage of one pellet after distance falloff.
     float damageAtDistance(float distance, bool headshot) const;
 };
+
+/// The sound a weapon fires with. One table, so the player and every bot agree
+/// about what a shotgun sounds like.
+SoundId weaponShotSound(const std::string& weaponId);
+
+/// The weapon a bot carries when nothing has given it one: the numbers the bot
+/// tests were written against. A match always sets a real weapon from the
+/// database, so this is a test and fallback path, not a balance value.
+WeaponDefinition fallbackBotWeapon();
 
 /// Loads and owns the weapon table.
 class WeaponDatabase {

@@ -20,6 +20,7 @@
 #include "Game/Grenades.h"
 #include "Game/SmokeField.h"
 #include "Game/CombatSystem.h"
+#include "Game/BotLoadout.h"
 #include "Game/Economy.h"
 #include "Game/Round.h"
 #include "Game/BuyMenu.h"
@@ -1235,6 +1236,146 @@ void testCombatWallBlocksShots() {
 // The build has to be able to say which build it is. CMakeLists.txt writes the
 // version once, Version.h carries it, and this reads the number back out of
 // CMakeLists.txt so the header cannot drift from the project version either.
+// Phase 2 of the master spec: a bot carries one weapon, and everything about how
+// it shoots - damage, rate of fire, magazine, reload, range, pellets, spread, the
+// sound it makes and the gun it drops - comes from that one definition.
+void testBotFiresItsOwnWeapon() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+
+    sf::Bot bot;
+    sf::BotConfig config = sf::difficultyConfig(sf::Difficulty::Regular);
+    config.respawnTime = 3600.0f;
+    bot.configure(config);
+    bot.setTeam(1);
+
+    const sf::WeaponDefinition* shotgun = database.find("shotgun");
+    CHECK(shotgun != nullptr);
+    if (!shotgun) return;
+    bot.setWeapon(*shotgun);
+    CHECK(bot.weaponId() == "shotgun");
+    CHECK(bot.magazineAmmo() == shotgun->magazine);
+
+    // A real room with a real navigation mesh, the way a match gives it one: a bot
+    // with nowhere to navigate does not engage.
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+    const glm::vec3 spot(-7.0f, 0.0f, -7.0f);
+    bot.spawn(spot, 0.0f);
+
+    std::vector<sf::ActorView> actors(2);
+    actors[0].feet = glm::vec3(7.0f, 0.0f, 7.0f);
+    actors[0].eye = actors[0].feet + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[0].team = 0;
+    actors[0].alive = true;
+    actors[0].isPlayer = true;
+    actors[1].feet = spot;
+    actors[1].eye = spot + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[1].team = 1;
+    actors[1].alive = true;
+
+    std::vector<sf::BotShot> shots;
+    std::vector<sf::BotShot> fired;
+    const float step = 1.0f / 120.0f;
+    for (int i = 0; i < 120 * 20 && fired.empty(); ++i) {
+        shots.clear();
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+        for (const sf::BotShot& shot : shots) fired.push_back(shot);
+    }
+    CHECK(!fired.empty());
+    if (fired.empty()) return;
+    // The shot has to be the weapon, not a generic bullet.
+    CHECK(fired[0].weaponId == "shotgun");
+    CHECK_NEAR(fired[0].damage, shotgun->damage, 1e-4);
+    CHECK(fired[0].pellets == shotgun->pellets);
+    CHECK_NEAR(fired[0].spreadDegrees, shotgun->spreadDegrees, 1e-4);
+    CHECK_NEAR(fired[0].range, shotgun->range, 1e-4);
+    CHECK_NEAR(fired[0].headshotMultiplier, shotgun->headshotMultiplier, 1e-4);
+    CHECK_NEAR(fired[0].falloffMin, shotgun->falloffMin, 1e-4);
+    CHECK(bot.magazineAmmo() == shotgun->magazine - static_cast<int>(fired.size()));
+
+    // It empties the magazine, then reloads for exactly the weapon's reload time
+    // and takes the rounds out of its reserve.
+    const int reserveBefore = bot.reserveAmmo();
+    int guard = 0;
+    while (bot.magazineAmmo() > 0 && guard < 120 * 40) {
+        shots.clear();
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+        ++guard;
+    }
+    CHECK(bot.magazineAmmo() == 0);
+    // The empty magazine is noticed on the next step, which is when it reloads.
+    bot.update(step, nav, world, actors, 1, nullptr);
+    CHECK(bot.state() == sf::BotState::Reload);
+    guard = 0;
+    const int stepsToReload = static_cast<int>(shotgun->reloadTime / step) + 2;
+    while (guard < stepsToReload) {
+        bot.update(step, nav, world, actors, 1, nullptr);
+        ++guard;
+    }
+    CHECK(bot.magazineAmmo() == shotgun->magazine);
+    CHECK(bot.reserveAmmo() == reserveBefore - shotgun->magazine);
+}
+
+void testBotLoadoutFollowsMoneyAndLevel() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+
+    // A starting wallet buys the cheapest gun whatever the level is.
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Recruit, 800, 1u) == "pistol");
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Elite, 800, 1u) == "pistol");
+
+    // With money, the level's own preference decides.
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Recruit, 5000, 1u) == "smg");
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Regular, 5000, 1u) == "rifle");
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Veteran, 5000, 1u) == "rifle");
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Elite, 5000, 1u) == "machinegun");
+
+    // Broke: it still gets the cheapest weapon rather than nothing at all.
+    CHECK(sf::selectBotWeapon(database, sf::Difficulty::Regular, 0, 1u) == "pistol");
+
+    // Every id it can return is a real weapon in the database.
+    for (int level = 0; level < sf::kDifficultyCount; ++level) {
+        const sf::Difficulty difficulty = static_cast<sf::Difficulty>(level);
+        for (int money : {0, 800, 2000, 5000, 16000}) {
+            const std::string id = sf::selectBotWeapon(database, difficulty, money, 3u);
+            CHECK(database.find(id) != nullptr);
+        }
+    }
+}
+
+void testWeaponSoundAndDropIdentity() {
+    // The sound a weapon makes is chosen by its id in one place, so a bot with a
+    // shotgun cannot sound like a rifle.
+    CHECK(sf::weaponShotSound("shotgun") == sf::SoundId::ShotgunShot);
+    CHECK(sf::weaponShotSound("sniper") == sf::SoundId::SniperShot);
+    CHECK(sf::weaponShotSound("smg") == sf::SoundId::SmgShot);
+    CHECK(sf::weaponShotSound("machinegun") == sf::SoundId::MachineGunShot);
+    CHECK(sf::weaponShotSound("pistol") == sf::SoundId::PistolShot);
+    CHECK(sf::weaponShotSound("rifle") == sf::SoundId::RifleShot);
+    CHECK(sf::weaponShotSound("knife") == sf::SoundId::KnifeSwing);
+
+    // A bot's carried weapon is the id the drop uses.
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    sf::Bot bot;
+    const sf::WeaponDefinition* sniper = database.find("sniper");
+    CHECK(sniper != nullptr);
+    if (!sniper) return;
+    bot.setWeapon(*sniper);
+    CHECK(bot.weaponId() == sniper->id);
+    CHECK(database.find(bot.weaponId()) == sniper);
+}
+
 void testVersionIsWrittenOnce() {
     const char* candidates[] = {"../CMakeLists.txt", "CMakeLists.txt", "../../CMakeLists.txt"};
     std::string text;
@@ -2038,6 +2179,9 @@ int main() {
     testBotCannotSeeThroughSmokeAndGoesBlind();
     testCombatHitscan();
     testCombatWallBlocksShots();
+    testBotFiresItsOwnWeapon();
+    testBotLoadoutFollowsMoneyAndLevel();
+    testWeaponSoundAndDropIdentity();
     testVersionIsWrittenOnce();
     testCombatSharedRulesForEveryBody();
     testCombatFriendlyFireAndNearestBody();

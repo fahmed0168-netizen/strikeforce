@@ -347,4 +347,34 @@ bool Arsenal::updateTrigger(bool triggerHeld, bool triggerPressed, float horizon
     return true;
 }
 
+SoundId weaponShotSound(const std::string& weaponId) {
+    if (weaponId == "pistol") return SoundId::PistolShot;
+    if (weaponId == "smg") return SoundId::SmgShot;
+    if (weaponId == "shotgun") return SoundId::ShotgunShot;
+    if (weaponId == "sniper") return SoundId::SniperShot;
+    if (weaponId == "machinegun") return SoundId::MachineGunShot;
+    if (weaponId == "knife") return SoundId::KnifeSwing;
+    return SoundId::RifleShot;
+}
+
+WeaponDefinition fallbackBotWeapon() {
+    WeaponDefinition weapon;
+    weapon.id = "rifle";
+    weapon.displayName = "VK-74 RIFLE";
+    weapon.category = "assault_rifle";
+    weapon.damage = 9.0f;
+    weapon.headshotMultiplier = 1.0f;
+    weapon.fireInterval = 0.22f;
+    weapon.magazine = 30;
+    weapon.reserve = 90;
+    weapon.reloadTime = 2.2f;
+    weapon.range = 90.0f;
+    weapon.spreadDegrees = 0.0f;
+    weapon.falloffStart = 90.0f;
+    weapon.falloffEnd = 90.0f;
+    weapon.falloffMin = 1.0f;
+    weapon.pellets = 1;
+    return weapon;
+}
+
 } // namespace sf

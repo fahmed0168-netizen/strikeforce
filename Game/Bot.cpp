@@ -61,9 +61,18 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     m_idleTimer = 0.0f;
     m_reactionTimer = 0.0f;
     m_fireCooldown = 0.0f;
-    m_magazine = m_config.magazineSize;
+    m_magazine = m_weapon.magazine;
+    m_reserve = m_weapon.reserve;
     m_reloadTimer = 0.0f;
     m_respawnTimer = 0.0f;
+}
+
+void Bot::setWeapon(const WeaponDefinition& weapon) {
+    m_weapon = weapon;
+    m_magazine = m_weapon.magazine;
+    m_reserve = m_weapon.reserve;
+    m_fireCooldown = 0.0f;
+    m_reloadTimer = 0.0f;
 }
 
 CapsuleShape Bot::capsule() const {
@@ -223,9 +232,9 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         return;
     }
 
-    if (m_magazine <= 0 && m_state != BotState::Reload) {
+    if (m_magazine <= 0 && m_state != BotState::Reload && m_reserve > 0) {
         m_state = BotState::Reload;
-        m_reloadTimer = m_config.reloadTime;
+        m_reloadTimer = m_weapon.reloadTime;
     }
 
     if (m_hasObjective && m_state != BotState::Reload && !m_canSeeTarget) {
@@ -238,7 +247,10 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         case BotState::Reload: {
             m_reloadTimer -= deltaSeconds;
             if (m_reloadTimer <= 0.0f) {
-                m_magazine = m_config.magazineSize;
+                const int needed = m_weapon.magazine - m_magazine;
+                const int taken = std::min(needed, m_reserve);
+                m_magazine += taken;
+                m_reserve -= taken;
                 m_state = m_canSeeTarget ? BotState::Engage : BotState::Patrol;
             }
             break;
@@ -412,6 +424,8 @@ void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
     m_holdingFireForAlly = allyInTheWay(actors);
     if (m_holdingFireForAlly) return;
     if (m_fireCooldown > 0.0f || m_magazine <= 0) return;
+    // Out of range for the weapon it carries: hold fire rather than plink.
+    if (m_distanceToTarget > m_weapon.range) return;
 
     const float spread = radiansf(m_config.accuracyDegrees);
     const float yawOffset = (nextRandom() * 2.0f - 1.0f) * spread;
@@ -426,15 +440,22 @@ void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
         BotShot shot;
         shot.origin = eye;
         shot.direction = direction;
-        shot.damage = m_config.damagePerShot;
-        shot.range = m_config.viewDistance;
+        shot.damage = m_weapon.damage;
+        shot.range = m_weapon.range;
+        shot.headshotMultiplier = m_weapon.headshotMultiplier;
+        shot.pellets = m_weapon.pellets;
+        shot.spreadDegrees = m_weapon.spreadDegrees;
+        shot.falloffStart = m_weapon.falloffStart;
+        shot.falloffEnd = m_weapon.falloffEnd;
+        shot.falloffMin = m_weapon.falloffMin;
+        shot.weaponId = m_weapon.id;
         shot.team = m_team;
         shot.shooter = m_shotIndex;
         shots->push_back(shot);
     }
     --m_magazine;
     ++m_shotsFired;
-    m_fireCooldown = m_config.fireInterval;
+    m_fireCooldown = m_weapon.fireInterval;
 }
 
 void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,

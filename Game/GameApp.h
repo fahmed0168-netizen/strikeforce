@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <map>
 #include <vector>
 
 #include "Core/Time.h"
@@ -198,6 +199,12 @@ private:
 
     /// Headless check: one bot in an open lane, shot through firePlayerShot.
     int runCombatCheck();
+
+    /// Every bot spends its own money on a weapon from the database, and the
+    /// mesh in its hands is set to that weapon.
+    void assignBotWeapons();
+    uint32_t botWeaponMesh(const std::string& weaponId);
+    float botWeaponReach(const std::string& weaponId);
     void updateGrenades(float stepSeconds);
     void drawSmoke();
     void updateRound(float stepSeconds);
@@ -296,7 +303,15 @@ private:
     std::vector<float> m_botStepTimers;
     std::vector<bool> m_botReloading;
     /// Which weapon each bot carries, so a dead bot leaves that weapon behind.
-    std::vector<std::string> m_botWeaponIds;
+    /// Each bot's own wallet. A bot buys from the same weapon table the player
+    /// does, with the money it has earned, so what it carries is a decision and
+    /// not a decoration.
+    std::vector<int> m_botMoney;
+    /// Third person weapon meshes, built once per weapon id.
+    std::map<std::string, uint32_t> m_botWeaponMeshes;
+    /// How far a bot reaches for each weapon, so a pistol is not held out at a
+    /// rifle's fore-end.
+    std::map<std::string, float> m_botWeaponReach;
     std::vector<GroundWeapon> m_groundWeapons;
     Difficulty m_difficulty = Difficulty::Regular;
     /// Counters for the difficulty table: every shot the bots fired, every one

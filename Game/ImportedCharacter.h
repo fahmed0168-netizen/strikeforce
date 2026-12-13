@@ -12,6 +12,9 @@ struct CharacterInstance {
     std::vector<EntityId> parts;
     std::vector<glm::mat4> palette;
     EntityId weapon = kInvalidEntity;
+    /// How far forward the support hand reaches for the weapon it is holding.
+    /// A rifle is held out at the fore-end; a pistol brings both hands together.
+    float weaponReach = 0.55f;
     CharacterMotion motion = CharacterMotion::Idle;
     float time = 0;
     unsigned shots = 0;

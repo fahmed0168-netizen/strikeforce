@@ -17,6 +17,7 @@
 #include "Core/Math.h"
 #include "Game/MapBuilder.h"
 #include "Game/ImportedWeapon.h"
+#include "Game/BotLoadout.h"
 #include "Graphics/Texture.h"
 
 namespace sf {
@@ -2347,6 +2348,9 @@ void GameApp::spawnBots(int count) {
         m_botFall.push_back(0.0f);
         m_botLastFeet.push_back(spot);
     }
+    // Every bot now buys a weapon from the same table the player does, and the
+    // mesh in its hands follows that choice.
+    assignBotWeapons();
     if (m_bombCarrier >= 0) m_bombCarrier = -2;
     if (m_round.bomb() == BombState::Carried && !m_characterLineup)
         m_bombCarrier = swapped ? (allies < total ? allies : -2) : -1;
@@ -2392,21 +2396,6 @@ void GameApp::updateBots(float stepSeconds) {
         m_botStepTimers.assign(m_bots.size(), 0.0f);
         m_botReloading.assign(m_bots.size(), false);
     }
-    if (m_botWeaponIds.size() != m_bots.size()) {
-        // Each bot carries one of the weapons for sale, so what it leaves behind
-        // is worth walking over for.
-        m_botWeaponIds.clear();
-        const std::vector<WeaponDefinition>& all = m_weaponDatabase.all();
-        std::vector<std::string> forSale;
-        for (const WeaponDefinition& definition : all) {
-            if (definition.price > 0) forSale.push_back(definition.id);
-        }
-        for (std::size_t i = 0; i < m_bots.size(); ++i) {
-            m_botWeaponIds.push_back(forSale.empty()
-                                         ? std::string("rifle")
-                                         : forSale[i % forSale.size()]);
-        }
-    }
     for (std::size_t i = 0; i < m_bots.size(); ++i) {
         Bot& bot = m_bots[i];
         if (!bot.alive()) {
@@ -2448,6 +2437,53 @@ void GameApp::updateBots(float stepSeconds) {
     syncBotEntities(stepSeconds);
 }
 
+uint32_t GameApp::botWeaponMesh(const std::string& weaponId) {
+    const auto found = m_botWeaponMeshes.find(weaponId);
+    if (found != m_botWeaponMeshes.end()) return found->second;
+    GpuResources& resources = m_renderer.resources();
+    const uint32_t mesh = resources.addMesh(buildWeaponMesh(weaponId));
+    m_botWeaponMeshes[weaponId] = mesh;
+    return mesh;
+}
+
+float GameApp::botWeaponReach(const std::string& weaponId) {
+    const auto found = m_botWeaponReach.find(weaponId);
+    if (found != m_botWeaponReach.end()) return found->second;
+    WeaponGeometry geometry;
+    buildWeaponMesh(weaponId, &geometry);
+    const float reach = std::max(-geometry.muzzleZ, 0.15f);
+    m_botWeaponReach[weaponId] = reach;
+    return reach;
+}
+
+void GameApp::assignBotWeapons() {
+    if (m_botMoney.size() != m_bots.size()) {
+        m_botMoney.assign(m_bots.size(), m_economy.rules().startingMoney);
+    }
+    const int startingMoney = m_economy.rules().startingMoney;
+    for (std::size_t i = 0; i < m_bots.size(); ++i) {
+        int& wallet = m_botMoney[i];
+        if (wallet < 0) wallet = startingMoney;
+        const std::string weaponId = selectBotWeapon(m_weaponDatabase, m_difficulty, wallet,
+                                                     static_cast<unsigned>(i) * 2654435761u);
+        const WeaponDefinition* weapon = m_weaponDatabase.find(weaponId);
+        if (!weapon) continue;
+        // A bot pays for its gun out of its own wallet, the same way the player
+        // does at the buy menu.
+        wallet = m_economy.clampMoney(wallet - weapon->price);
+        m_bots[i].setWeapon(*weapon);
+        if (i < m_botCharacters.size() && m_botCharacters[i].weapon != kInvalidEntity) {
+            m_botCharacters[i].weaponReach = botWeaponReach(weapon->id);
+            Entity& entity = m_scene.entity(m_botCharacters[i].weapon);
+            entity.renderer.mesh = botWeaponMesh(weapon->id);
+            entity.renderer.material = m_arenaHandles.weaponMaterial;
+            entity.renderer.visible = true;
+        }
+        SF_INFO("Bot %zu buys %s ($%d left, level %s)", i, weapon->id.c_str(), wallet,
+                difficultyName(m_difficulty));
+    }
+}
+
 void GameApp::resolveBotShots(float stepSeconds) {
     (void)stepSeconds;
     for (const BotShot& shot : m_botShots) {
@@ -2477,13 +2513,14 @@ void GameApp::resolveBotShots(float stepSeconds) {
 
         ShotRequest request;
         request.fired = true;
-        request.pellets = 1;
+        request.pellets = shot.pellets;
+        request.spreadDegrees = shot.spreadDegrees;
         request.damage = shot.damage;
-        request.headshotMultiplier = 1.0f;
+        request.headshotMultiplier = shot.headshotMultiplier;
         request.range = shot.range;
-        request.falloffStart = shot.range;
-        request.falloffEnd = shot.range;
-        request.falloffMin = 1.0f;
+        request.falloffStart = shot.falloffStart;
+        request.falloffEnd = shot.falloffEnd;
+        request.falloffMin = shot.falloffMin;
 
         const ShotOutcome outcome = m_combat.resolveShot(request, shot.origin, shot.direction,
                                                          m_world, nullptr, bodies, shot.team, false);
@@ -2500,18 +2537,18 @@ void GameApp::resolveBotShots(float stepSeconds) {
             if (!bot.alive()) continue;
             const bool killed = bot.applyDamage(hit.damage);
             if (killed) {
-                SF_INFO("Bot %d down (%s)", hit.handle,
-                        bot.team() != playerRole() ? "enemy" : "ally");
-                if (static_cast<size_t>(hit.handle) < m_botWeaponIds.size() &&
-                    !m_botWeaponIds[static_cast<size_t>(hit.handle)].empty()) {
-                    dropWeapon(m_botWeaponIds[static_cast<size_t>(hit.handle)], bot.feetPosition(), 30);
+                SF_INFO("Bot %d down (%s), dropped %s", hit.handle,
+                        bot.team() != playerRole() ? "enemy" : "ally", bot.weaponId().c_str());
+                // What it was carrying is what it leaves on the floor.
+                if (!bot.weaponId().empty()) {
+                    dropWeapon(bot.weaponId(), bot.feetPosition(), bot.magazineAmmo());
                 }
             }
         }
 
         // The shot comes from the bot's muzzle, so it is quieter and panned to
         // the side it was fired from.
-        m_audio.playAt(SoundId::RifleShot, shot.origin,
+        m_audio.playAt(weaponShotSound(shot.weaponId), shot.origin,
                        std::clamp(0.85f - glm::length(shot.origin - m_player.eyePosition()) * 0.008f,
                                   0.08f, 0.85f),
                        0.92f + 0.1f * static_cast<float>(m_randomState % 5) / 5.0f);
@@ -2773,6 +2810,9 @@ void GameApp::updateRound(float stepSeconds) {
         const auto awards = m_economy.settleRound(m_round.lastWinner(), m_round.lastReason(),
                                                   m_bombPlantedThisRound);
         m_playerMoney = m_economy.clampMoney(m_playerMoney + awards[playerRole()].money);
+        for (std::size_t i = 0; i < m_bots.size() && i < m_botMoney.size(); ++i) {
+            m_botMoney[i] = m_economy.clampMoney(m_botMoney[i] + awards[m_bots[i].team()].money);
+        }
         if (m_round.lastReason() == RoundEndReason::BombDefuse) {
             m_audio.play(SoundId::BombDefused, 0.7f);
         }
@@ -2796,6 +2836,7 @@ void GameApp::updateRound(float stepSeconds) {
         m_economy.reset(EconomyRules());
         m_playerMoney = m_economy.rules().startingMoney;
         m_playerArmour = 0;
+        m_botMoney.clear();
         m_arsenal.reset(m_weaponDatabase);
         const int count = static_cast<int>(m_bots.size());
         spawnBots(count);
@@ -2807,6 +2848,8 @@ void GameApp::updateRound(float stepSeconds) {
         m_roundSettled = false;
         m_bombPlantedThisRound = false;
         beginRoundSpawns();
+        // A new round means a new buy: bots spend what they have.
+        assignBotWeapons();
         m_audio.play(SoundId::RoundStart, 0.6f);
     }
 }
@@ -3628,8 +3671,14 @@ ShotOutcome GameApp::firePlayerShot(const ShotRequest& shot) {
         if (killed) {
             ++m_botKills;
             m_playerMoney = m_economy.awardKill(playerRole(), m_playerMoney, false);
-            SF_INFO("Bot down (%s), %d bot kills, $%d", hit.headshot ? "headshot" : "body hit",
-                    m_botKills, m_playerMoney);
+            // The gun in its hands is the gun on the floor, whichever side fired
+            // the shot that killed it.
+            if (!bot.weaponId().empty()) {
+                dropWeapon(bot.weaponId(), bot.feetPosition(), bot.magazineAmmo());
+            }
+            SF_INFO("Bot down (%s), dropped %s, %d bot kills, $%d",
+                    hit.headshot ? "headshot" : "body hit", bot.weaponId().c_str(), m_botKills,
+                    m_playerMoney);
         }
     }
     return outcome;
@@ -3731,6 +3780,26 @@ int GameApp::runCombatCheck() {
         ++failures;
     }
 
+    // Kill a bot that is carrying a known weapon: what it leaves behind has to be
+    // that weapon and nothing else.
+    m_bots[0].spawn(spot, 0.0f);
+    m_bots[0].setTeam(1);
+    const WeaponDefinition* carried = m_weaponDatabase.find("sniper");
+    if (carried) m_bots[0].setWeapon(*carried);
+    aimAt(spot + glm::vec3(0.0f, 1.0f, 0.0f));
+    ShotRequest lethal = shot;
+    lethal.damage = 200.0f;
+    const size_t dropsBefore = m_groundWeapons.size();
+    firePlayerShot(lethal);
+    const bool dropped =
+        m_groundWeapons.size() > dropsBefore && m_groundWeapons.back().id == "sniper";
+    SF_INFO("COMBAT_CHECK drop carried=%s dropped=%s", m_bots[0].weaponId().c_str(),
+            m_groundWeapons.empty() ? "none" : m_groundWeapons.back().id.c_str());
+    if (!dropped) {
+        SF_INFO("COMBAT_CHECK_FAIL a dead bot did not leave the weapon it was carrying");
+        ++failures;
+    }
+
     // A teammate in the line takes no damage from the player's shot.
     m_bots[0].spawn(spot, 0.0f);
     m_bots[0].setTeam(playerRole());
@@ -3787,6 +3856,16 @@ int GameApp::runDuelCheck(double seconds) {
         Bot bot;
         bot.configure(difficultyConfig(difficulty));
         bot.setTeam(1);
+        // The table measures real combat, so the bot carries a real weapon: what
+        // its level would buy with a starting wallet.
+        // A representative mid-match wallet, so the level's own preference decides
+        // what it carries instead of every level buying the cheapest pistol.
+        constexpr int kDuelWallet = 5000;
+        const std::string duelWeapon =
+            selectBotWeapon(m_weaponDatabase, difficulty, kDuelWallet, 7u);
+        if (const WeaponDefinition* definition = m_weaponDatabase.find(duelWeapon)) {
+            bot.setWeapon(*definition);
+        }
         bot.spawn(spot, 0.0f);
         std::vector<ActorView> actors(2);
         int shotsFired = 0;
@@ -3840,10 +3919,10 @@ int GameApp::runDuelCheck(double seconds) {
         }
         const float accuracy =
             shotsFired > 0 ? 100.0f * static_cast<float>(hits) / static_cast<float>(shotsFired) : 0.0f;
-        SF_INFO("DUEL level=%s shots=%d hits=%d accuracy=%.1f%% damage=%.0f firstShot=%.2fs "
-                "firstHit=%.2fs",
-                difficultyName(difficulty), shotsFired, hits, accuracy, damage, firstShot,
-                firstHit);
+        SF_INFO("DUEL level=%s weapon=%s shots=%d hits=%d accuracy=%.1f%% damage=%.0f "
+                "firstShot=%.2fs firstHit=%.2fs",
+                difficultyName(difficulty), bot.weaponId().c_str(), shotsFired, hits, accuracy,
+                damage, firstShot, firstHit);
         if (shotsFired <= 0) {
             SF_INFO("DUEL_CHECK_FAIL %s never fired", difficultyName(difficulty));
             ++failures;

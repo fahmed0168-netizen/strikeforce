@@ -289,8 +289,11 @@ bool ImportedCharacter::pose(Scene& scene, CharacterInstance& instance, const gl
             rotateToward(upper,parent,fore,elbow);
             rotateToward(fore,upper,hand,origin+line*length);
         };
+        // The support hand goes where the weapon actually is: a pistol brings the
+        // hands together, a rifle reaches out to the fore-end.
+        const float support = std::clamp(instance.weaponReach * .75f, .10f, .45f);
         const glm::vec3 gripRight = rifleBase + glm::vec3(aim * glm::vec4(.012f,-.028f,-.115f,0)) * .75f;
-        glm::vec3 gripLeft = rifleBase + glm::vec3(aim * glm::vec4(-.005f,.004f,-.430f,0)) * .75f;
+        glm::vec3 gripLeft = rifleBase + glm::vec3(aim * glm::vec4(-.005f,.004f,-support,0)) * .75f;
         gripLeft += glm::vec3(.035f, -.16f, -.12f) * dip;
         setArm(4,gripRight,{-.7f,-.8f,-.1f});
         setArm(2,gripLeft,{.6f,-.9f,.1f});

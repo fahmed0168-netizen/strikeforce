@@ -8,6 +8,7 @@
 
 #include "AI/NavMesh.h"
 #include "Game/SmokeField.h"
+#include "Game/Weapons.h"
 #include "Physics/Collision.h"
 
 namespace sf {
@@ -30,14 +31,23 @@ struct ActorView {
     glm::vec3 noisePosition{0.0f};
 };
 
-/// One shot a bot wants to take. The caller resolves it against the collision
-/// world and the player capsule, so bots and the player go through the same
-/// hitscan rules and damage is consistent in both directions.
+/// One shot a bot wants to take, carrying its weapon's own numbers. The caller
+/// turns it into the same ShotRequest the player's trigger produces, so bots and
+/// the player go through one hitscan resolver and one set of weapon rules.
 struct BotShot {
     glm::vec3 origin{0.0f};
     glm::vec3 direction{0.0f, 0.0f, -1.0f};
     float damage = 14.0f;
     float range = 90.0f;
+    float headshotMultiplier = 1.0f;
+    int pellets = 1;
+    float spreadDegrees = 0.0f;
+    float falloffStart = 90.0f;
+    float falloffEnd = 90.0f;
+    float falloffMin = 1.0f;
+    /// The weapon this shot came from, so the caller can play the right sound and
+    /// drop the right gun.
+    std::string weaponId;
     /// The shooter's team. The game resolves the shot and decides who it hurts,
     /// so a bot can never damage its own side.
     int team = 0;
@@ -55,11 +65,9 @@ struct BotConfig {
     float viewDistance = 70.0f;
     float fieldOfViewDegrees = 130.0f;
     float reactionTime = 0.45f;
-    float fireInterval = 0.22f;
-    float damagePerShot = 9.0f;
+    /// How wide a bot's aim wanders. This is the difficulty lever; damage, rate
+    /// of fire, magazine and reload come from the weapon it carries.
     float accuracyDegrees = 2.6f;
-    int magazineSize = 30;
-    float reloadTime = 2.2f;
     float respawnTime = 4.0f;
     float hearingRadius = 28.0f;
     float loseSightTime = 1.4f;
@@ -77,6 +85,15 @@ public:
     const BotConfig& config() const { return m_config; }
 
     void spawn(const glm::vec3& feet, float yawDegrees);
+
+    /// The weapon this bot carries. Everything about how it shoots - damage,
+    /// rate of fire, magazine, reload, range, falloff, pellets, spread - is read
+    /// from this one definition, so the gun it holds, the bullets it fires, the
+    /// sound it makes and the gun it drops cannot disagree.
+    void setWeapon(const WeaponDefinition& weapon);
+    const WeaponDefinition& weapon() const { return m_weapon; }
+    const std::string& weaponId() const { return m_weapon.id; }
+    int reserveAmmo() const { return m_reserve; }
 
     void setTeam(int team) { m_team = team; }
     int team() const { return m_team; }
@@ -185,6 +202,8 @@ private:
     float m_fireCooldown = 0.0f;
     int m_magazine = 30;
     float m_reloadTimer = 0.0f;
+    WeaponDefinition m_weapon = fallbackBotWeapon();
+    int m_reserve = 90;
     float m_respawnTimer = 0.0f;
     int m_shotsFired = 0;
     int m_hitsLanded = 0;
