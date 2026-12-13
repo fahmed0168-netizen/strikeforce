@@ -80,6 +80,24 @@ Result: the player walks the Yard Catwalk route for the first time (11.89 s, all
 nine waypoints) and bots reach the Yard catwalk deck at 2.40 m in 8.1 s from
 either spawn. Yard's bot route check is six of six.
 
+Second attempt, measured rather than guessed. The player's move was logged every
+substep between z 16.8 and 17.0 on Foundry's stair: it oscillates forward to
+z 16.81 and back to 16.97 for the whole round, feet pinned at y 0.73, and
+`blocked` is false on every one of those substeps because the resolve pushes it
+back out of the tread, so the achieved move equals the wanted one. Widening the
+step-up's trigger from `blocked` to `blocked || hitWall` did not change the
+outcome, and neither did walking the landing back towards the body until it fits
+on a tread. Both were reverted.
+
+What the oscillation means: the body stands at the height of tread 3 (0.733) while
+its footprint is already over tread 4 (top 0.978), so it is interpenetrating the
+tread it wants to climb and being pushed out of it every frame. The next
+measurement is to log inside the step-up while it fires in that zone, on a stair
+whose treads are deep enough to hold the capsule, to see which of `lifted`,
+`groundHeight` or the landing fit rejects it. Do not change tread depth again
+until that log exists: 0.5 m, 0.85 m and 0.9 m treads all stopped in the same
+way.
+
 Tried and did not work, so do not repeat it: deepening Foundry's treads from
 0.5 m to 0.85 m, then to eight treads 1.2 m deep with a wider landing, and
 letting the step-up try three distances forward (0.55, 1.0 and 1.45 of a radius
