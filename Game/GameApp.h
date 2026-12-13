@@ -225,6 +225,8 @@ private:
     void damagePlayer(float amount, const glm::vec3& fromPosition);
     void resolveBotShots(float stepSeconds);
     void beginRoundSpawns();
+    /// Places the weapons a deathmatch starts with.
+    void seedDeathmatchPickups();
     void dropBombAt(const glm::vec3& at);
     bool canUseBomb() const;
     int playerRole() const { return m_round.playerRole(); }

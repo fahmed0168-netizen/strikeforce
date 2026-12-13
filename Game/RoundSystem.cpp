@@ -141,6 +141,32 @@ bool GameApp::canUseBomb() const {
     return m_round.bomb() == BombState::Carried && m_bombCarrier == -1 && playerAtBombSite();
 }
 
+void GameApp::seedDeathmatchPickups() {
+    // A deathmatch opens with guns on the floor to fight over, not a bare map:
+    // four of the rack placed on walkable ground away from the spawns, so a body
+    // that starts with nothing has somewhere to go.
+    const std::vector<WeaponDefinition>& rack = m_weaponDatabase.all();
+    if (rack.empty()) return;
+    unsigned int state = 0x5f3a91u;
+    const char* wanted[] = {"pistol", "smg", "rifle", "shotgun"};
+    int placed = 0;
+    for (const char* id : wanted) {
+        const WeaponDefinition* found = nullptr;
+        for (const WeaponDefinition& weapon : rack) {
+            if (weapon.id == id) {
+                found = &weapon;
+                break;
+            }
+        }
+        if (found == nullptr) continue;
+        // Walkable points, spread out by taking one every other draw.
+        const glm::vec3 spot = m_nav.randomWalkablePoint(&state);
+        dropWeapon(found->id, spot, found->magazine);
+        ++placed;
+    }
+    SF_INFO("Deathmatch: %d weapons placed for pickup", placed);
+}
+
 void GameApp::beginRoundSpawns() {
     const bool swapped = m_round.sidesSwapped();
     const auto feet = swapped ? glm::vec3(0,0,-26) : m_spawnPoint.feetPosition;
@@ -152,6 +178,7 @@ void GameApp::beginRoundSpawns() {
     m_playerHealth = 100;
     m_playerAlive = true;
     clearGroundWeapons();
+    if (m_round.deathmatch()) seedDeathmatchPickups();
     // Grenades are bought per round like the rest of the kit.
     m_smokeGrenades = 0;
     m_flashGrenades = 0;
