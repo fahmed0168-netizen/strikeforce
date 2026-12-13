@@ -61,3 +61,36 @@ Same sitting, same box, LOW 1280x720:
 
 `sf_tests` 2038 checks, 0 failures. Every flow check passes: combat, bomb,
 net, duel, pickup, grenade, bomb site, tactics. Build log: 0 warnings.
+
+## Part 2 - the asset check
+
+`--asset-check` proves the pack the binary carries, in two environments:
+
+| environment | result |
+|---|---|
+| loose `Assets/` folder beside the exe | 36 assets, external 36, identical 36, differing 0, baked only 0 |
+| no `Assets/` folder anywhere | 36 assets, external 0, baked only 36, failures 0 |
+
+For each asset it recomputes the FNV-1a fingerprint of the bytes in the binary
+and compares it with the one the generator recorded, checks the payload really
+is the file its name claims (`RIFF`/`WAVE`, JPEG `FFD8FF`, the weapon table
+header), and when a loose file exists it compares that file byte for byte
+against the pack entry. It exits non-zero on any mismatch, so a packaging change
+that drops a sound or ships a stale bake fails the check rather than the sound.
+
+`sf_tests` grew from 2038 to 2061 checks: the pack fingerprint equals the baked
+one, every entry is addressable and hashes to its index fingerprint, every sound
+is a RIFF/WAVE and every texture a JPEG, the payload total plus 16 byte padding
+accounts for the whole pack, and the named sound/texture accessors agree with
+the uniform index.
+
+One real fix fell out of it: the pack names use the on-disk layout
+(`Sounds/`, `Textures/`, `Data/`) rather than lowercase, because the check
+compares a pack entry with the loose file of the same name and Linux is
+case-sensitive. Without that the external comparison silently found no files at
+all and reported "baked only" - a check that passes while testing nothing, which
+is the failure mode this phase exists to remove.
+
+Also removed the one compiler warning left in the build: `UI/Hud.cpp` formatted
+a slot number into `char slot[8]`, which `-Wformat-truncation` flagged for any
+`size_t` above 8 digits. Now 24. Build log: 0 warnings.

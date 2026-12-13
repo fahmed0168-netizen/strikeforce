@@ -112,7 +112,7 @@ void GameApp::drawBuyMenu() {
             m_overlay.drawRect(cardX, cardY, cardWidth, theme.px(3.0f), theme.accent);
         }
 
-        char slot[8];
+        char slot[24];
         std::snprintf(slot, sizeof(slot), "%zu", i + 1);
         uiChip(m_overlay, theme, cardX + theme.px(10.0f), cardY + theme.px(10.0f), slot,
                selected ? theme.accent : theme.textDim, true);

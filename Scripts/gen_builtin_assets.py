@@ -58,19 +58,24 @@ def texture_files():
 
 
 def collect():
-    """Every baked asset in a fixed order, as (pack name, stem, bytes)."""
+    """Every baked asset in a fixed order, as (pack name, stem, bytes).
+
+    Pack names are the on-disk layout, capital letters included, so the asset
+    check can compare a pack entry against the loose file of the same name on a
+    case-sensitive filesystem.
+    """
     entries = []
     with open(WEAPON_FILE, "rb") as handle:
-        entries.append(("data/weapons.wpn", "weapon", handle.read()))
+        entries.append(("Data/weapons.wpn", "weapon", handle.read()))
     for name in SOUND_ORDER:
         path = os.path.join(SOUND_DIR, name + ".wav")
         if not os.path.exists(path):
             continue
         with open(path, "rb") as handle:
-            entries.append(("sounds/%s.wav" % name, name, handle.read()))
+            entries.append(("Sounds/%s.wav" % name, name, handle.read()))
     for name, path in texture_files():
         with open(path, "rb") as handle:
-            entries.append(("textures/%s.jpg" % name, name, handle.read()))
+            entries.append(("Textures/%s.jpg" % name, name, handle.read()))
     return entries
 
 
@@ -188,8 +193,8 @@ def main():
     entries = collect()
     rows, pack = lay_out(entries)
 
-    sounds = [row for row in rows if row[0].startswith("sounds/")]
-    textures = [row for row in rows if row[0].startswith("textures/")]
+    sounds = [row for row in rows if row[0].startswith("Sounds/")]
+    textures = [row for row in rows if row[0].startswith("Textures/")]
     weapon = rows[0]
 
     lines = []

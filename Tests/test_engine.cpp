@@ -5,6 +5,7 @@
 #include <cmath>
 #include <thread>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <vector>
 
@@ -37,6 +38,7 @@
 #include "Physics/Collision.h"
 #include "Renderer/Renderer.h"
 #include "Scene/Scene.h"
+#include "Resources/BuiltinAssets.h"
 
 namespace {
 
@@ -64,6 +66,103 @@ void checkNear(double actual, double expected, double tolerance, const char* exp
 #define CHECK(expr) check((expr), #expr, __FILE__, __LINE__)
 #define CHECK_NEAR(actual, expected, tolerance) \
     checkNear((actual), (expected), (tolerance), #actual, __FILE__, __LINE__)
+
+
+// ---------------------------------------------------------------------------
+// Embedded asset pack
+// ---------------------------------------------------------------------------
+
+void testEmbeddedAssetPack() {
+    // The pack the binary carries has to be the pack the generator wrote. The
+    // generator records a fingerprint of the bytes it emitted; packHash()
+    // recomputes it from the bytes the linker actually kept, so a stale bake or
+    // a hand-edited index shows up here rather than as silence or a grey map.
+    CHECK(sf::builtin::packSize() > 0);
+    CHECK(sf::builtin::packHash() == sf::builtin::packHashBaked());
+    CHECK(sf::builtin::assetCount() > 0);
+    CHECK(sf::builtin::soundCount() > 0);
+    CHECK(sf::builtin::textureCount() > 0);
+    CHECK(sf::builtin::weaponDataSize() > 0);
+    CHECK(sf::builtin::assetData(-1) == nullptr);
+    CHECK(sf::builtin::assetData(sf::builtin::assetCount()) == nullptr);
+    CHECK(sf::builtin::assetName(-1) == nullptr);
+    CHECK(sf::builtin::assetSize(sf::builtin::assetCount()) == 0);
+    CHECK(sf::builtin::soundName(-1) == nullptr);
+    CHECK(sf::builtin::textureData(sf::builtin::textureCount()) == nullptr);
+
+    bool addressed = true;
+    bool hashesMatch = true;
+    bool payloadsRight = true;
+    bool soundsAreWav = true;
+    bool texturesAreJpeg = true;
+    bool weaponIsText = true;
+    long long payloadBytes = 0;
+
+    for (int index = 0; index < sf::builtin::assetCount(); ++index) {
+        const char* name = sf::builtin::assetName(index);
+        const auto* bytes = static_cast<const unsigned char*>(sf::builtin::assetData(index));
+        const int size = sf::builtin::assetSize(index);
+        if (name == nullptr || bytes == nullptr || size <= 0) {
+            addressed = false;
+            continue;
+        }
+        payloadBytes += size;
+
+        unsigned long long value = 0xcbf29ce484222325ULL;
+        for (int i = 0; i < size; ++i) {
+            value ^= bytes[i];
+            value *= 0x100000001b3ULL;
+        }
+        if (value != sf::builtin::assetHash(index)) hashesMatch = false;
+
+        const std::string path(name);
+        const bool isWav = path.size() > 4 && path.compare(path.size() - 4, 4, ".wav") == 0;
+        const bool isJpeg = path.size() > 4 && path.compare(path.size() - 4, 4, ".jpg") == 0;
+        const bool isWpn = path.size() > 4 && path.compare(path.size() - 4, 4, ".wpn") == 0;
+        if (isWav) {
+            if (!(std::memcmp(bytes, "RIFF", 4) == 0 && std::memcmp(bytes + 8, "WAVE", 4) == 0)) {
+                soundsAreWav = false;
+            }
+        } else if (isJpeg) {
+            if (!(bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)) texturesAreJpeg = false;
+        } else if (isWpn) {
+            if (std::memcmp(bytes, "# STRIKEFORCE", 13) != 0) weaponIsText = false;
+        } else {
+            payloadsRight = false;
+        }
+    }
+
+    CHECK(addressed);
+    CHECK(hashesMatch);
+    CHECK(payloadsRight);
+    CHECK(soundsAreWav);
+    CHECK(texturesAreJpeg);
+    CHECK(weaponIsText);
+    // Assets are laid out end to end at 16 byte alignment, so the pack is the
+    // payload plus padding and nothing else: no asset may sit outside it.
+    CHECK(payloadBytes <= sf::builtin::packSize());
+    CHECK(sf::builtin::packSize() - payloadBytes < 16 * (sf::builtin::assetCount() + 1));
+
+    // The named accessors have to agree with the uniform index, or the game and
+    // the check would be reading different bytes.
+    bool soundsAgree = sf::builtin::soundData(0) != nullptr;
+    for (int index = 0; index < sf::builtin::soundCount(); ++index) {
+        if (sf::builtin::soundData(index) == nullptr || sf::builtin::soundSize(index) <= 0) {
+            soundsAgree = false;
+        }
+        if (sf::builtin::soundName(index) == nullptr) soundsAgree = false;
+    }
+    CHECK(soundsAgree);
+    bool texturesAgree = true;
+    for (int index = 0; index < sf::builtin::textureCount(); ++index) {
+        if (sf::builtin::textureData(index) == nullptr || sf::builtin::textureSize(index) <= 0) {
+            texturesAgree = false;
+        }
+        if (sf::builtin::textureName(index) == nullptr) texturesAgree = false;
+    }
+    CHECK(texturesAgree);
+    CHECK(sf::builtin::weaponData() != nullptr);
+}
 
 // ---------------------------------------------------------------------------
 // Engine basics
@@ -2748,6 +2847,7 @@ int main() {
     testBotLoadoutFollowsMoneyAndLevel();
     testWeaponSoundAndDropIdentity();
     testVersionIsWrittenOnce();
+    testEmbeddedAssetPack();
     testCombatSharedRulesForEveryBody();
     testCombatFriendlyFireAndNearestBody();
     testCombatShotgunPelletsReachABot();

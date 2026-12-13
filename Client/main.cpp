@@ -90,6 +90,8 @@ int main(int argc, char** argv) {
             options.grenadeFlow = true;
         } else if (argument == "--audio-probe") {
             options.audioProbe = true;
+        } else if (argument == "--asset-check") {
+            options.assetCheck = true;
         } else if (argument == "--pickup-flow") {
             options.pickupFlow = true;
         } else if (argument == "--duel-check") {

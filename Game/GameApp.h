@@ -74,6 +74,7 @@ struct AppOptions {
     bool bombFlow = false;
     bool grenadeFlow = false;
     bool audioProbe = false;
+    bool assetCheck = false;
     bool pickupFlow = false;
     /// Runs the one-on-one duel table at every difficulty, headless.
     bool duelCheck = false;
@@ -229,6 +230,10 @@ private:
     /// Headless audio check: the per-ear gains for a sound at known points, and
     /// two offline mixes written as WAV files.
     int runAudioProbe();
+
+    /// Proves the embedded pack against the generator's fingerprints and, when
+    /// an Assets folder is present, against the loose files themselves.
+    int runAssetCheck();
     void throwGrenade(GrenadeKind kind);
     /// Drops a weapon on the ground where a player can pick it up.
     void dropWeapon(const std::string& id, const glm::vec3& position, int magazine);

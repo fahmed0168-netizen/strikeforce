@@ -1042,6 +1042,12 @@ int GameApp::run(const AppOptions& options) {
         return failures == 0 ? 0 : 1;
     }
 
+    if (options.assetCheck) {
+        const int failures = runAssetCheck();
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
     if (options.grenadeFlow) {
         const int failures = runGrenadeFlow(400.0);
         shutdown();

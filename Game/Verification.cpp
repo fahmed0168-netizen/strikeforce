@@ -23,6 +23,7 @@
 #include "Game/BotLoadout.h"
 #include "Game/BombPlan.h"
 #include "Graphics/Texture.h"
+#include "Resources/BuiltinAssets.h"
 
 namespace sf {
 
@@ -2352,5 +2353,121 @@ int GameApp::runNetCheck() {
     return failures;
 }
 
+// ---------------------------------------------------------------------------
+// Embedded asset check
+// ---------------------------------------------------------------------------
+
+namespace {
+
+unsigned long long fingerprint(const unsigned char* bytes, int size) {
+    unsigned long long value = 0xcbf29ce484222325ULL;
+    for (int i = 0; i < size; ++i) {
+        value ^= bytes[i];
+        value *= 0x100000001b3ULL;
+    }
+    return value;
+}
+
+bool hasExtension(const char* name, const char* extension) {
+    const std::size_t nameLength = std::strlen(name);
+    const std::size_t extensionLength = std::strlen(extension);
+    if (nameLength < extensionLength) return false;
+    return std::strcmp(name + nameLength - extensionLength, extension) == 0;
+}
+
+/// The payload has to be the kind of file its name claims. A pack that is
+/// internally consistent but holds half a WAV would still decode as silence,
+/// so the check looks at the bytes rather than only at the index.
+bool payloadLooksRight(const char* name, const unsigned char* data, int size) {
+    if (size < 16) return false;
+    if (hasExtension(name, ".wav")) {
+        return std::memcmp(data, "RIFF", 4) == 0 && std::memcmp(data + 8, "WAVE", 4) == 0;
+    }
+    if (hasExtension(name, ".jpg")) {
+        return data[0] == 0xff && data[1] == 0xd8 && data[2] == 0xff;
+    }
+    if (hasExtension(name, ".wpn")) {
+        return std::memcmp(data, "# STRIKEFORCE", 13) == 0;
+    }
+    return true;
+}
+
+} // namespace
+
+int GameApp::runAssetCheck() {
+    int failures = 0;
+
+    const unsigned long long packNow = builtin::packHash();
+    const unsigned long long packBaked = builtin::packHashBaked();
+    const int packBytes = builtin::packSize();
+    const bool packMatches = packNow == packBaked;
+    if (!packMatches) {
+        ++failures;
+        SF_ERROR("ASSET_CHECK pack fingerprint %016llx does not match the generator's %016llx",
+                 packNow, packBaked);
+    }
+
+    const std::string root = fsutil::assetRoot();
+    int external = 0;
+    int identical = 0;
+    int differing = 0;
+    int bakedOnly = 0;
+    int badPayload = 0;
+    int indexFailures = 0;
+    long long bakedBytes = 0;
+
+    for (int index = 0; index < builtin::assetCount(); ++index) {
+        const char* name = builtin::assetName(index);
+        const auto* data = static_cast<const unsigned char*>(builtin::assetData(index));
+        const int size = builtin::assetSize(index);
+        const unsigned long long recorded = builtin::assetHash(index);
+        bakedBytes += size;
+
+        bool bakedOk = name != nullptr && data != nullptr && size > 0 &&
+                       fingerprint(data, size) == recorded &&
+                       payloadLooksRight(name, data, size);
+        if (!bakedOk) {
+            ++indexFailures;
+            ++failures;
+            SF_ERROR("ASSET_CHECK baked %s is not usable: size %d, fingerprint %016llx against %016llx",
+                     name != nullptr ? name : "(null)", size,
+                     data != nullptr ? fingerprint(data, size) : 0ULL, recorded);
+        }
+
+        std::string source = "baked only";
+        if (!root.empty()) {
+            const std::string path = fsutil::joinPath(root, name);
+            std::vector<unsigned char> bytes;
+            if (fsutil::readBinaryFile(path, bytes)) {
+                ++external;
+                const bool same = static_cast<int>(bytes.size()) == size &&
+                                  std::memcmp(bytes.data(), data, size) == 0;
+                if (same) {
+                    ++identical;
+                    source = "file identical";
+                } else {
+                    ++differing;
+                    ++failures;
+                    source = "FILE DIFFERS";
+                }
+            } else {
+                ++bakedOnly;
+                source = "baked only (no file)";
+            }
+        } else {
+            ++bakedOnly;
+        }
+        SF_INFO("ASSET_CHECK %-32s %7d bytes  %s", name != nullptr ? name : "(null)", size,
+                source.c_str());
+    }
+
+    SF_INFO("ASSET_CHECK_RESULT assets=%d baked_bytes=%lld pack_bytes=%d pack_hash=%016llx "
+            "baked_hash=%016llx pack_match=%d external=%d identical=%d differing=%d "
+            "baked_only=%d bad_payload=%d root=%s failures=%d",
+            builtin::assetCount(), bakedBytes, packBytes, packNow, packBaked,
+            packMatches ? 1 : 0, external, identical, differing, bakedOnly, badPayload,
+            root.empty() ? "none" : root.c_str(), failures);
+    return failures;
+}
 
 } // namespace sf
