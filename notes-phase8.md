@@ -52,6 +52,11 @@ what keeps memory flat over a long match.
   without a full rebuild. The rendered line-up frame is pixel identical to the previous
   build, which is the check that the arms still solve the same way.
 - Whether off-screen bots should keep being posed at all, and if not, how to avoid a visible
-  snap when they come back into view.
-- A long-match memory check: the buffers are stable in size now, and that should be measured
-  rather than assumed.
+  snap when they come back into view. Leaning towards no change: pose is now 0.05 ms for the
+  whole team, and a snap on re-entry is a visible defect for a saving smaller than the noise
+  in the frame timer.
+- A long-match memory check. Not done yet: `--capture-seconds` runs in simulated time, so a
+  long capture takes far longer in wall clock than its argument suggests, and three attempts
+  to sample RSS around one ran past the tool timeout. The per-frame animation path allocates
+  nothing by construction now, but that is an argument, not a measurement, and the check is
+  still owed before this phase is called done.
