@@ -14,6 +14,9 @@ struct Vertex {
     glm::vec2 uv{0.0f};
     glm::uvec4 joints{0u};
     glm::vec4 weights{0.0f};
+    /// Which layer of the material's albedo texture array this vertex samples.
+    /// Only used when the material names an array; every other mesh leaves it 0.
+    uint32_t layer = 0;
 };
 
 /// CPU side mesh data with a bounding sphere used for culling.

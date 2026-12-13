@@ -18,6 +18,7 @@ layout(location = 2) in vec2 a_uv;
 
 layout(location = 3) in uvec4 a_joints;
 layout(location = 4) in vec4 a_weights;
+layout(location = 5) in uint a_layer;
 
 uniform int u_skinned;
 uniform mat4 u_joints[24];
@@ -35,6 +36,7 @@ uniform mat4 u_lightViewProj;
 out vec3 v_worldPosition;
 out vec3 v_normal;
 out vec2 v_uv;
+flat out uint v_layer;
 out vec4 v_lightSpacePosition;
 
 void main() {
@@ -43,6 +45,7 @@ void main() {
     v_worldPosition = worldPosition.xyz;
     v_normal = normalize(u_normalMatrix * mat3(skin) * a_normal);
     v_uv = a_uv;
+    v_layer = a_layer;
     v_lightSpacePosition = u_lightViewProj * worldPosition;
     gl_Position = u_viewProj * worldPosition;
 }
@@ -56,9 +59,14 @@ inline const char* kLitFragmentSource = R"SF(#version 330 core
 in vec3 v_worldPosition;
 in vec3 v_normal;
 in vec2 v_uv;
+flat in uint v_layer;
 in vec4 v_lightSpacePosition;
 
 uniform sampler2D u_albedo;
+// A model whose parts each need their own map samples this instead, one layer
+// per part, chosen by the per-vertex layer index.
+uniform sampler2DArray u_albedoArray;
+uniform int u_useAlbedoArray;
 uniform sampler2D u_shadowMap;
 
 uniform vec3 u_tint;
@@ -131,7 +139,9 @@ void main() {
     // linear before lighting. Without this a dark asphalt is lit as if it were
     // mid grey, and the held weapon (whose texture is authored by the same eye)
     // comes out brighter than the world it stands in.
-    vec3 albedo = pow(texture(u_albedo, v_uv * u_uvScale).rgb, vec3(2.2)) * u_tint;
+    vec3 albedo = u_useAlbedoArray == 1
+                      ? pow(texture(u_albedoArray, vec3(v_uv * u_uvScale, float(v_layer))).rgb, vec3(2.2)) * u_tint
+                      : pow(texture(u_albedo, v_uv * u_uvScale).rgb, vec3(2.2)) * u_tint;
     vec3 normal = normalize(v_normal);
 
     // Tangent frame derived from the surface itself, so a normal map works

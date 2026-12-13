@@ -269,6 +269,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     // shadow map and the shader compared depth against normal-map bytes: a
     // flat lit floor came out blotchy and no bias value could fix it.
     m_litProgram.setInt("u_albedo", 0);
+    m_litProgram.setInt("u_albedoArray", 4);
     m_litProgram.setInt("u_normalMap", 1);
     m_litProgram.setInt("u_roughnessMap", 2);
     m_litProgram.setInt("u_shadowMap", 3);
@@ -315,6 +316,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     m_litProgram.setInt("u_skinned", 0);
     uint32_t lastMaterial = 0xFFFFFFFFu;
     uint32_t lastAlbedo = 0xFFFFFFFFu;
+    uint32_t lastAlbedoArray = 0xFFFFFFFFu;
     uint32_t lastNormal = 0xFFFFFFFFu;
     uint32_t lastRoughness = 0xFFFFFFFFu;
     for (const DrawItem& item : items) {
@@ -334,6 +336,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
             m_litProgram.setFloat("u_uvScale", material.uvScale);
             m_litProgram.setFloat("u_bumpStrength", material.bumpStrength);
             m_litProgram.setInt("u_viewModelLight", 0);
+            m_litProgram.setInt("u_useAlbedoArray", material.albedoArray != 0 ? 1 : 0);
             m_litProgram.setInt("u_hasNormalMap", material.normalTexture != 0 ? 1 : 0);
             m_litProgram.setInt("u_hasRoughnessMap", material.roughnessTexture != 0 ? 1 : 0);
             m_litProgram.setFloat("u_normalStrength", material.normalStrength);
@@ -348,7 +351,12 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
             lastRoughness = material.roughnessTexture;
             m_resources.texture(material.roughnessTexture).bind(2);
         }
-        if (material.albedoTexture != lastAlbedo) {
+        if (material.albedoArray != 0) {
+            if (material.albedoArray != lastAlbedoArray) {
+                lastAlbedoArray = material.albedoArray;
+                m_resources.textureArray(material.albedoArray).bind(4);
+            }
+        } else if (material.albedoTexture != lastAlbedo) {
             lastAlbedo = material.albedoTexture;
             m_resources.texture(material.albedoTexture).bind(0);
         }
@@ -410,6 +418,7 @@ void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_
     m_litProgram.setFloat("u_bumpStrength", weaponMaterial.bumpStrength);
     m_litProgram.setInt("u_viewModelLight", 1);
     m_litProgram.setInt("u_skinned", 0);
+    m_litProgram.setInt("u_useAlbedoArray", 0);
     m_litProgram.setInt("u_hasNormalMap", weaponMaterial.normalTexture != 0 ? 1 : 0);
     m_litProgram.setInt("u_hasRoughnessMap", weaponMaterial.roughnessTexture != 0 ? 1 : 0);
     m_litProgram.setFloat("u_normalStrength", weaponMaterial.normalStrength);

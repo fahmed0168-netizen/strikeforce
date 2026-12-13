@@ -25,6 +25,18 @@ uint32_t GpuResources::addTexture(const TextureData& data, bool useAnisotropy) {
     return static_cast<uint32_t>(m_textures.size() - 1);
 }
 
+uint32_t GpuResources::addTextureArray(const std::vector<TextureData>& layers, bool useAnisotropy) {
+    auto array = std::make_unique<TextureArray>();
+    if (!array->upload(layers, true, useAnisotropy)) SF_ERROR("Failed to upload texture array");
+    m_textureArrays.push_back(std::move(array));
+    return static_cast<uint32_t>(m_textureArrays.size() - 1);
+}
+
+const TextureArray& GpuResources::textureArray(uint32_t index) const {
+    static const TextureArray empty;
+    return index < m_textureArrays.size() ? *m_textureArrays[index] : empty;
+}
+
 const Mesh& GpuResources::mesh(uint32_t index) const {
     static const Mesh empty;
     return index < m_meshes.size() ? *m_meshes[index] : empty;
@@ -44,6 +56,7 @@ void GpuResources::clear() {
     m_meshes.clear();
     m_meshSources.clear();
     m_textures.clear();
+    m_textureArrays.clear();
 }
 
 } // namespace sf

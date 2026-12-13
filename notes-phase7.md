@@ -121,24 +121,46 @@ extra draw calls. On the hardware this phase is for, a draw call is the expensiv
 unit and 780 triangles is nothing, so the default stays one batch per material and
 the knob exists only so the trade can be re-measured on a real GPU.
 
-## The character half needs a texture array, not an atlas
+## One draw per bot: a texture array, not an atlas
 
 Nine bots cost fifty draws because the imported soldier arrives as nine
-primitives with nine textures - skin, hair, leather, sole, strap, camo, olive,
-helmet, face - and each primitive is its own draw. Merging them into one mesh
-needs one texture. A baked atlas was tried and reverted: the model's UVs tile,
-running as far as -4.7 to +4.6, so a tile can only hold the texture once and
-clamping the UVs into the tile smears each part into the colour of its texture's
-edge. The lineup screenshot shows it plainly - the uniform turns from olive to
-blue-grey - and the measured pixels match the defender tint multiplier applied to
-a flat sample, which is what gave the mistake away.
+primitives with nine maps - skin, hair, leather, sole, strap, camo, olive,
+helmet, face - and each primitive was its own draw. Merging them needs one
+texture for the whole mesh, and a baked atlas cannot do it: the model's UVs tile,
+running from -4.7 to +4.6, so a tile holds each map once and clamping the UVs
+into it smears every part into its texture's edge colour. That was tried, the
+uniform turned blue-grey, and it was reverted.
 
-The right answer is a GL_TEXTURE_2D_ARRAY: one layer per part, each tinted when
-it is uploaded, and a per-vertex layer index so the shader samples
-`texture(u_albedoArray, vec3(uv, layer))`. Tiling then works exactly as it does
-now, at full resolution, and a bot costs one draw and one joint palette upload
-instead of nine of each. That is a vertex format, shader, renderer and resource
-change, so it is the next piece of work rather than a footnote to this one.
+What works is a GL_TEXTURE_2D_ARRAY: a layer per part, the part's tint baked in
+when the layer is uploaded, and a per-vertex layer index (attribute 5) so the
+shader samples `texture(u_albedoArray, vec3(uv, layer))`. Tiling and filtering
+behave exactly as before, at full resolution. A bot is now one draw and one joint
+palette upload instead of nine of each.
+
+| | frame draws | world | characters | view | cpu_submit p50 |
+| --- | --- | --- | --- | --- | --- |
+| nine parts per bot | 64 | 14 | 50 | 2 | 7.92 - 8.04 ms |
+| one merged mesh | 19 | 14 | 5 | 2 | 8.02 - 8.26 ms |
+
+Submission on this machine does not move, which is expected: what a software
+rasteriser charges for a draw is not what a Core 2 Duo charges for one. The
+justification is the work removed - 45 draw calls and 8 of 9 palette uploads per
+bot - not the timer.
+
+Two things learned the hard way, both worth keeping:
+
+The array has to live on a texture unit of its own. Unit 3 was already the shadow
+map, and a sampler2DArray bound where the shader's sampler2D expected a 2D
+texture makes the driver drop the draw: the whole world rendered as bare sky and
+the frame cost 2.4 ms instead of 41 ms. The array now sits on unit 4.
+
+The soldier's untextured parts used to be drawn with `textures::emissive(4, white)`
+as their "white" map. That texture is a radial falloff blob, not a flat white: its
+corners are black, and those parts have no UVs, so they sampled the corner. Bare
+skin, the boot soles and the webbing have been rendering almost black since the
+model went in. With a solid tint layer they now show their intended colour, which
+is why the hands read as skin in the line-up frame. That is a fix, but it is also
+a visible change to the character, so it is called out rather than buried.
 
 ## What the phase asks for
 

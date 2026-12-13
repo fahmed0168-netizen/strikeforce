@@ -75,4 +75,28 @@ private:
     GLuint m_texture = 0;
 };
 
+/// A stack of same-sized images sampled as one texture, so a model whose parts
+/// each need their own map can still be one mesh and one draw call. Tiling and
+/// filtering behave exactly as they do for a single texture.
+class TextureArray {
+public:
+    TextureArray() = default;
+    ~TextureArray();
+
+    TextureArray(const TextureArray&) = delete;
+    TextureArray& operator=(const TextureArray&) = delete;
+
+    bool upload(const std::vector<TextureData>& layers, bool generateMips, bool useAnisotropy);
+    void destroy();
+    void bind(int unit) const;
+
+    GLuint id() const { return m_texture; }
+    bool valid() const { return m_texture != 0; }
+    int layerCount() const { return m_layers; }
+
+private:
+    GLuint m_texture = 0;
+    int m_layers = 0;
+};
+
 } // namespace sf

@@ -6,9 +6,14 @@
 in vec3 v_worldPosition;
 in vec3 v_normal;
 in vec2 v_uv;
+flat in uint v_layer;
 in vec4 v_lightSpacePosition;
 
 uniform sampler2D u_albedo;
+// A model whose parts each need their own map samples this instead, one layer
+// per part, chosen by the per-vertex layer index.
+uniform sampler2DArray u_albedoArray;
+uniform int u_useAlbedoArray;
 uniform sampler2D u_shadowMap;
 
 uniform vec3 u_tint;
@@ -81,7 +86,9 @@ void main() {
     // linear before lighting. Without this a dark asphalt is lit as if it were
     // mid grey, and the held weapon (whose texture is authored by the same eye)
     // comes out brighter than the world it stands in.
-    vec3 albedo = pow(texture(u_albedo, v_uv * u_uvScale).rgb, vec3(2.2)) * u_tint;
+    vec3 albedo = u_useAlbedoArray == 1
+                      ? pow(texture(u_albedoArray, vec3(v_uv * u_uvScale, float(v_layer))).rgb, vec3(2.2)) * u_tint
+                      : pow(texture(u_albedo, v_uv * u_uvScale).rgb, vec3(2.2)) * u_tint;
     vec3 normal = normalize(v_normal);
 
     // Tangent frame derived from the surface itself, so a normal map works

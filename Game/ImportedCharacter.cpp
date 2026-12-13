@@ -109,60 +109,122 @@ bool ImportedCharacter::load(Scene& scene, GpuResources& resources, const std::s
         const glm::vec3 axis = glm::cross(along, front);
         if (glm::length(axis) > 0.01f) m_swingAxis[i] = glm::normalize(axis);
     }
-    std::vector<uint32_t> images(m_model.imageCount(), 0);
-    const auto white = resources.addTexture(textures::emissive(4, glm::vec3(1.0f)), false);
-    for (const auto& p : m_model.primitives()) {
+    // One skinned draw per bot. The soldier arrives as nine primitives, each with
+    // its own map, so the maps go into one texture array - a layer per part, the
+    // part's tint baked in - and the primitives are merged into one skinned mesh
+    // per side. The vertex carries its layer index, which keeps the model's tiling
+    // UVs working exactly as they did, at full resolution.
+    constexpr int kLayerSize = 512;
+    const glm::vec3 kitColor(0.11f, 0.13f, 0.09f);
+
+    const auto& primitives = m_model.primitives();
+    const std::size_t layerCount = primitives.size() + 1;  // the last layer is the defender kit
+
+    std::vector<glm::vec3> tints(primitives.size()), defenderTints(primitives.size());
+    std::vector<bool> helmet(primitives.size(), false);
+    std::vector<int> imageOf(primitives.size(), -1);
+    std::vector<int> decoded(m_model.imageCount(), -1);
+    std::vector<TextureData> images;
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        const auto& p = primitives[i];
         if (p.material < 0 || std::size_t(p.material) >= m_model.materials().size()) return fail("missing character material");
         const auto& appearance = m_model.materials()[std::size_t(p.material)];
-        Material mat;
-        mat.albedoTexture = white;
-        mat.tint = glm::vec3(appearance.baseColor);
-        mat.roughness = appearance.roughness;
-        mat.specular = 0.08f;
+        tints[i] = glm::vec3(appearance.baseColor);
+        defenderTints[i] = tints[i];
+        helmet[i] = appearance.name == "Helmet_Olive";
+        if (appearance.name == "Camo" || appearance.name == "Olive_Drab" || helmet[i])
+            defenderTints[i] *= glm::vec3(0.67f, 0.78f, 1.25f);
         if (appearance.baseColorImage >= 0) {
             const auto image = std::size_t(appearance.baseColorImage);
-            if (image >= images.size()) return fail("invalid image index");
-            if (!images[image]) {
+            if (image >= decoded.size()) return fail("invalid image index");
+            if (decoded[image] < 0) {
                 std::vector<unsigned char> bytes;
                 if (!m_model.imageBytes(image, &bytes) || bytes.size() > 4000000) return fail("invalid character image");
-                const auto tex = shrink(loadTextureFromMemory(bytes.data(), int(bytes.size())));
+                TextureData tex = loadTextureFromMemory(bytes.data(), int(bytes.size()));
                 if (!tex.valid()) return fail("could not decode character image");
-                images[image] = resources.addTexture(tex, false);
+                decoded[image] = int(images.size());
+                images.push_back(std::move(tex));
             }
-            mat.albedoTexture = images[image];
+            imageOf[i] = decoded[image];
         }
-        MeshData mesh;
-        mesh.indices = p.indices;
-        mesh.boundsCenter = {0, 0.9f, 0};
-        mesh.boundsRadius = 1.3f;
-        const bool helmet = appearance.name == "Helmet_Olive";
+    }
+
+    // Box filter each part's map into a square layer, multiplied by that part's
+    // tint, so the merged material needs no per-part tint of its own. Normalised
+    // UVs are unchanged by the resample, so the mapping is the same as before.
+    const auto bakeLayer = [&](const TextureData* src, glm::vec3 tint) {
+        TextureData layer;
+        layer.width = kLayerSize;
+        layer.height = kLayerSize;
+        layer.pixels.assign(std::size_t(kLayerSize) * kLayerSize * 4u, 0);
+        for (int y = 0; y < kLayerSize; ++y) {
+            for (int x = 0; x < kLayerSize; ++x) {
+                float rgb[3] = {tint.x, tint.y, tint.z};
+                if (src != nullptr && src->valid()) {
+                    const int sx0 = x * src->width / kLayerSize;
+                    const int sx1 = std::max(sx0 + 1, (x + 1) * src->width / kLayerSize);
+                    const int sy0 = y * src->height / kLayerSize;
+                    const int sy1 = std::max(sy0 + 1, (y + 1) * src->height / kLayerSize);
+                    for (int c = 0; c < 3; ++c) {
+                        unsigned sum = 0;
+                        for (int v = sy0; v < sy1; ++v)
+                            for (int u = sx0; u < sx1; ++u)
+                                sum += src->pixels[(std::size_t(v) * src->width + u) * 4 + c];
+                        rgb[c] = float(sum) / float((sx1 - sx0) * (sy1 - sy0)) / 255.0f * tint[c];
+                    }
+                }
+                unsigned char* pixel = &layer.pixels[(std::size_t(y) * kLayerSize + x) * 4];
+                pixel[0] = static_cast<unsigned char>(std::clamp(rgb[0], 0.0f, 1.0f) * 255.0f);
+                pixel[1] = static_cast<unsigned char>(std::clamp(rgb[1], 0.0f, 1.0f) * 255.0f);
+                pixel[2] = static_cast<unsigned char>(std::clamp(rgb[2], 0.0f, 1.0f) * 255.0f);
+                pixel[3] = 255;
+            }
+        }
+        return layer;
+    };
+    const auto makeLayers = [&](const std::vector<glm::vec3>& layerTints) {
+        std::vector<TextureData> layers;
+        layers.reserve(layerCount);
+        for (std::size_t i = 0; i < layerTints.size(); ++i)
+            layers.push_back(bakeLayer(imageOf[i] >= 0 ? &images[std::size_t(imageOf[i])] : nullptr, layerTints[i]));
+        layers.push_back(bakeLayer(nullptr, kitColor));
+        return layers;
+    };
+
+    MeshData allyMesh, defenderMesh;
+    for (std::size_t i = 0; i < primitives.size(); ++i) {
+        const auto& p = primitives[i];
+        const auto baseAlly = static_cast<uint32_t>(allyMesh.vertices.size());
+        const auto baseDefender = static_cast<uint32_t>(defenderMesh.vertices.size());
         for (const auto& src : p.vertices) {
             const float weight = src.weights.x + src.weights.y + src.weights.z + src.weights.w;
             if (!finiteVec(src.position) || glm::length(src.position) > 4.0f || !std::isfinite(weight) || weight < 0.99f ||
                 glm::any(glm::lessThan(src.weights, glm::vec4(0))) ||
                 glm::any(glm::greaterThanEqual(src.joints, glm::uvec4(m_model.skins()[0].joints.size()))))
                 return fail("invalid skinned vertex");
-            mesh.vertices.push_back({src.position, src.normal, src.uv, src.joints, src.weights});
+            Vertex vertex;
+            vertex.position = src.position;
+            vertex.normal = src.normal;
+            vertex.uv = src.uv;
+            vertex.joints = src.joints;
+            vertex.weights = src.weights;
+            vertex.layer = static_cast<uint32_t>(i);
+            allyMesh.vertices.push_back(vertex);
+            // Defender helmets are wider and sit lower, a shape change rather
+            // than a colour change, so the two sides read apart in silhouette.
+            if (helmet[i]) {
+                vertex.position.x *= 1.26f;
+                vertex.position.z = vertex.position.z * 1.18f + 0.012f;
+            }
+            defenderMesh.vertices.push_back(vertex);
         }
-        auto ally = scene.addMaterial(mat);
-        if (appearance.name == "Camo" || appearance.name == "Olive_Drab" || helmet)
-            mat.tint *= glm::vec3(0.67f, 0.78f, 1.25f);
-        auto defender = scene.addMaterial(mat);
-        auto handle = resources.addMesh(mesh);
-        if (!resources.mesh(handle).valid()) return fail("could not upload character");
-        // Defender helmets are wider and sit lower, a shape change rather than a
-        // colour change, so the two sides read apart in silhouette.
-        if (helmet) {
-            for (auto& v : mesh.vertices) { v.position.x *= 1.26f; v.position.z = v.position.z * 1.18f + 0.012f; }
-            auto defenderMesh = resources.addMesh(mesh);
-            if (!resources.mesh(defenderMesh).valid()) return fail("could not upload defender helmet");
-            m_parts.push_back({handle, ally, defender});
-            m_parts.back().defenderMesh = defenderMesh;
-        } else m_parts.push_back({handle, ally, defender});
+        for (uint32_t index : p.indices) {
+            allyMesh.indices.push_back(baseAlly + index);
+            defenderMesh.indices.push_back(baseDefender + index);
+        }
     }
-    // Defenders carry a radio pack on the back. It is a separate draw so it can
-    // use a flat material, and it changes the outline at any distance where the
-    // colour of the uniform stops mattering.
+    // Defenders carry a radio pack on the back, welded into the same mesh: it is
+    // a flat colour, so it gets a solid layer and costs nothing extra per frame.
     {
         const auto& skin = m_model.skins()[0];
         int chestJoint = -1;
@@ -170,22 +232,33 @@ bool ImportedCharacter::load(Scene& scene, GpuResources& resources, const std::s
             if (skin.joints[j] == m_bones[1]) chestJoint = static_cast<int>(j);
         }
         if (chestJoint < 0) return fail("missing chest joint for the defender kit");
-        MeshData gear;
-        appendBox(gear, glm::vec3(0.0f, 1.30f, -0.17f), glm::vec3(0.34f, 0.44f, 0.19f),
+        const auto kitBase = static_cast<uint32_t>(defenderMesh.vertices.size());
+        appendBox(defenderMesh, glm::vec3(0.0f, 1.30f, -0.17f), glm::vec3(0.34f, 0.44f, 0.19f),
                   static_cast<uint32_t>(chestJoint));
-        appendBox(gear, glm::vec3(0.0f, 1.30f, -0.29f), glm::vec3(0.06f, 0.30f, 0.06f),
+        appendBox(defenderMesh, glm::vec3(0.0f, 1.30f, -0.29f), glm::vec3(0.06f, 0.30f, 0.06f),
                   static_cast<uint32_t>(chestJoint));
-        gear.boundsCenter = {0.0f, 1.3f, -0.2f};
-        gear.boundsRadius = 0.4f;
-        Material gearMaterial;
-        gearMaterial.albedoTexture = white;
-        gearMaterial.tint = glm::vec3(0.11f, 0.13f, 0.09f);
-        gearMaterial.roughness = 0.92f;
-        gearMaterial.specular = 0.05f;
-        m_defenderKit = resources.addMesh(gear);
-        m_defenderKitMaterial = scene.addMaterial(gearMaterial);
-        if (!resources.mesh(m_defenderKit).valid()) return fail("could not upload the defender kit");
+        for (std::size_t v = kitBase; v < defenderMesh.vertices.size(); ++v)
+            defenderMesh.vertices[v].layer = static_cast<uint32_t>(primitives.size());
     }
+    allyMesh.boundsCenter = defenderMesh.boundsCenter = {0, 0.9f, 0};
+    allyMesh.boundsRadius = defenderMesh.boundsRadius = 1.3f;
+
+    Material mat;
+    mat.albedoArray = resources.addTextureArray(makeLayers(tints), false);
+    mat.roughness = 0.78f;  // the uniform and the webbing dominate the area
+    mat.specular = 0.08f;
+    const auto allyMaterial = scene.addMaterial(mat);
+    mat.albedoArray = resources.addTextureArray(makeLayers(defenderTints), false);
+    const auto defenderMaterial = scene.addMaterial(mat);
+    const auto allyHandle = resources.addMesh(allyMesh);
+    const auto defenderHandle = resources.addMesh(defenderMesh);
+    if (!resources.mesh(allyHandle).valid() || !resources.mesh(defenderHandle).valid())
+        return fail("could not upload character");
+    m_parts.push_back({allyHandle, allyMaterial, defenderMaterial});
+    m_parts.back().defenderMesh = defenderHandle;
+    m_defenderKit = 0;  // folded into the defender mesh
+    m_defenderKitMaterial = 0;
+
     SF_INFO("Imported Soldier: %zu triangles, %zu joints, %zu materials", m_model.triangleCount(),
             m_model.skins()[0].joints.size(), m_parts.size());
     return true;

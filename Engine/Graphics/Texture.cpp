@@ -239,6 +239,60 @@ TextureData loadTextureAsset(const std::string& name) {
 
 Texture::~Texture() { destroy(); }
 
+TextureArray::~TextureArray() { destroy(); }
+
+bool TextureArray::upload(const std::vector<TextureData>& layers, bool generateMips, bool useAnisotropy) {
+    destroy();
+    if (layers.empty()) {
+        SF_ERROR("Refusing to upload an empty texture array");
+        return false;
+    }
+    const int width = layers.front().width, height = layers.front().height;
+    std::vector<unsigned char> stacked;
+    stacked.reserve(layers.size() * std::size_t(width) * std::size_t(height) * 4u);
+    for (const TextureData& layer : layers) {
+        if (!layer.valid() || layer.width != width || layer.height != height) {
+            SF_ERROR("Texture array layers must all be the same size");
+            return false;
+        }
+        stacked.insert(stacked.end(), layer.pixels.begin(), layer.pixels.end());
+    }
+    glGenTextures(1, &m_texture);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, m_texture);
+    glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, width, height, GLsizei(layers.size()), 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, stacked.data());
+    if (generateMips) {
+        glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    } else {
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    }
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    // The character's UVs tile well past one, so every layer has to repeat.
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    if (useAnisotropy) {
+        GLfloat maximum = 1.0f;
+        glGetFloatv(kMaxAnisotropyQuery, &maximum);
+        if (maximum > 1.0f)
+            glTexParameterf(GL_TEXTURE_2D_ARRAY, kMaxAnisotropyToken, std::min(maximum, 4.0f));
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+    m_layers = int(layers.size());
+    return true;
+}
+
+void TextureArray::destroy() {
+    if (m_texture) glDeleteTextures(1, &m_texture);
+    m_texture = 0;
+    m_layers = 0;
+}
+
+void TextureArray::bind(int unit) const {
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, m_texture);
+}
+
 bool Texture::upload(const TextureData& data, bool generateMips, bool useAnisotropy) {
     destroy();
     if (!data.valid()) {

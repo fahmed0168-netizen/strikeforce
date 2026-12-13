@@ -6,6 +6,7 @@ layout(location = 2) in vec2 a_uv;
 
 layout(location = 3) in uvec4 a_joints;
 layout(location = 4) in vec4 a_weights;
+layout(location = 5) in uint a_layer;
 
 uniform int u_skinned;
 uniform mat4 u_joints[24];
@@ -23,6 +24,7 @@ uniform mat4 u_lightViewProj;
 out vec3 v_worldPosition;
 out vec3 v_normal;
 out vec2 v_uv;
+flat out uint v_layer;
 out vec4 v_lightSpacePosition;
 
 void main() {
@@ -31,6 +33,7 @@ void main() {
     v_worldPosition = worldPosition.xyz;
     v_normal = normalize(u_normalMatrix * mat3(skin) * a_normal);
     v_uv = a_uv;
+    v_layer = a_layer;
     v_lightSpacePosition = u_lightViewProj * worldPosition;
     gl_Position = u_viewProj * worldPosition;
 }

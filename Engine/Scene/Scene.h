@@ -29,6 +29,10 @@ struct MeshRenderer {
 
 struct Material {
     uint32_t albedoTexture = 0;
+    /// When set, the albedo comes from this texture array instead, sampled by the
+    /// per-vertex layer index. This is how a model with one map per part stays a
+    /// single mesh and a single draw.
+    uint32_t albedoArray = 0;
     /// Tangent-space normal map (OpenGL convention, +Y up). 0 means none.
     uint32_t normalTexture = 0;
     /// Roughness map, sampled in the red channel. 0 means use the scalar.
