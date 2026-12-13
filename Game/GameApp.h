@@ -349,6 +349,10 @@ private:
         bool triggerHeld = false;
         /// True while this player holds the use key: pick up, plant, defuse.
         bool useHeld = false;
+        /// Grenades this player still carries. The server counts them, the same
+        /// way it counts the rounds in their magazine.
+        int smokeGrenades = 1;
+        int flashGrenades = 1;
         bool triggerWasHeld = false;
         float horizontalSpeed = 0.0f;
         glm::vec3 spawnFeet{0.0f};

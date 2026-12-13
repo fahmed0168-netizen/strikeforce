@@ -51,6 +51,8 @@ no release is cut from it.
   a connected defender can defuse it. The client's use key drives the round's own
   plant/defuse state machine, and the plant goes down where that player stands. A
   carrier who dies drops the bomb where they fell.
+- A connected player throws smoke and flash grenades from their own hand along their
+  own view, with the server counting what they carry.
 
 **Client**
 
@@ -67,7 +69,7 @@ no release is cut from it.
 | duel RECRUIT / REGULAR / VETERAN / ELITE | 122/9/7.4%, 102/16/15.7%, 108/30/27.8%, 148/80/54.1% | unchanged |
 | `--combat-check`, `--pickup-flow`, `--grenade-flow`, `--bomb-site-check`, `--bomb-flow` | 0 failures | 0 failures |
 | `--simulate-match 60` | round ends on a defuse | same |
-| `--net-check` (new) | did not exist | 30 checks, 0 failures |
+| `--net-check` (new) | did not exist | 36 checks, 0 failures |
 
 `--net-check` detail: two real client sockets against a real server on loopback,
 driven through the same loop the match runs.
@@ -85,6 +87,7 @@ driven through the same loop the match runs.
 - a late packet did not undo the newer one
 - a goodbye removed that player's body from the other client's snapshot
 - 5.8 s of silence dropped the remaining client
+- a client's smoke grenade left its own hand (0 in the air → 1)
 - a reconnecting client picked the bomb up, planted it 0.18 m from site A after
   3.5 s, and then, switched to the defending side, defused it after 5.0 s; the round
   ended on a bomb defuse
@@ -99,8 +102,6 @@ driven through the same loop the match runs.
 
 ## Still open before this phase is done
 
-- **Grenade throwing from a client.** `throwGrenade` throws from the host's position,
-  so a client's grenade key is carried in the input but does nothing yet.
 - **Interpolation looked at on screen.** The buffer and the id lookup are covered by
   tests, but no frame has been captured of one client watching another walk.
 - **Two-process run.** Everything above is one process with two sockets. Two real

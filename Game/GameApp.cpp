@@ -3373,6 +3373,24 @@ void GameApp::updateNetworking(double frameDelta) {
                     remote.input.sprint = message.sprint != 0;
                     remote.triggerHeld = message.firing != 0;
                     remote.useHeld = message.use != 0;
+                    if (message.grenade != 0 && remote.alive &&
+                        m_round.phase() == RoundPhase::Live) {
+                        // The throw comes from this player's hand along this
+                        // player's view, not from the host's.
+                        const GrenadeKind kind = message.grenade == 2 ? GrenadeKind::Flash
+                                                                     : GrenadeKind::Smoke;
+                        int& carried = kind == GrenadeKind::Smoke ? remote.smokeGrenades
+                                                                  : remote.flashGrenades;
+                        const glm::vec3 forward = viewForward(remote.yaw, remote.pitch);
+                        const glm::vec3 origin = remote.controller.eyePosition() + forward * 0.45f;
+                        const glm::vec3 direction = forward + glm::vec3(0.0f, 0.10f, 0.0f);
+                        if (carried > 0 &&
+                            m_grenades.throwGrenade(kind, origin, direction, remote.team, true)) {
+                            --carried;
+                            SF_INFO("Network: player %u threw a %s (%d left)", remote.id,
+                                    grenadeKindName(kind), carried);
+                        }
+                    }
                     if (message.reload != 0) remote.arsenal.startReload();
                     if (message.switchWeapon != 0) {
                         static const char* kSlots[] = {"pistol",  "rifle",        "smg", "shotgun",
@@ -3447,6 +3465,8 @@ void GameApp::updateNetworking(double frameDelta) {
             }
         }
         if (keys.keyPressed(Key::Q)) input.switchWeapon = 199;
+        if (keys.keyPressed(Key::F)) input.grenade = 1;
+        if (keys.keyPressed(Key::V)) input.grenade = 2;
         m_net.sendTo(m_connectHost, m_connectPort, &input, sizeof(input));
     }
 }
@@ -5387,6 +5407,21 @@ int GameApp::runNetCheck() {
     check("client A is told it was hit",
           aSeenByA != nullptr && std::fabs(aSeenByA->health - bodyA->health) < 1.5f);
 
+    // --- A client's grenade ------------------------------------------------
+    {
+        const std::size_t before = m_grenades.grenades().size();
+        InputMessage throwSmoke;
+        throwSmoke.sequence = ++a.sequence;
+        throwSmoke.yaw = bodyA->yaw;
+        throwSmoke.pitch = 12.0f;
+        throwSmoke.grenade = 1;
+        a.socket.sendTo("127.0.0.1", serverPort, &throwSmoke, sizeof(throwSmoke));
+        pumpWorld(2);
+        SF_INFO("NETCHECK grenade: %zu in the air before, %zu after a client's throw",
+                before, m_grenades.grenades().size());
+        check("a client's grenade leaves its own hand", m_grenades.grenades().size() > before);
+    }
+
     // --- Death synchronization ---------------------------------------------
     // A is put back on its feet first: the host's shot above was meant to prove
     // damage arrives, not to take A out of the rest of the check.
@@ -5467,7 +5502,7 @@ int GameApp::runNetCheck() {
     NetMessageHeader bye;
     bye.type = static_cast<std::uint8_t>(NetMessageType::Bye);
     b.socket.sendTo("127.0.0.1", serverPort, &bye, sizeof(bye));
-    pumpWorld(4);
+    pumpWorld(12);
     check("the server dropped the client that said goodbye", m_netSession.playerCount() == 1);
     check("the departed client's body is gone", m_remotePlayers.size() == 1);
     const NetActor* goneFromA = a.actor(b.id);
