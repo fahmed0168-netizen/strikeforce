@@ -21,6 +21,18 @@ Status: **in progress**. Target: GeForce GT 210 / GT218 on OpenGL 3.3.
 - Seven unit checks pin it: `AppOptions` is LOW / 0x, and LOW is no shadows, a 512
   shadow map, at most 2 point lights, no anisotropy.
 
+**Render-resolution scaling**
+
+- The renderer can render the scene into an offscreen target at 50%, 75% or 100% of
+  the window and blit it up. The HUD, menus and console are drawn after the blit,
+  straight to the window, so they stay at full resolution at any scale: the frame
+  taken at 50% has a soft scene and crisp text, which is the point.
+- The target is rebuilt when the window or the scale changes, and a target that
+  fails to build falls back to 100% with a warning rather than rendering nothing.
+- Honest about what it buys: it will not move his current frame. His 40.43 ms is
+  CPU-bound at LOW, and render scale only shortens the GPU side. It is there for a
+  fill-rate-bound card, for MEDIUM and HIGH, and for anyone on a bigger window.
+
 ## Measured on this machine
 
 `--benchmark-5v5` (nine bots, 60 sampled frames, 1280x720, software rasteriser):
