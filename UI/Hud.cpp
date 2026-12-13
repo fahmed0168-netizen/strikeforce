@@ -540,7 +540,7 @@ void GameApp::buildOverlay() {
     for (size_t i = 0; i < m_bots.size() && i < 3; ++i) {
         std::snprintf(buffer, sizeof(buffer), "bot %zu %s  team %d  hp %.0f  %s  %.1f m%s", i,
                       botStateName(m_bots[i].state()), m_bots[i].team(), m_bots[i].health(),
-                      m_bots[i].canSeeTarget() ? (m_bots[i].targetIsPlayer() ? "sees you" : "sees ally") : "no sight",
+                      m_bots[i].canSeeTarget() ? (m_bots[i].targetIsPlayer() ? "sees you" : "sees enemy") : "no sight",
                       m_bots[i].distanceToTarget(), m_bots[i].alive() ? "" : "  respawning");
         m_overlay.drawTextShadowed(x, y, dimColor, buffer, scale);
         y += lineHeight;

@@ -102,10 +102,21 @@ void GameApp::spawnBots(int count) {
             m_lineupMotions.push_back(kLineupMotions[index % kLineupMotionCount]);
         } else {
             const int slot = i < allies ? i : i - allies;
-            spot = attacker ? allySpawns[std::min(slot + 1, 4)]
-                            : defenderSpawns[swapped ? std::min(slot + 1, 4) : std::min(slot, 4)];
+            if (m_round.deathmatch()) {
+                // Free for all: spread the bodies over all ten slots instead of
+                // lining them up shoulder to shoulder, or every bot opens the
+                // match at point blank range on another.
+                spot = i < 5 ? allySpawns[i] : defenderSpawns[i - 5];
+            } else {
+                spot = attacker ? allySpawns[std::min(slot + 1, 4)]
+                                : defenderSpawns[swapped ? std::min(slot + 1, 4) : std::min(slot, 4)];
+            }
             yaw = attacker ? m_spawnPoint.yawDegrees : 90.0f;
         }
+        // Snap to walkable ground: a slot derived from a map's spawn point can
+        // land inside cover, and a body that starts inside geometry is a defect
+        // the benchmark catches before it catches anything else.
+        if (m_nav.valid()) spot = m_nav.nearestWalkable(spot);
         bot.spawn(spot, yaw);
         m_botSpawnFeet.push_back(spot);
         // Allies share the player side; both teams use the same AI.
