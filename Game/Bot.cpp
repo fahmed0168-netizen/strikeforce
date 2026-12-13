@@ -434,9 +434,11 @@ bool Bot::allyInTheWay(const std::vector<ActorView>& actors) const {
 bool Bot::wantsSmoke() const {
     if (m_smokesLeft <= 0 || !m_canSeeTarget) return false;
     if (m_distanceToTarget < 6.0f || m_distanceToTarget > 30.0f) return false;
-    // Breaking contact or reloading: the bot cannot win the next second of this
-    // fight, so it takes the fight away instead of standing in it.
-    return m_state == BotState::Retreat || m_state == BotState::Reload;
+    // Only to cover a pull-back. Reloading is not a reason: a bot that smokes
+    // every reload blinds itself as well as its enemy, the fight it is in lasts
+    // longer, and the objective stops getting done.
+    if (m_state != BotState::Retreat) return false;
+    return m_health <= m_config.maxHealth * 0.6f;
 }
 
 void Bot::noteTeammateContact(const glm::vec3& position, float age) {
@@ -512,6 +514,7 @@ void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
         shot.team = m_team;
         shot.shooter = m_shotIndex;
         shots->push_back(shot);
+        if (m_state == BotState::Retreat) ++m_retreatShots;
     }
     --m_magazine;
     ++m_shotsFired;

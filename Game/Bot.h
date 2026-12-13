@@ -175,6 +175,9 @@ public:
     bool holdingFireForAlly() const { return m_holdingFireForAlly; }
     int magazineAmmo() const { return m_magazine; }
     int shotsFired() const { return m_shotsFired; }
+    /// Shots taken while giving ground. They are the ones most likely to miss,
+    /// because the target is free to move while the shooter is walking away.
+    int shotsWhileRetreating() const { return m_retreatShots; }
     int hitsLanded() const { return m_hitsLanded; }
     void noteHitLanded() { ++m_hitsLanded; }
     float respawnTimer() const { return m_respawnTimer; }
@@ -245,6 +248,7 @@ private:
     int m_reserve = 90;
     float m_respawnTimer = 0.0f;
     int m_shotsFired = 0;
+    int m_retreatShots = 0;
     int m_hitsLanded = 0;
     unsigned int m_randomState = 0x1234567u;
 };

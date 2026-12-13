@@ -3011,6 +3011,10 @@ void GameApp::updateRound(float stepSeconds) {
 
     if ((m_round.phase() == RoundPhase::Ended || m_round.matchOver()) && !m_roundSettled) {
         m_roundSettled = true;
+        SF_INFO("ROUND_END round=%d reason=%s winner=%d score=%d-%d planted=%d",
+                m_round.roundNumber(), roundEndReasonName(m_round.lastReason()),
+                static_cast<int>(m_round.lastWinner()), m_round.playerScore(),
+                m_round.opponentScore(), m_bombPlantedThisRound ? 1 : 0);
         const auto awards = m_economy.settleRound(m_round.lastWinner(), m_round.lastReason(),
                                                   m_bombPlantedThisRound);
         m_playerMoney = m_economy.clampMoney(m_playerMoney + awards[playerRole()].money);
@@ -6392,8 +6396,11 @@ int GameApp::run(const AppOptions& options) {
             }
             lastPhase = m_round.phase();
         }
-        SF_INFO("BOTFIRE difficulty=%s shots=%d onPlayer=%d damageToPlayer=%.0f accuracy=%.1f%%",
-                difficultyName(m_difficulty), m_botShotsFired, m_botShotsOnPlayer,
+        int retreatShots = 0;
+        for (const Bot& bot : m_bots) retreatShots += bot.shotsWhileRetreating();
+        SF_INFO("BOTFIRE difficulty=%s shots=%d retreatShots=%d onPlayer=%d damageToPlayer=%.0f "
+                "accuracy=%.1f%%",
+                difficultyName(m_difficulty), m_botShotsFired, retreatShots, m_botShotsOnPlayer,
                 m_botDamageToPlayer,
                 m_botShotsFired > 0 ? 100.0f * m_botShotsOnPlayer / m_botShotsFired : 0.0f);
         SF_INFO("MATCH_CHECK_OK simulated=%.1fs rounds=%d score=%d-%d phase=%s last_reason=%s wallet=%d "
