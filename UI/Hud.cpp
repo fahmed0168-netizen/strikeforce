@@ -281,14 +281,19 @@ void GameApp::buildOverlay() {
         m_overlay.drawTextShadowed(centerX - scoreWidth * 0.5f, 34.0f,
                                    glm::vec4(0.95f, 0.97f, 1.0f, 1.0f), score, scoreScale);
 
-        // Top right, clear of the score, the timer and the debug overlay.
-        const char* role = playerRole() == RoundManager::kAttackingTeam ?
-            (m_bombCarrier == -1 ? "ATTACKERS | CARRYING THE BOMB" : "ATTACKERS")
-            : "DEFENDERS";
-        const float roleScale = 0.72f;
-        const float roleWidth = m_overlay.measureTextWidth(role, roleScale);
-        m_overlay.drawTextShadowed(static_cast<float>(width) - roleWidth - 12.0f, 10.0f,
-                                   glm::vec4(0.80f, 0.86f, 0.92f, 1.0f), role, roleScale);
+        // Top right, clear of the score, the timer and the debug overlay. A
+        // deathmatch has no sides, so it has no side to name.
+        const char* role = m_round.deathmatch() ? nullptr
+                            : playerRole() == RoundManager::kAttackingTeam
+                                  ? (m_bombCarrier == -1 ? "ATTACKERS | CARRYING THE BOMB"
+                                                         : "ATTACKERS")
+                                  : "DEFENDERS";
+        if (role) {
+            const float roleScale = 0.72f;
+            const float roleWidth = m_overlay.measureTextWidth(role, roleScale);
+            m_overlay.drawTextShadowed(static_cast<float>(width) - roleWidth - 12.0f, 10.0f,
+                                       glm::vec4(0.80f, 0.86f, 0.92f, 1.0f), role, roleScale);
+        }
         // Plant and defuse prompts, with the progress bar for the hold.
         const bool holdingUse = m_window.input().keyDown(Key::E);
         const char* prompt = nullptr;
@@ -545,7 +550,9 @@ void GameApp::buildOverlay() {
         "WASD move   mouse look   Shift sprint   Space jump   Ctrl or C crouch",
         "F1 LOW   F2 MEDIUM   F3 HIGH   F4 debug HUD   F11 fullscreen   F12 screenshot",
         "` console   Esc release mouse / quit",
-        "Bomb defusal: G drop   E pick up / plant / defuse   B buy menu   six rounds a half",
+        m_round.deathmatch()
+            ? "Deathmatch: free for all, respawn on death, the clock ends the match"
+            : "Bomb defusal: G drop   E pick up / plant / defuse   B buy menu   six rounds a half",
     };
     // Sit clear of the wallet and health readout in the bottom left corner, which
     // the hint block used to print straight over.

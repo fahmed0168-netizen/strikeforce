@@ -200,6 +200,25 @@ The mode belongs in that framework, not beside it:
    `--tactics-check`, `--simulate-match` and `--net-check` are the regression
    gate, and `--mode deathmatch` needs its own check.
 
+## Part B: where deathmatch stands
+
+Done and committed: `GameMode` on the round config, `--mode defusal|deathmatch`,
+one long round with the clock as the match, no bomb, no buy phase, a kill table on
+the round manager (slot 0 the player, i+1 bot i) credited from the three places a
+body dies, free-for-all teams (one per bot), player respawn three seconds after
+death at whichever of the map's ten spawns is farthest from a living body, a
+deathmatch banner reading mode, clock, your kills and the leader's, no side label,
+and a mode-aware hint line. Twelve checks in the tactics run cover the logic;
+sf_tests 2114, bomb flow, net check and a 90 s deathmatch sim are clean.
+
+Left for Part B:
+- Match-end screen: `Screen::MatchOver` exists; deathmatch needs a kill table
+  instead of a round score.
+- Weapon pickups placed on the map for deathmatch. Weapon drops already exist
+  (`dropWeapon`, `--pickup-flow`), so this is placement plus a respawn timer.
+- Menu row for the mode and a match-duration setting, both persisted.
+- HUD: the wallet, the buy menu and the grenade counters belong to defusal.
+
 ## Part B: deathmatch (not started)
 
 Free for all against bots, configurable duration, kills and score, respawn,
