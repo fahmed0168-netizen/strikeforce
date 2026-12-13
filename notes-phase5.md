@@ -1,7 +1,7 @@
 # Phase 5 — advanced tactical bot AI
 
-Status: **in progress**. Four parts committed; the phase is not finished and no
-release is cut from it.
+Status: **done**. Released as v2.4.0. Every behaviour the phase asks for is in
+and measured; the entry shape took four attempts and the last one is the keeper.
 
 His document asks for combat intelligence (detection, reaction, natural aiming,
 repositioning, retreating, cover), team coordination (coordinated groups, shared

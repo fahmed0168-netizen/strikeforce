@@ -8,21 +8,21 @@ The version below is generated from CMakeLists.txt and printed by the executable
 its window title, debug overlay, startup log and `--help`. If the two ever disagree,
 the build is not the one this file describes.
 
-Version: 2.3.0
+Version: 2.4.0
 
 ## Stage status
 
 | # | Stage | State | Evidence |
 | --- | --- | --- | --- |
 | 1 | Bomb pickup/drop and halftime side switch | done | `--bomb-flow` check: 16/16 checks, `Tests/test_engine.cpp` round tests |
-| 2 | Smoke and flash effects, bots that react | built | smoke blocks bot sight, flash blinds player and bots |
+| 2 | Smoke and flash effects, bots that react | done | smoke blocks bot sight; bots smoke to cover a pull-back and never onto the site; bots flash a known-but-unseen enemy only when the burst catches more of the enemy than their own side (`--tactics-check`) |
 | 3 | Positional audio for footsteps, gunfire, reloads | not started | audio is mono, distance-attenuated only |
 | 4 | Ground weapon pickup and drop | not started | - |
 | 5 | Selectable bot difficulty | done | four levels in settings, `--duel-check` table per level |
 | 6 | Full first-person reload animations | partial | the view model dips and returns; there is no hand or magazine animation |
 | 7 | More original maps to Yard's standard | not started | one match map (`buildBombMap`) |
 | 8 | Separate Deathmatch mode | not started | bomb defusal only |
-| 9 | Online multiplayer | partial | server snapshots and a client exist; no prediction, no bomb sync beyond state bytes |
+| 9 | Online multiplayer | partial | server-owned state, snapshots, client-side prediction and reconciliation (`--net-predict`: 0.35 m replay error, 0 snaps), two-process check; no lobby, password or NAT traversal |
 
 ## Engine and combat, in the build
 
@@ -43,6 +43,7 @@ Version: 2.3.0
 | Firing modes, magazines, reloads, recoil, spread | done | `Arsenal`, unit tested |
 | Hitscan against level, targets and bots | done | `CombatSystem::resolveShot`, shared capsule test both ways |
 | Bots: navmesh, A*, perception, engage/search/reload | done | `Game/Bot.cpp`, `Engine/AI/NavMesh.cpp` |
+| Bots: tactical AI (Phase 5) | done | callouts (`Game/SquadIntel`), retreat below 30% health, repositioning when shot at, cover use, grenade judgement, defenders holding the approach, rotations from their own contacts, post-plant hold ring, two-bearing entry; all measured on twelve seeds x 900 s, `--tactics-check` |
 | Round loop: buy, live, end, next round, match end | done | `Game/Round.cpp`, tested for every ending |
 | Plant, 40 s fuse, defuse, detonation, dropped bomb | done | unit tested and checked in the live loop |
 | Halftime: side switch, spawns, carrier, score, wallet | done | unit tested and checked in the live loop |
