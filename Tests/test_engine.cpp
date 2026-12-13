@@ -33,6 +33,7 @@
 #include "Net/Socket.h"
 #include "Game/PlayerController.h"
 #include "Game/Weapons.h"
+#include "Game/Viewmodel.h"
 #include "Model/GltfModel.h"
 #include "Model/Json.h"
 #include "Physics/Collision.h"
@@ -68,6 +69,172 @@ void checkNear(double actual, double expected, double tolerance, const char* exp
     checkNear((actual), (expected), (tolerance), #actual, __FILE__, __LINE__)
 
 
+
+
+// ---------------------------------------------------------------------------
+// First-person reload animation
+// ---------------------------------------------------------------------------
+
+namespace {
+
+const sf::ReloadStyle kAllStyles[] = {sf::ReloadStyle::Magazine, sf::ReloadStyle::Shell,
+                                      sf::ReloadStyle::Bolt, sf::ReloadStyle::Lever,
+                                      sf::ReloadStyle::None};
+
+bool poseIsIdle(const sf::ReloadPose& pose) {
+    const float epsilon = 1e-6f;
+    return glm::length(pose.weaponOffset) < epsilon && glm::length(pose.weaponRotation) < epsilon &&
+           glm::length(pose.handOffset) < epsilon && glm::length(pose.handRotation) < epsilon &&
+           glm::length(pose.magazineOffset) < epsilon &&
+           glm::length(pose.magazineRotation) < epsilon && pose.magazineVisible;
+}
+
+} // namespace
+
+void testReloadAnimation() {
+    // Every style starts and ends in exactly the idle pose, which is what stops
+    // the weapon snapping when a reload begins or finishes.
+    for (sf::ReloadStyle style : kAllStyles) {
+        CHECK(poseIsIdle(sf::reloadPose(style, 0.0f)));
+        CHECK(poseIsIdle(sf::reloadPose(style, 1.0f)));
+    }
+
+    // Nothing pops: sampled finely, no channel may jump. A 200 sample sweep is
+    // 1/200 of a reload per step, which at any real reload time is far below a
+    // frame, so a step this small is a smooth motion and a step larger is a
+    // teleport.
+    bool continuous = true;
+    bool staysInFrame = true;
+    for (sf::ReloadStyle style : kAllStyles) {
+        sf::ReloadPose previous = sf::reloadPose(style, 0.0f);
+        for (int step = 1; step <= 200; ++step) {
+            const float progress = static_cast<float>(step) / 200.0f;
+            const sf::ReloadPose pose = sf::reloadPose(style, progress);
+            if (glm::length(pose.weaponOffset - previous.weaponOffset) > 0.02f) continuous = false;
+            if (glm::length(pose.handOffset - previous.handOffset) > 0.02f) continuous = false;
+            if (glm::length(pose.magazineOffset - previous.magazineOffset) > 0.02f) {
+                // The magazine is allowed one jump: it leaves the hand and a
+                // fresh one appears, and that swap is the animation's cut.
+                const bool swap = progress > 0.45f && progress < 0.65f;
+                if (!swap) continuous = false;
+            }
+            if (glm::length(pose.weaponRotation - previous.weaponRotation) > 5.0f) continuous = false;
+            if (glm::length(pose.handRotation - previous.handRotation) > 5.0f) continuous = false;
+            previous = pose;
+        }
+        // The weapon must stay near where it is held: a reload that swings it
+        // out of the frame is a reload nobody can see.
+        for (int step = 0; step <= 100; ++step) {
+            const sf::ReloadPose pose = sf::reloadPose(style, static_cast<float>(step) / 100.0f);
+            if (glm::length(pose.weaponOffset) > 0.09f) staysInFrame = false;
+        }
+    }
+    CHECK(continuous);
+    CHECK(staysInFrame);
+
+    // The style a weapon gets decides which motion plays.
+    CHECK(sf::reloadStyleFor("knife") == sf::ReloadStyle::None);
+    CHECK(sf::reloadStyleFor("shotgun") == sf::ReloadStyle::Shell);
+    CHECK(sf::reloadStyleFor("sniper") == sf::ReloadStyle::Bolt);
+    CHECK(sf::reloadStyleFor("pistol") == sf::ReloadStyle::Magazine);
+    CHECK(sf::reloadStyleFor("rifle") == sf::ReloadStyle::Magazine);
+    // The imported rifle is a lever-action model with no magazine to drop.
+    CHECK(sf::reloadStyleFor("rifle", true) == sf::ReloadStyle::Lever);
+
+    // A magazine weapon takes its magazine out and puts one back: the magazine
+    // is well below the well in the middle of the reload, back home at the end,
+    // and the support hand leaves the weapon while it happens.
+    bool magazineLeaves = false;
+    bool magazineReturns = false;
+    bool handWorks = false;
+    for (int step = 0; step <= 100; ++step) {
+        const float progress = static_cast<float>(step) / 100.0f;
+        const sf::ReloadPose pose = sf::reloadPose(sf::ReloadStyle::Magazine, progress);
+        if (pose.magazineOffset.y < -0.06f) magazineLeaves = true;
+        if (progress > 0.30f && progress < 0.60f && pose.handOffWeapon) handWorks = true;
+        if (progress > 0.99f) magazineReturns = glm::length(pose.magazineOffset) < 1e-6f;
+    }
+    CHECK(magazineLeaves);
+    CHECK(magazineReturns);
+    CHECK(handWorks);
+
+    // A shotgun loads shell by shell: the magazine never moves, the hand does.
+    bool shellMagazineStill = true;
+    bool shellHandWorks = false;
+    for (int step = 0; step <= 100; ++step) {
+        const float progress = static_cast<float>(step) / 100.0f;
+        const sf::ReloadPose pose = sf::reloadPose(sf::ReloadStyle::Shell, progress);
+        if (glm::length(pose.magazineOffset) > 1e-6f) shellMagazineStill = false;
+        if (pose.handOffWeapon) shellHandWorks = true;
+    }
+    CHECK(shellMagazineStill);
+    CHECK(shellHandWorks);
+
+    // The lever rifle keeps everything inside the weapon and works the action.
+    bool leverHandWorks = false;
+    bool leverMagazineStill = true;
+    for (int step = 0; step <= 100; ++step) {
+        const float progress = static_cast<float>(step) / 100.0f;
+        const sf::ReloadPose pose = sf::reloadPose(sf::ReloadStyle::Lever, progress);
+        if (glm::length(pose.magazineOffset) > 1e-6f) leverMagazineStill = false;
+        if (pose.handOffWeapon) leverHandWorks = true;
+    }
+    CHECK(leverMagazineStill);
+    CHECK(leverHandWorks);
+}
+
+void testReloadTimingMatchesTheWeapon() {
+    // The animation reads the arsenal's progress, so the timing check is the
+    // arsenal's: progress runs 0 to 1 across the weapon's own reload time, a
+    // trigger pull does nothing while it runs, and switching cancels it so the
+    // pose cannot be left mid-reload on a weapon that is no longer held.
+    sf::Arsenal arsenal;
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    arsenal.reset(database);
+    CHECK(arsenal.hasWeapon("pistol"));
+    // A fresh arsenal already has the pistol in hand; equipById only reports a
+    // change, so it says false when the weapon is already the current one.
+    if (arsenal.current().id != "pistol") CHECK(arsenal.equipById("pistol"));
+    CHECK(arsenal.current().id == "pistol");
+
+    const float reloadTime = arsenal.current().reloadTime;
+    CHECK(reloadTime > 0.0f);
+    CHECK(arsenal.setMagazine("pistol", 3));
+    CHECK(arsenal.startReload());
+    CHECK(arsenal.reloading());
+    CHECK(arsenal.reloadProgress() < 0.01f);
+
+    // Half the reload time in, the progress is half way and the trigger is dead.
+    const float step = 1.0f / 120.0f;
+    float elapsed = 0.0f;
+    while (elapsed < reloadTime * 0.5f) {
+        arsenal.update(step);
+        elapsed += step;
+    }
+    CHECK_NEAR(arsenal.reloadProgress(), 0.5, 0.05);
+    sf::ShotRequest shot;
+    CHECK(!arsenal.updateTrigger(true, true, 0.0f, &shot));
+    CHECK(!shot.fired);
+
+    // Finish it: the magazine is full again and the trigger works.
+    while (elapsed < reloadTime + 0.1f) {
+        arsenal.update(step);
+        elapsed += step;
+    }
+    CHECK(!arsenal.reloading());
+    CHECK(arsenal.magazineAmmo() == arsenal.current().magazine);
+
+    // A reload cancelled by a weapon switch leaves no reload running, which is
+    // what stops the animation being drawn on the new weapon.
+    CHECK(arsenal.startReload() || arsenal.magazineAmmo() == arsenal.current().magazine);
+    arsenal.setMagazine(arsenal.current().id, 2);
+    CHECK(arsenal.startReload());
+    CHECK(arsenal.reloading());
+    CHECK(arsenal.equipById("rifle"));
+    CHECK(!arsenal.reloading());
+}
 
 // ---------------------------------------------------------------------------
 // One version, honest docs
@@ -2930,6 +3097,8 @@ int main() {
     testWeaponSoundAndDropIdentity();
     testVersionIsWrittenOnce();
     testEmbeddedAssetPack();
+    testReloadAnimation();
+    testReloadTimingMatchesTheWeapon();
     testDocumentationMatchesTheBuild();
     testWeaponDataHasNoRetiredFields();
     testCombatSharedRulesForEveryBody();

@@ -901,6 +901,8 @@ int GameApp::run(const AppOptions& options) {
                 simulate(step);
             }
             // Spend a few rounds so a reload has something to do.
+            const char* wanted = std::getenv("SF_RELOAD_WEAPON");
+            if (wanted != nullptr && m_arsenal.hasWeapon(wanted)) m_arsenal.equipById(wanted);
             m_arsenal.setMagazine(m_arsenal.current().id, 4);
             const float reloadSeconds = m_arsenal.current().reloadTime;
             if (!m_arsenal.startReload()) SF_WARN("RELOAD capture: the arsenal refused to reload");

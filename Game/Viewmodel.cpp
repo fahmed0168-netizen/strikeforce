@@ -53,18 +53,21 @@ ReloadPose magazineReload(float progress, bool withBolt) {
     // magazine well up into view. Rolling it down and away was the first
     // attempt and it took the weapon and both hands off the bottom of the
     // screen, which is not a reload anybody can see.
+    // The weapon keeps the transform the idle pose already proves reads well:
+    // a small roll, no change in distance. Moving it toward the camera made the
+    // hands huge and pushed the gun out of frame, and moving it away shrank the
+    // reload into the corner.
     const float hold = span(progress, 0.00f, 0.16f) - span(progress, 0.82f, 0.98f);
-    pose.weaponRotation.z = 14.0f * hold;
-    pose.weaponRotation.x = -6.0f * hold;
-    pose.weaponRotation.y = 4.0f * hold;
-    pose.weaponOffset.x = -0.050f * hold;
-    pose.weaponOffset.y = 0.030f * hold;
-    pose.weaponOffset.z = 0.060f * hold;
+    pose.weaponRotation.z = 16.0f * hold;
+    pose.weaponRotation.x = -4.0f * hold;
+    pose.weaponRotation.y = 3.0f * hold;
+    pose.weaponOffset.x = -0.030f * hold;
+    pose.weaponOffset.y = 0.018f * hold;
 
     // Support hand: leaves the handguard, meets the magazine, pulls it down,
     // carries it away, brings a fresh one up and returns to the handguard.
     const glm::vec3 path = magazineHandPath(progress);
-    pose.handOffset = path;
+    pose.handOffset = path + glm::vec3(-0.020f * span(progress, 0.20f, 0.34f) * (1.0f - span(progress, 0.74f, 0.88f)), 0.0f, 0.0f);
     pose.handRotation.z = -14.0f * span(progress, 0.16f, 0.34f) *
                           (1.0f - span(progress, 0.84f, 0.96f));
     pose.handOffWeapon = path.y < -0.008f || path.z > 0.010f;
@@ -75,12 +78,13 @@ ReloadPose magazineReload(float progress, bool withBolt) {
     const float away = span(progress, 0.40f, 0.52f);
     const float incoming = span(progress, 0.58f, 0.74f);
     if (progress < 0.52f) {
-        pose.magazineOffset = glm::vec3(0.0f, -0.075f * out, 0.010f * out) + path * 0.55f;
-        pose.magazineRotation.x = -10.0f * out;
+        pose.magazineOffset = glm::vec3(-0.045f * out, -0.130f * out, 0.020f * out);
+        pose.magazineRotation.x = -14.0f * out;
+        pose.magazineRotation.z = -8.0f * out;
         pose.magazineVisible = out < 0.99f || away < 0.55f;
     } else {
         pose.magazineVisible = incoming > 0.001f;
-        pose.magazineOffset = glm::vec3(0.0f, -0.11f * (1.0f - incoming), 0.0f);
+        pose.magazineOffset = glm::vec3(-0.020f * (1.0f - incoming), -0.150f * (1.0f - incoming), 0.0f);
         // A short overshoot as it seats, which is what makes it read as a click
         // rather than a slide.
         const float snap = window(progress, 0.74f, 0.78f, 0.82f);
@@ -106,11 +110,10 @@ ReloadPose shellReload(float progress) {
     // The gun is rolled over so the loading port faces the camera, and it stays
     // there while the shells go in.
     const float hold = span(progress, 0.00f, 0.10f) - span(progress, 0.90f, 1.00f);
-    pose.weaponRotation.z = 16.0f * hold;
-    pose.weaponRotation.x = -7.0f * hold;
-    pose.weaponOffset.x = -0.050f * hold;
-    pose.weaponOffset.y = 0.030f * hold;
-    pose.weaponOffset.z = 0.060f * hold;
+    pose.weaponRotation.z = 10.0f * hold;
+    pose.weaponRotation.x = -4.0f * hold;
+    pose.weaponOffset.x = -0.022f * hold;
+    pose.weaponOffset.y = 0.010f * hold;
 
     // Each shell is a push toward the port and a return to the pocket.
     const float pulse = shellPulses(progress);
@@ -129,11 +132,14 @@ ReloadPose leverReload(float progress) {
     // support hand drops to the loop, throws it down and forward, then comes
     // back up. Nothing comes out of the weapon.
     const float hold = span(progress, 0.00f, 0.14f) - span(progress, 0.86f, 1.00f);
-    pose.weaponRotation.z = 18.0f * hold;
-    pose.weaponRotation.x = -5.0f * hold;
-    pose.weaponOffset.x = -0.070f * hold;
-    pose.weaponOffset.y = -0.015f * hold;
-    pose.weaponOffset.z = 0.020f * hold;
+    // A lever rifle barely moves: it is the hand that works the action. A big
+    // roll here swung the stock off the bottom of the screen, which is how the
+    // first three attempts looked.
+    pose.weaponRotation.z = 4.0f * hold;
+    pose.weaponRotation.x = -2.0f * hold;
+    pose.weaponOffset.x = -0.020f * hold;
+    pose.weaponOffset.y = 0.008f * hold;
+    pose.weaponOffset.z = -0.010f * hold;
 
     // The support hand starts on the handguard and has to travel back to the
     // lever under the receiver, which is most of the length of the fore-end.

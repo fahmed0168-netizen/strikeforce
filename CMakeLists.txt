@@ -145,7 +145,9 @@ add_custom_command(TARGET STRIKEFORCE POST_BUILD
 
 # --- Tests ------------------------------------------------------------------
 if(SF_BUILD_TESTS)
-    add_executable(sf_tests Tests/test_engine.cpp)
+    # Viewmodel is header plus one source with no GL dependencies, so the tests
+    # can check the reload pose without a context.
+    add_executable(sf_tests Tests/test_engine.cpp Game/Viewmodel.cpp)
     target_link_libraries(sf_tests PRIVATE sf_engine)
     target_include_directories(sf_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
