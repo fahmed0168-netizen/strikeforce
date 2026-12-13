@@ -75,6 +75,7 @@ struct AppOptions {
     bool combatCheck = false;
     /// Headless: does the carrier pick a site, walk to it and plant there.
     bool bombSiteCheck = false;
+    /// The connected player carrying the bomb, 0 when nobody connected is.
     /// Headless: two real clients over loopback against a real server.
     bool netCheck = false;
     bool netDebug = false;
@@ -288,6 +289,8 @@ private:
     int m_playerMoney = 800;
     // -1 is the player, nonnegative is a bot index, -2 is no carrier.
     int m_bombCarrier = -2;
+    /// The connected player carrying the bomb, 0 when nobody connected is.
+    int m_bombPlayerCarrier = 0;
     int m_dropper = -2;
     float m_pickupCooldown = 0;
     BombSites m_bombSites;
@@ -344,6 +347,8 @@ private:
         /// uses, so ammunition, fire rate and reloads are the server's call.
         Arsenal arsenal;
         bool triggerHeld = false;
+        /// True while this player holds the use key: pick up, plant, defuse.
+        bool useHeld = false;
         bool triggerWasHeld = false;
         float horizontalSpeed = 0.0f;
         glm::vec3 spawnFeet{0.0f};

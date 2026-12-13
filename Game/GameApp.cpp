@@ -2789,6 +2789,28 @@ void GameApp::updateRound(float stepSeconds) {
         else ++input.aliveDefenders;
     }
     glm::vec3 plantFeet = m_player.feetPosition();
+    // Which connected player is carrying the bomb, 0 when none is. The round
+    // only knows that somebody carries it; this is who.
+    if (m_bombPlayerCarrier != 0) {
+        bool stillThere = false;
+        for (const RemotePlayer& remote : m_remotePlayers) {
+            if (remote.id == static_cast<std::uint32_t>(m_bombPlayerCarrier) && remote.alive) {
+                stillThere = true;
+                plantFeet = remote.controller.feetPosition();
+            }
+        }
+        if (!stillThere) {
+            // The carrier is gone: the bomb goes where they fell.
+            const glm::vec3 at = plantFeet;
+            if (m_round.bomb() == BombState::Carried) {
+                m_bombPlayerCarrier = 0;
+                m_bombCarrier = -2;
+                dropBombAt(at);
+            } else {
+                m_bombPlayerCarrier = 0;
+            }
+        }
+    }
     if (live) {
         m_pickupCooldown = std::max(0.0f, m_pickupCooldown - stepSeconds);
         if (m_bombCarrier >= 0 && !m_bots[static_cast<size_t>(m_bombCarrier)].alive())
@@ -2804,10 +2826,27 @@ void GameApp::updateRound(float stepSeconds) {
                     glm::length(bot.feetPosition()-m_bombPosition) < 1.6f &&
                     m_world.lineOfSight(bot.eyePosition(),m_bombPosition+glm::vec3(0,.12f,0))) pickup = static_cast<int>(i);
             }
+            if (pickup == -2) {
+                for (const RemotePlayer& remote : m_remotePlayers) {
+                    if (!remote.alive || remote.team != RoundManager::kAttackingTeam) continue;
+                    if (!remote.useHeld) continue;
+                    if (glm::length(remote.controller.feetPosition() - m_bombPosition) > 2.2f) continue;
+                    if (!m_world.lineOfSight(remote.controller.eyePosition(),
+                                             m_bombPosition + glm::vec3(0.0f, 0.12f, 0.0f))) {
+                        continue;
+                    }
+                    pickup = -3;
+                    m_bombPlayerCarrier = static_cast<int>(remote.id);
+                    break;
+                }
+            }
             if (pickup != -2 && m_round.pickUpBomb()) {
-                m_bombCarrier = pickup;
+                if (pickup >= 0 || pickup == -1) m_bombCarrier = pickup;
+                if (pickup == -3) m_bombCarrier = -2;
                 placeBombVisual(false);
-                SF_INFO("Bomb picked up by %s", pickup == -1 ? "player" : "attacker bot");
+                SF_INFO("Bomb picked up by %s",
+                        pickup == -1 ? "player"
+                                     : (pickup == -3 ? "a connected player" : "attacker bot"));
             }
         }
         if (m_round.bomb() != BombState::Planted) updateBombPlan(stepSeconds);
@@ -2854,6 +2893,34 @@ void GameApp::updateRound(float stepSeconds) {
         }
         if (playerRole() == RoundManager::kDefendingTeam && useHeld && playerAtBomb())
             input.defuseHeld = true;
+
+        // A connected player plants and defuses through the same round state the
+        // host does: their use key becomes the round's plant or defuse input, and
+        // the site or bomb position is theirs, not the host's.
+        if (m_round.bomb() == BombState::Carried && m_bombPlayerCarrier != 0) {
+            for (const RemotePlayer& remote : m_remotePlayers) {
+                if (remote.id != static_cast<std::uint32_t>(m_bombPlayerCarrier)) continue;
+                if (!remote.alive || !remote.useHeld) break;
+                const glm::vec3 feet = remote.controller.feetPosition();
+                const bool atSite = glm::length(feet - m_bombSites.siteA) <= 2.6f ||
+                                    glm::length(feet - m_bombSites.siteB) <= 2.6f;
+                plantFeet = feet;
+                input.plantHeld = atSite && remote.controller.grounded();
+                break;
+            }
+        }
+        if (m_round.bomb() == BombState::Planted) {
+            for (const RemotePlayer& remote : m_remotePlayers) {
+                if (!remote.alive || remote.team != RoundManager::kDefendingTeam) continue;
+                if (!remote.useHeld) continue;
+                if (glm::length(remote.controller.feetPosition() - m_bombPosition) > 2.2f) continue;
+                if (!m_world.lineOfSight(remote.controller.eyePosition(),
+                                         m_bombPosition + glm::vec3(0.0f, 0.12f, 0.0f))) {
+                    continue;
+                }
+                input.defuseHeld = true;
+            }
+        }
     }
 
     const BombState bombBefore = m_round.bomb();
@@ -2862,12 +2929,17 @@ void GameApp::updateRound(float stepSeconds) {
     if (bombBefore == BombState::Carried && m_round.bomb() == BombState::Planted) {
         m_bombPosition = plantFeet;
         const int planter = m_bombCarrier;
+        const int planterPlayer = m_bombPlayerCarrier;
+        m_bombPlayerCarrier = 0;
         m_bombCarrier = -2;
         m_bombPlantedThisRound = true;
         m_audio.play(SoundId::BombPlanted, 0.7f);
         m_bombBeepTimer = 0.0f;
         placeBombVisual(true);
-        SF_INFO("Bomb planted by %s; %.0f s fuse", planter == -1 ? "player" : "attacker bot", m_round.bombTimeRemaining());
+        SF_INFO("Bomb planted by %s; %.0f s fuse",
+                planterPlayer != 0 ? "a connected player"
+                                   : (planter == -1 ? "player" : "attacker bot"),
+                m_round.bombTimeRemaining());
     }
     if (m_bombLampEntity != kInvalidEntity) {
         const bool onTheGround = m_round.bomb() == BombState::Planted ||
@@ -3172,6 +3244,7 @@ void GameApp::updateRemoteCombat(double stepSeconds) {
                         other.health = 0.0f;
                         other.alive = false;
                         other.input = PlayerInputState();
+                        other.useHeld = false;
                         SF_INFO("Network: player %u killed player %u", remote.id, other.id);
                     }
                     break;
@@ -3299,6 +3372,7 @@ void GameApp::updateNetworking(double frameDelta) {
                     remote.input.crouch = message.crouch != 0;
                     remote.input.sprint = message.sprint != 0;
                     remote.triggerHeld = message.firing != 0;
+                    remote.useHeld = message.use != 0;
                     if (message.reload != 0) remote.arsenal.startReload();
                     if (message.switchWeapon != 0) {
                         static const char* kSlots[] = {"pistol",  "rifle",        "smg", "shotgun",
@@ -5408,6 +5482,78 @@ int GameApp::runNetCheck() {
     SF_INFO("NETCHECK timeout: %d players left after %.1f s of silence", m_netSession.playerCount(),
             static_cast<double>(step) * 700.0);
     check("a silent client is dropped after the timeout", m_netSession.playerCount() == 0);
+
+    // --- A connected player plants and defuses ------------------------------
+    // A fresh connection, because the timeout above took the last one. This is
+    // the round's own state machine driven by a client's use key, not a second
+    // copy of it.
+    a.hasWelcome = false;
+    a.socket.sendTo("127.0.0.1", serverPort, &hello, sizeof(hello));
+    pumpWorld(6);
+    a.pump();
+    RemotePlayer* planter = nullptr;
+    for (RemotePlayer& remote : m_remotePlayers) {
+        if (remote.id == a.id) planter = &remote;
+    }
+    check("a reconnecting client gets a body of its own", planter != nullptr);
+    if (planter != nullptr) {
+        planter->team = RoundManager::kAttackingTeam;
+        if (m_round.bomb() == BombState::Carried) m_round.dropBomb();
+        m_bombPosition = m_nav.nearestWalkable(m_bombSites.siteA);
+        m_bombCarrier = -2;
+        m_bombPlayerCarrier = 0;
+        m_pickupCooldown = 0.0f;
+        placeBombVisual(true);
+        planter->controller.teleport(m_bombPosition, 0.0f, 0.0f);
+
+        int ticks = 0;
+        while (m_bombPlayerCarrier == 0 && ticks < 300) {
+            InputMessage use;
+            use.sequence = ++a.sequence;
+            use.use = 1;
+            a.socket.sendTo("127.0.0.1", serverPort, &use, sizeof(use));
+            pumpWorld(1);
+            ++ticks;
+        }
+        check("a connected player picked the bomb up", m_bombPlayerCarrier == static_cast<int>(a.id));
+
+        ticks = 0;
+        while (m_round.bomb() != BombState::Planted && ticks < 900) {
+            InputMessage use;
+            use.sequence = ++a.sequence;
+            use.use = 1;
+            use.yaw = 0.0f;
+            a.socket.sendTo("127.0.0.1", serverPort, &use, sizeof(use));
+            pumpWorld(1);
+            ++ticks;
+        }
+        const float plantDistance = glm::length(m_bombPosition - m_bombSites.siteA);
+        SF_INFO("NETCHECK plant: bomb %s after %.1f s, %.2f m from site A",
+                m_round.bomb() == BombState::Planted ? "planted" : "not planted",
+                static_cast<double>(ticks) * step, plantDistance);
+        check("a connected player planted the bomb", m_round.bomb() == BombState::Planted);
+        check("it went down at the site the player stood on", plantDistance <= 2.6f);
+
+        // The same client, now a defender, defuses it.
+        planter->team = RoundManager::kDefendingTeam;
+        planter->controller.teleport(m_bombPosition, 0.0f, 0.0f);
+        ticks = 0;
+        while (m_round.bomb() == BombState::Planted && ticks < 900) {
+            InputMessage use;
+            use.sequence = ++a.sequence;
+            use.use = 1;
+            a.socket.sendTo("127.0.0.1", serverPort, &use, sizeof(use));
+            pumpWorld(1);
+            ++ticks;
+        }
+        SF_INFO("NETCHECK defuse: bomb state %d after %.1f s, round %s (%s)",
+                static_cast<int>(m_round.bomb()), static_cast<double>(ticks) * step,
+                roundPhaseName(m_round.phase()), roundEndReasonName(m_round.lastReason()));
+        check("a connected player defused the bomb",
+              m_round.bomb() == BombState::Defused ||
+                  (m_round.phase() == RoundPhase::Ended &&
+                   m_round.lastReason() == RoundEndReason::BombDefuse));
+    }
 
     a.socket.close();
     b.socket.close();

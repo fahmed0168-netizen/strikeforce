@@ -47,6 +47,10 @@ no release is cut from it.
 - Snapshots go out at 20 Hz, one per client, each naming that client.
 - A client that says goodbye loses its slot and its body; a silent one is dropped
   after the timeout and loses its body the same way.
+- A connected attacker can pick up a dropped bomb, carry it to a site and plant it;
+  a connected defender can defuse it. The client's use key drives the round's own
+  plant/defuse state machine, and the plant goes down where that player stands. A
+  carrier who dies drops the bomb where they fell.
 
 **Client**
 
@@ -81,6 +85,9 @@ driven through the same loop the match runs.
 - a late packet did not undo the newer one
 - a goodbye removed that player's body from the other client's snapshot
 - 5.8 s of silence dropped the remaining client
+- a reconnecting client picked the bomb up, planted it 0.18 m from site A after
+  3.5 s, and then, switched to the defending side, defused it after 5.0 s; the round
+  ended on a bomb defuse
 
 ## Two defects this check found and fixed
 
@@ -92,11 +99,8 @@ driven through the same loop the match runs.
 
 ## Still open before this phase is done
 
-- **Bomb pickup, plant and defuse from a client.** `RoundManager` still takes a single
-  plant/defuse input for one actor, so a remote player cannot yet carry or plant the
-  bomb. The input bits travel; the server does not act on them yet.
-- **Grenade throwing from a client.** Same shape: `throwGrenade` throws from the host's
-  position.
+- **Grenade throwing from a client.** `throwGrenade` throws from the host's position,
+  so a client's grenade key is carried in the input but does nothing yet.
 - **Interpolation looked at on screen.** The buffer and the id lookup are covered by
   tests, but no frame has been captured of one client watching another walk.
 - **Two-process run.** Everything above is one process with two sockets. Two real
