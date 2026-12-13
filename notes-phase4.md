@@ -100,19 +100,35 @@ driven through the same loop the match runs.
 2. Both connected clients were put on the defending team, so their shots were blocked
    as friendly fire. The check now puts them on opposite teams.
 
-## Still open before this phase is done
+## Two more defects the frames and the second process found
 
-- **Interpolation looked at on screen.** The buffer and the id lookup are covered by
-  tests, but no frame has been captured of one client watching another walk. The
-  client does render while connected (9 frames, 26 draws, net_received=52), so the
-  frame is one command away.
-- **Two-process run, partly done.** `./STRIKEFORCE --server 27557` and
-  `./STRIKEFORCE --connect 127.0.0.1:27557` now find each other across two real
-  processes: the server logs the join and the clean leave, the client logs "joined the
-  server as player 1" and received 52 snapshots, and its body follows the server's
-  position rather than its own. Neither side processes the socket while the main menu
-  is up, so a networked match now starts in play; that is why this works. What has not
-  been done is a scripted two-process check that asserts on those numbers, and looking
-  at a captured frame from the client.
+1. **Other players were never posed on a client.** `syncRemotePlayerEntities` was
+   only called from the simulation, which a client does not run, so a remote body
+   stood at the world origin wherever it really was. The first capture showed a
+   figure that was not the player. It is now posed once per drawn frame.
+2. **Hosting and joining could never work.** The loop skips networking while the
+   main menu is up, so `--server` never accepted anything and `--connect` never
+   heard back. A networked match now starts in play.
 
-Do not describe multiplayer as complete until those four are done and measured.
+## Two-process check
+
+`Scripts/net_two_process_check.sh` runs two real executables: one hosts with
+`--net-demo-walk`, one joins with `--net-watch`, and the joining client saves six
+frames of the other player's body. 7 checks, 0 failures.
+
+- the server accepted the connection and logged the clean leave
+- the client joined as player 1 and received snapshots
+- the watched body travelled 3.15 m across a camera that did not move
+- the drawn body was up to 0.66 m behind the newest snapshot: the 100 ms
+  interpolation delay, not a teleport
+
+The frames were looked at, not only counted: the host's body walks across a
+fixed frame while the three bots stand still, and the same body is at a
+different place in frame 1 and frame 4.
+
+## Still open after this phase
+
+- No lobby, password or NAT traversal. This is a LAN game between two machines
+  that can reach each other.
+- The client does not predict its own movement; it follows the server and is put
+  back when it drifts past 1.5 m.

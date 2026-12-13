@@ -8,7 +8,7 @@ The version below is generated from CMakeLists.txt and printed by the executable
 its window title, debug overlay, startup log and `--help`. If the two ever disagree,
 the build is not the one this file describes.
 
-Version: 2.2.0
+Version: 2.3.0
 
 ## Stage status
 

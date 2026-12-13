@@ -78,6 +78,12 @@ struct AppOptions {
     /// The connected player carrying the bomb, 0 when nobody connected is.
     /// Headless: two real clients over loopback against a real server.
     bool netCheck = false;
+    /// Client side: point the camera at the nearest other player and save a few
+    /// frames, so the interpolation can be looked at rather than only asserted.
+    bool netWatch = false;
+    /// Server side: walk the host's body in a small circle, so a connected client
+    /// has something moving to look at.
+    bool netDemoWalk = false;
     bool netDebug = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
@@ -233,6 +239,8 @@ private:
     bool playerAtBomb() const;
     void placeBombVisual(bool visible);
     bool captureScreenshot(const std::string& name);
+    /// Points this client's camera at the nearest other player's body.
+    void watchNearestPlayer();
     int runKeyChecks();
     void updateNetworking(double frameDelta);
     void sendSnapshot();
@@ -291,6 +299,18 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// How many frames the two-process interpolation capture has written.
+    int m_netWatchFrames = 0;
+    /// The fixed camera the interpolation capture watches from.
+    bool m_netWatchPlaced = false;
+    glm::vec3 m_netWatchEye{0.0f};
+    float m_netWatchYaw = 0.0f;
+    float m_netWatchPitch = 0.0f;
+    /// How far the watched body travelled across the fixed camera, and how far the
+    /// drawn position trailed the newest snapshot, over the captured frames.
+    float m_netWatchMinX = 1.0e9f;
+    float m_netWatchMaxX = -1.0e9f;
+    float m_netWatchMaxLag = 0.0f;
     int m_dropper = -2;
     float m_pickupCooldown = 0;
     BombSites m_bombSites;

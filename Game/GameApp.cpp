@@ -704,6 +704,14 @@ void GameApp::simulate(double stepSeconds) {
     const float step = static_cast<float>(stepSeconds);
     const Input& input = m_window.input();
 
+    if (m_options.netDemoWalk && m_isServer) {
+        // A body the connected client can watch move. Ninety degrees a second at
+        // walking speed is a circle about three metres across, so the host stays
+        // where it spawned instead of wandering off the map.
+        m_window.input().injectKey(Key::W, true);
+        m_player.setViewAngles(m_player.yaw() + 90.0f * step, -4.0f);
+    }
+
     // Mouse look is applied exactly: pixels times sensitivity, no smoothing lag,
     // so the number the player sets is the number the game uses. addLook keeps
     // the pitch clamped and wraps the yaw, and never touches movement state.
@@ -1940,6 +1948,9 @@ void GameApp::buildOverlay() {
 }
 
 void GameApp::drawFrame() {
+    // A client does not run the simulation, so the other players' bodies are
+    // posed here, from the snapshot history, once per drawn frame.
+    if (m_isClient) syncRemotePlayerEntities();
     m_renderer.setViewport(m_window.width(), m_window.height());
     m_stats.beginFrame(nowSeconds());
     m_renderer.renderFrame(m_scene, m_camera, m_stats);
@@ -3265,6 +3276,59 @@ void GameApp::updateRemoteCombat(double stepSeconds) {
             m_lines.addLine(origin, outcome.impactPoint, glm::vec4(1.0f, 0.62f, 0.30f, 0.5f));
         }
     }
+}
+
+void GameApp::watchNearestPlayer() {
+    if (m_remotePlayers.empty()) return;
+
+    if (!m_netWatchPlaced) {
+        // Place the camera once, six metres off the body on the side this client
+        // already stands on, and keep it there. A body walking across a still
+        // frame is what shows interpolation on screen; a camera that follows it
+        // would keep it in the same place in every shot.
+        // Where the snapshot history puts the body, not where it was last drawn:
+        // on the first frame with a body in it, it has not been drawn yet.
+        const float placeTime =
+            static_cast<float>(nowSeconds()) - SnapshotBuffer::kInterpolationDelay;
+        glm::vec3 best(0.0f);
+        float bestDistance = 1e9f;
+        for (const RemotePlayer& remote : m_remotePlayers) {
+            glm::vec3 at = remote.lastDrawnFeet;
+            glm::vec3 sampled(0.0f);
+            float sampledYaw = 0.0f;
+            float sampledPitch = 0.0f;
+            if (m_snapshots.sampleActorById(static_cast<std::uint8_t>(remote.id), placeTime, &sampled,
+                                            &sampledYaw, &sampledPitch)) {
+                at = sampled;
+            }
+            const float distance = glm::length(at - m_player.feetPosition());
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = at;
+            }
+        }
+        glm::vec3 away = m_player.feetPosition() - best;
+        away.y = 0.0f;
+        if (glm::length(away) < 0.5f) away = glm::vec3(1.0f, 0.0f, 0.0f);
+        away = glm::normalize(away);
+        m_netWatchEye = m_nav.nearestWalkable(best + away * 6.0f);
+        const glm::vec3 target = best + glm::vec3(0.0f, 1.05f, 0.0f);
+        const glm::vec3 delta = target - (m_netWatchEye + glm::vec3(0.0f, 1.62f, 0.0f));
+        const float flat = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+        m_netWatchYaw = degreesf(std::atan2(delta.z, delta.x));
+        m_netWatchPitch = degreesf(std::atan2(delta.y, flat));
+        m_netWatchPlaced = true;
+        SF_INFO("NETWATCH camera at %.2f,%.2f,%.2f yaw %.0f pitch %.0f, watching from %.2f m",
+                m_netWatchEye.x, m_netWatchEye.y, m_netWatchEye.z, m_netWatchYaw, m_netWatchPitch,
+                glm::length(best - m_netWatchEye));
+    }
+
+    // The server's snapshots put this client's own body back where the server says
+    // it is, every snapshot, so the camera is re-placed every frame instead.
+    m_player.teleport(m_netWatchEye, m_netWatchYaw, m_netWatchPitch);
+    m_previousEyePosition = m_player.eyePosition();
+    m_previousYawDegrees = m_player.yaw();
+    m_previousPitchDegrees = m_player.pitch();
 }
 
 void GameApp::syncRemotePlayerEntities() {
@@ -6159,8 +6223,71 @@ int GameApp::run(const AppOptions& options) {
             simulate(m_fixedClock.step());
             if (scripted) m_captureTime += m_fixedClock.step();
         }
+        if (m_options.netWatch && m_isClient) watchNearestPlayer();
         applyCameraInterpolation(m_fixedClock.alpha());
         drawFrame();
+
+        if (m_options.netWatch && m_isClient) {
+            // One frame per frame, so the same body can be seen at two positions
+            // a fraction of a second apart: that is what interpolation means on
+            // screen, and no unit test can show it.
+            if (m_netWatchFrames < 6) {
+                char name[32];
+                std::snprintf(name, sizeof(name), "net-watch-%d", m_netWatchFrames);
+                // Where the body was drawn, against where the newest snapshot put
+                // it: a drawn position between the two samples is what smooth
+                // interpolation means, and a drawn position equal to the newest
+                // snapshot means it is still teleporting.
+                SnapshotMessage newest;
+                const float renderTime =
+                    static_cast<float>(nowSeconds()) - SnapshotBuffer::kInterpolationDelay;
+                for (const RemotePlayer& remote : m_remotePlayers) {
+                    glm::vec3 sampled(0.0f);
+                    float sampledYaw = 0.0f;
+                    float sampledPitch = 0.0f;
+                    const bool haveSample = m_snapshots.sampleActorById(
+                        static_cast<std::uint8_t>(remote.id), renderTime, &sampled, &sampledYaw,
+                        &sampledPitch);
+                    const glm::vec3 drawn = remote.lastDrawnFeet;
+                    glm::vec3 newestFeet(0.0f);
+                    bool haveNewest = false;
+                    if (m_snapshots.latest(&newest)) {
+                        for (int i = 0; i < newest.actorCount; ++i) {
+                            if (newest.actors[i].id != static_cast<std::uint8_t>(remote.id)) continue;
+                            newestFeet = glm::vec3(newest.actors[i].x, newest.actors[i].y,
+                                                   newest.actors[i].z);
+                            haveNewest = true;
+                        }
+                    }
+                    const glm::vec3 torso =
+                        m_scene.valid(remote.rig.torso)
+                            ? m_scene.entity(remote.rig.torso).transform.position
+                            : glm::vec3(-999.0f);
+                    m_netWatchMinX = std::min(m_netWatchMinX, drawn.x);
+                    m_netWatchMaxX = std::max(m_netWatchMaxX, drawn.x);
+                    if (haveNewest) {
+                        m_netWatchMaxLag =
+                            std::max(m_netWatchMaxLag, glm::length(newestFeet - drawn));
+                    }
+                    SF_INFO("NETWATCH_FRAME %d body %u drawn=%.2f,%.2f,%.2f sampled=%d:%.2f,%.2f,%.2f "
+                            "newest=%d:%.2f,%.2f,%.2f torso=%.2f,%.2f,%.2f eye=%.2f,%.2f,%.2f yaw=%.0f",
+                            m_netWatchFrames, remote.id, drawn.x, drawn.y, drawn.z,
+                            haveSample ? 1 : 0, sampled.x, sampled.y, sampled.z,
+                            haveNewest ? 1 : 0, newestFeet.x, newestFeet.y, newestFeet.z,
+                            torso.x, torso.y, torso.z, m_player.eyePosition().x,
+                            m_player.eyePosition().y, m_player.eyePosition().z, m_player.yaw());
+                }
+                captureScreenshot(name);
+                ++m_netWatchFrames;
+            }
+            if (m_netWatchFrames >= 6) {
+                SF_INFO("NETWATCH_OK frames=%d snapshots_received=%d remote_bodies=%zu "
+                        "drawn_span=%.2f lag_max=%.2f",
+                        m_netWatchFrames, m_snapshotsReceived, m_remotePlayers.size(),
+                        m_netWatchMaxX - m_netWatchMinX, m_netWatchMaxLag);
+                break;
+            }
+        }
 
         if (scripted) {
             for (CaptureShot& shot : shots) {

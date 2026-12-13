@@ -102,6 +102,10 @@ int main(int argc, char** argv) {
             options.netCheck = true;
         } else if (argument == "--net-debug") {
             options.netDebug = true;
+        } else if (argument == "--net-watch") {
+            options.netWatch = true;
+        } else if (argument == "--net-demo-walk") {
+            options.netDemoWalk = true;
         } else if (argument == "--bots") {
             const char* value = nextValue("--bots");
             if (!value) return 1;
