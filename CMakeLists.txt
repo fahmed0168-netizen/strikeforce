@@ -129,7 +129,8 @@ endif()
 
 # --- Client -----------------------------------------------------------------
 add_executable(STRIKEFORCE Client/main.cpp Game/GameApp.cpp Game/MapBuilder.cpp
-               Game/Verification.cpp UI/Menu.cpp UI/Hud.cpp)
+               Game/Verification.cpp Game/BotSystem.cpp Game/RoundSystem.cpp
+               Game/NetworkSession.cpp UI/Menu.cpp UI/Hud.cpp)
 target_link_libraries(STRIKEFORCE PRIVATE sf_engine)
 target_include_directories(STRIKEFORCE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 

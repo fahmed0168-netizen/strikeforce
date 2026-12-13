@@ -6,6 +6,22 @@ A move and a behaviour change never share a commit, and after every extraction t
 numbers from the phase before have to hold. A refactor that costs draws or milliseconds is a
 regression in a phase that should have none.
 
+## Extraction 3: bots, the round and the network session
+
+`Game/BotSystem.cpp` holds bot spawning, the per-step update, bot weapons, their shot resolution,
+player damage and the link from bot state to the entity that draws it. `Game/RoundSystem.cpp`
+holds the bomb's journey, the shared attack plan, spawns and the round clock.
+`Game/NetworkSession.cpp` holds snapshots, remote bodies, prediction and reconciliation.
+
+`Game/GameApp.cpp` went from 3900 to 2243 lines.
+
+| | before | after |
+| --- | --- | --- |
+| cpu_submit p50 | 11.88 - 11.95 ms | 11.84 - 11.86 ms |
+| frame p50 | 255 - 257 ms | 257 ms |
+| draws | 19 | 19 |
+| triangles | 85,023 | 85,023 |
+
 ## Extraction 2: menus and the HUD
 
 `UI/Menu.cpp` holds the menu state and its drawing (item count, labels, values, the graphics
