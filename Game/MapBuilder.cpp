@@ -845,4 +845,221 @@ SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& w
     return spawn;
 }
 
+
+// ---------------------------------------------------------------------------
+// Foundry: the second match map. An original layout, not a Yard variant: a
+// furnace block in the middle forces both sides around it, the two lanes are
+// joined by a walkway along the east wall, and each site has one tight entrance
+// and one wide one.
+// ---------------------------------------------------------------------------
+SpawnPoint buildFoundryMap(Scene& scene, GpuResources& resources, CollisionWorld& world,
+                           bool useAnisotropy, ArenaHandles* handles, BombSites* sites) {
+    scene.clear();
+    world.clear();
+
+    ArenaMeshes meshes;
+    ArenaMaterials materials;
+    makeArenaAssets(scene, resources, useAnisotropy, &meshes, &materials);
+
+    Material heldWeaponMaterial;
+    heldWeaponMaterial.albedoTexture = resources.addTexture(textures::gunmetal(512, 31337u),
+                                                            useAnisotropy);
+    heldWeaponMaterial.bumpStrength = 0.18f;
+    heldWeaponMaterial.roughness = 0.54f;
+    heldWeaponMaterial.specular = 0.28f;
+    heldWeaponMaterial.tint = glm::vec3(1.00f, 1.01f, 1.04f);
+    heldWeaponMaterial.uvScale = 6.0f;
+    if (handles) {
+        handles->boxMesh = meshes.box;
+        handles->weaponMaterial = scene.addMaterial(heldWeaponMaterial);
+        handles->targetMaterial = materials.crate;
+    }
+
+    // Ground: 72 by 56 metres, so the lanes are longer than Yard's and the
+    // furnace block in the middle is the only thing between the two spawns.
+    {
+        const EntityId id = scene.createEntity("ground");
+        Entity& entity = scene.entity(id);
+        entity.transform.position = glm::vec3(0.0f, -0.5f, 0.0f);
+        entity.transform.scale = glm::vec3(72.0f, 1.0f, 56.0f);
+        scene.setMesh(id, meshes.box, materials.floor, false);
+        entity.worldBoundsCenter = glm::vec3(0.0f, -0.5f, 0.0f);
+        entity.worldBoundsRadius = 46.0f;
+        Aabb ground;
+        ground.min = glm::vec3(-36.0f, -1.0f, -28.0f);
+        ground.max = glm::vec3(36.0f, 0.0f, 28.0f);
+        world.addBox(ground);
+    }
+
+    Material concrete = scene.material(materials.floor);
+    concrete.albedoTexture = resources.addTexture(
+        textures::concrete(512, 4411u, glm::vec3(0.46f, 0.45f, 0.44f), 2.0f, 0.30f), useAnisotropy);
+    concrete.normalTexture = concrete.roughnessTexture = 0;
+    concrete.tint = glm::vec3(1.0f);
+    concrete.bumpStrength = 0.14f;
+    concrete.uvScale = 1.2f;
+    const uint32_t concreteId = scene.addMaterial(concrete);
+    Material rust = concrete;
+    rust.albedoTexture = resources.addTexture(
+        textures::concrete(512, 8823u, glm::vec3(0.52f, 0.33f, 0.22f), 1.0f, 0.06f), useAnisotropy);
+    rust.uvScale = 0.8f;
+    const uint32_t rustId = scene.addMaterial(rust);
+    Material steel = scene.material(materials.metal);
+    steel.tint = glm::vec3(0.74f, 0.78f, 0.86f);
+    const uint32_t steelId = scene.addMaterial(steel);
+
+    const float wallHeight = 5.4f;
+    const float wallThickness = 0.6f;
+
+    // Outer shell, then the furnace block and the two lane walls. A gap between
+    // runs is a door, the same rule Yard uses.
+    struct WallRun {
+        float x0, z0, x1, z1;
+        const char* name;
+    };
+    const WallRun runs[] = {
+        {-36.0f, -28.0f, 36.0f, -27.4f, "north-wall"},
+        {-36.0f, 27.4f, 36.0f, 28.0f, "south-wall"},
+        {-36.0f, -28.0f, -35.4f, 28.0f, "west-wall"},
+        {35.4f, -28.0f, 36.0f, 28.0f, "east-wall"},
+        // The furnace block: 18 by 14 in the middle, with a four metre gap on
+        // each side that is the mid route, and a walled face to the north.
+        {-9.0f, -7.0f, 9.0f, -6.4f, "furnace-north"},
+        {-9.0f, 6.4f, 9.0f, 7.0f, "furnace-south"},
+        {-9.0f, -7.0f, -8.4f, 7.0f, "furnace-west"},
+        {8.4f, -7.0f, 9.0f, 7.0f, "furnace-east"},
+        // Lane dividers, so the west and east routes are corridors rather than
+        // open ground, with a door in each.
+        {-24.0f, -14.0f, -23.4f, -2.0f, "west-lane-wall-s"},
+        {-24.0f, 4.0f, -23.4f, 18.0f, "west-lane-wall-n"},
+        {23.4f, -18.0f, 24.0f, -6.0f, "east-lane-wall-s"},
+        {23.4f, 0.0f, 24.0f, 14.0f, "east-lane-wall-n"},
+    };
+    for (const WallRun& run : runs) {
+        const glm::vec3 size(std::abs(run.x1 - run.x0), wallHeight,
+                             std::abs(run.z1 - run.z0));
+        const glm::vec3 pos((run.x0 + run.x1) * 0.5f, wallHeight * 0.5f,
+                            (run.z0 + run.z1) * 0.5f);
+        const EntityId id = scene.createEntity(run.name);
+        Entity& entity = scene.entity(id);
+        entity.transform.position = pos;
+        entity.worldBoundsCenter = pos;
+        entity.worldBoundsRadius = glm::length(size) * 0.5f;
+        MeshData wallMesh = makeBoxMesh(size);
+        for (Vertex& vertex : wallMesh.vertices) {
+            const glm::vec3 worldPos = vertex.position + pos;
+            if (std::abs(vertex.normal.x) > 0.5f) vertex.uv = {worldPos.z, worldPos.y};
+            else if (std::abs(vertex.normal.z) > 0.5f) vertex.uv = {worldPos.x, worldPos.y};
+            else vertex.uv = {worldPos.x, worldPos.z};
+            vertex.uv *= 0.24f;
+        }
+        const std::string name(run.name);
+        uint32_t surface = materials.wall;
+        if (name.rfind("furnace-", 0) == 0) surface = rustId;
+        else if (name.rfind("east-", 0) == 0) surface = steelId;
+        else if (name.rfind("west-", 0) == 0) surface = concreteId;
+        scene.setMesh(id, resources.addMesh(wallMesh), surface, true);
+        addCollider(world, pos, size, 0.0f);
+    }
+
+    // Sites: A on the casting floor east of the furnace, B in the loading bay
+    // west of it, so a defence that stacks one side leaves the other open.
+    BombSites local;
+    local.siteA = glm::vec3(17.0f, 0.0f, 0.0f);
+    local.siteB = glm::vec3(-17.0f, 0.0f, 0.0f);
+    if (sites) *sites = local;
+    const auto sitePlate = [&](const glm::vec3& position, const char* name) {
+        const EntityId id = scene.createEntity(name);
+        Entity& entity = scene.entity(id);
+        entity.transform.position = position + glm::vec3(0.0f, 0.03f, 0.0f);
+        entity.transform.scale = glm::vec3(3.4f, 0.06f, 3.4f);
+        entity.worldBoundsCenter = entity.transform.position;
+        entity.worldBoundsRadius = 2.4f;
+        scene.setMesh(id, meshes.box, materials.metal, false);
+    };
+    sitePlate(local.siteA, "site-a-plate");
+    sitePlate(local.siteB, "site-b-plate");
+
+    // Cover, placed by what it protects and where the routes meet.
+    struct Cover {
+        glm::vec3 position;
+        glm::vec3 scale;
+        bool crate;
+    };
+    const Cover covers[] = {
+        // south approach into the furnace gap
+        {{-4.6f, 0.70f, 12.0f}, {2.6f, 1.4f, 0.7f}, false},
+        {{4.6f, 0.70f, 12.0f}, {2.6f, 1.4f, 0.7f}, false},
+        {{0.0f, 1.60f, 9.6f}, {0.9f, 3.2f, 0.9f}, false},
+        // the furnace gap itself: one crate each side of the opening
+        {{-3.0f, 0.55f, 0.0f}, {1.4f, 1.1f, 1.1f}, true},
+        {{3.0f, 0.55f, 0.0f}, {1.4f, 1.1f, 1.1f}, true},
+        // north approach
+        {{-5.2f, 0.70f, -12.0f}, {2.4f, 1.4f, 0.7f}, false},
+        {{5.2f, 0.70f, -12.0f}, {2.4f, 1.4f, 0.7f}, false},
+        // west lane: sandbags at the door, a pillar in the middle
+        {{-24.0f, 0.45f, -3.0f}, {1.8f, 0.9f, 0.8f}, false},
+        {{-28.0f, 1.60f, 4.0f}, {0.9f, 3.2f, 0.9f}, false},
+        // east lane
+        {{24.0f, 0.45f, -4.0f}, {1.8f, 0.9f, 0.8f}, false},
+        {{29.0f, 1.60f, 6.0f}, {0.9f, 3.2f, 0.9f}, false},
+        // A site: cover for the post-plant hold and for the retake
+        {{14.0f, 0.55f, -3.4f}, {1.6f, 1.1f, 1.2f}, true},
+        {{19.6f, 0.70f, 3.6f}, {2.4f, 1.4f, 0.7f}, false},
+        {{17.0f, 0.55f, 4.6f}, {1.4f, 1.1f, 1.1f}, true},
+        // B site
+        {{-14.0f, 0.55f, 3.4f}, {1.6f, 1.1f, 1.2f}, true},
+        {{-19.6f, 0.70f, -3.6f}, {2.4f, 1.4f, 0.7f}, false},
+        {{-17.0f, 0.55f, -4.6f}, {1.4f, 1.1f, 1.1f}, true},
+    };
+    for (const Cover& cover : covers) {
+        addBox(scene, world, meshes, cover.crate ? materials.crate : materials.wall,
+               cover.position, cover.scale, 0.0f, true, "cover");
+    }
+
+    // The walkway along the east wall: high ground that sees both lanes, reached
+    // by steps at the south end, open on the west side so holding it is exposed.
+    const float walkwayTop = 2.2f;
+    addBox(scene, world, meshes, materials.metal,
+           glm::vec3(31.0f, walkwayTop - 0.15f, -2.0f), glm::vec3(4.0f, 0.30f, 26.0f), 0.0f,
+           true, "walkway-deck");
+    for (int step = 0; step < 6; ++step) {
+        const float height = walkwayTop * static_cast<float>(step + 1) / 6.0f;
+        addBox(scene, world, meshes, materials.metal,
+               glm::vec3(28.6f, height * 0.5f, 12.4f + 0.75f * static_cast<float>(step)),
+               glm::vec3(1.6f, height, 0.75f), 0.0f, false, "walkway-step");
+    }
+    for (int leg = 0; leg < 4; ++leg) {
+        const float z = (leg < 2) ? -13.0f : 9.0f;
+        const float x = (leg % 2 == 0) ? 29.4f : 32.6f;
+        addBox(scene, world, meshes, materials.metal,
+               glm::vec3(x, walkwayTop * 0.5f, z), glm::vec3(0.30f, walkwayTop, 0.30f), 0.0f,
+               false, "walkway-leg");
+    }
+
+    // Overhead dressing, clear of the walkable ground and of the walkway.
+    addDecor(scene, meshes, steelId, {0.0f, 5.5f, 0.0f}, {18.0f, 0.26f, 14.0f}, 0.0f, false, "furnace-roof");
+    addDecor(scene, meshes, rustId, {0.0f, 4.9f, 0.0f}, {6.0f, 0.5f, 4.0f}, 0.0f, false, "furnace-stack");
+    addDecor(scene, meshes, concreteId, {17.0f, 5.5f, 0.0f}, {14.0f, 0.24f, 12.0f}, 0.0f, false, "casting-roof");
+    addDecor(scene, meshes, steelId, {-17.0f, 5.5f, 0.0f}, {14.0f, 0.24f, 12.0f}, 0.0f, false, "loading-roof");
+    addDecor(scene, meshes, materials.lamp, {0.0f, 5.2f, 0.0f}, {2.4f, 0.06f, 0.18f}, 0.0f, false, "furnace-fixture");
+
+    addLampPost(scene, world, meshes, materials, glm::vec3(-27.0f, 0.0f, 0.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(27.0f, 0.0f, 0.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, 14.0f));
+    addLampPost(scene, world, meshes, materials, glm::vec3(0.0f, 0.0f, -14.0f));
+
+    SpawnPoint spawn;
+    spawn.feetPosition = glm::vec3(0.0f, 0.0f, 24.0f);
+    spawn.yawDegrees = -90.0f;  // face north up the furnace gap
+    spawn.pitchDegrees = 0.0f;
+
+    mergeStaticGeometry(scene, resources);
+
+    SF_INFO("Map: %zu collision boxes, sites at (%.1f, %.1f) and (%.1f, %.1f)", world.boxCount(),
+            static_cast<double>(local.siteA.x), static_cast<double>(local.siteA.z),
+            static_cast<double>(local.siteB.x), static_cast<double>(local.siteB.z));
+    return spawn;
+}
+
 } // namespace sf

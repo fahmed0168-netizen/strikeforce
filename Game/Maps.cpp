@@ -11,6 +11,7 @@ namespace {
 // the menu shows them in; the first entry is the default.
 const MapDefinition kMaps[] = {
     {"yard", "YARD", "Industrial yard, two sites, three ways into each."},
+    {"foundry", "FOUNDRY", "Furnace hall, two lanes, a walkway over the east side."},
 };
 
 const MapDefinition& fallbackMap() { return kMaps[0]; }
@@ -43,7 +44,12 @@ SpawnPoint buildMap(Scene& scene, GpuResources& resources, CollisionWorld& world
     }
 
     BombSites built;
-    const SpawnPoint spawn = buildBombMap(scene, resources, world, useAnisotropy, handles, &built);
+    SpawnPoint spawn;
+    if (wanted == "foundry") {
+        spawn = buildFoundryMap(scene, resources, world, useAnisotropy, handles, &built);
+    } else {
+        spawn = buildBombMap(scene, resources, world, useAnisotropy, handles, &built);
+    }
     if (sites != nullptr) *sites = built;
     if (spawns != nullptr) {
         // Yard's slots are derived from its spawn point until a map supplies its

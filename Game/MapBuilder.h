@@ -39,4 +39,10 @@ struct BombSites {
 SpawnPoint buildBombMap(Scene& scene, GpuResources& resources, CollisionWorld& world,
                         bool useAnisotropy, ArenaHandles* handles, BombSites* sites);
 
+/// The second match map: a furnace block in the middle of a 72 by 56 metre
+/// foundry, two lanes down the sides joined by a walkway along the east wall,
+/// and a site at each end of the furnace.
+SpawnPoint buildFoundryMap(Scene& scene, GpuResources& resources, CollisionWorld& world,
+                           bool useAnisotropy, ArenaHandles* handles, BombSites* sites);
+
 } // namespace sf
