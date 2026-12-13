@@ -66,7 +66,10 @@ ReloadPose magazineReload(float progress, bool withBolt) {
 
     // Support hand: leaves the handguard, meets the magazine, pulls it down,
     // carries it away, brings a fresh one up and returns to the handguard.
-    const glm::vec3 path = magazineHandPath(progress);
+    glm::vec3 path = magazineHandPath(progress);
+    // Keep the pull shallow: the first version dropped the hand far enough to
+    // leave the bottom of the screen, which hid the whole magazine change.
+    path.y *= 0.62f;
     pose.handOffset = path + glm::vec3(-0.020f * span(progress, 0.20f, 0.34f) * (1.0f - span(progress, 0.74f, 0.88f)), 0.0f, 0.0f);
     pose.handRotation.z = -14.0f * span(progress, 0.16f, 0.34f) *
                           (1.0f - span(progress, 0.84f, 0.96f));
@@ -145,8 +148,11 @@ ReloadPose leverReload(float progress) {
     // lever under the receiver, which is most of the length of the fore-end.
     const float reach = span(progress, 0.14f, 0.28f) * (1.0f - span(progress, 0.74f, 0.90f));
     const float throwDown = window(progress, 0.30f, 0.46f, 0.62f);
-    pose.handOffset = glm::vec3(-0.018f * reach, -0.030f * reach - 0.030f * throwDown,
-                                0.215f * reach + 0.020f * throwDown);
+    // The lever sits under the receiver, which is higher in the frame than
+    // the handguard the support hand rests on, so the hand travels back and up
+    // and only drops when the lever is thrown.
+    pose.handOffset = glm::vec3(-0.014f * reach, 0.034f * reach - 0.038f * throwDown,
+                                0.205f * reach + 0.015f * throwDown);
     pose.handRotation.z = -10.0f * reach;
     pose.handRotation.x = -34.0f * throwDown;
     pose.handOffWeapon = reach > 0.02f;
