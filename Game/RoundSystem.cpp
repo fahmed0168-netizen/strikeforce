@@ -175,7 +175,13 @@ void GameApp::beginRoundSpawns() {
         const auto spot = m_botSpawnFeet[i];
         const bool attacker = (static_cast<int>(i) < m_allyCount) != swapped;
         m_bots[i].spawn(spot, attacker ? m_spawnPoint.yawDegrees : 90.0f);
-        m_bots[i].setTeam(attacker ? RoundManager::kAttackingTeam : RoundManager::kDefendingTeam);
+        // Deathmatch is free for all: one team each, so the enemy test in Bot
+        // makes every other body a target and nobody an ally.
+        const int team = m_round.deathmatch()
+                             ? 100 + static_cast<int>(i)
+                             : (attacker ? RoundManager::kAttackingTeam
+                                         : RoundManager::kDefendingTeam);
+        m_bots[i].setTeam(team);
         m_botFall[i] = 0.0f;
         m_botLastFeet[i] = spot;
         if (i < m_botCharacters.size()) {
@@ -190,6 +196,13 @@ void GameApp::beginRoundSpawns() {
 }
 
 void GameApp::updateRound(float stepSeconds) {
+    if (m_round.deathmatch()) {
+        // Deathmatch has no rounds, no bomb and no objectives: the clock is the
+        // match, and the bots hunt. Their teams are set once at spawn, one team
+        // each, so every body in the match is an enemy of every other.
+        m_round.update(stepSeconds, RoundInput());
+        return;
+    }
     const int roundBefore = m_round.roundNumber();
     const bool wasSwapped = m_round.sidesSwapped();
     const auto phaseBefore = m_round.phase();

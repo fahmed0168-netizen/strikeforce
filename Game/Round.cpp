@@ -15,6 +15,23 @@ const char* roundPhaseName(RoundPhase phase) {
     return "UNKNOWN";
 }
 
+const char* gameModeName(GameMode mode) {
+    return mode == GameMode::Deathmatch ? "DEATHMATCH" : "DEFUSAL";
+}
+
+bool gameModeFromName(const std::string& name, GameMode* mode) {
+    if (!mode) return false;
+    if (name == "defusal") {
+        *mode = GameMode::Defusal;
+        return true;
+    }
+    if (name == "deathmatch" || name == "dm") {
+        *mode = GameMode::Deathmatch;
+        return true;
+    }
+    return false;
+}
+
 const char* bombStateName(BombState state) {
     switch (state) {
         case BombState::Carried: return "carried";
@@ -28,6 +45,7 @@ const char* bombStateName(BombState state) {
 
 void RoundManager::reset(const RoundConfig& config) {
     m_config = config;
+    for (int& kills : m_kills) kills = 0;
     m_score[0] = 0;
     m_score[1] = 0;
     m_roundNumber = 1;
@@ -38,12 +56,48 @@ void RoundManager::reset(const RoundConfig& config) {
 }
 
 void RoundManager::beginNextRound() {
+    if (deathmatch()) {
+        // One round, the length of the match, and nothing to plant.
+        m_phase = RoundPhase::Live;
+        m_bomb = BombState::Carried;
+        m_timer = m_config.matchSeconds;
+        m_bombTimer = 0.0f;
+        m_plantProgress = 0.0f;
+        m_defuseProgress = 0.0f;
+        return;
+    }
     m_phase = RoundPhase::Buy;
     m_bomb = BombState::Carried;
     m_timer = m_config.buySeconds;
     m_bombTimer = 0.0f;
     m_plantProgress = 0.0f;
     m_defuseProgress = 0.0f;
+}
+
+void RoundManager::registerKill(int killerSlot) {
+    if (killerSlot < 0 || killerSlot >= kMaxPlayers) return;
+    ++m_kills[killerSlot];
+}
+
+int RoundManager::kills(int slot) const {
+    if (slot < 0 || slot >= kMaxPlayers) return 0;
+    return m_kills[slot];
+}
+
+int RoundManager::leaderSlot() const {
+    int best = 0;
+    for (int slot = 1; slot < kMaxPlayers; ++slot) {
+        if (m_kills[slot] > m_kills[best]) best = slot;
+    }
+    return best;
+}
+
+int RoundManager::leaderKills() const { return m_kills[leaderSlot()]; }
+
+int RoundManager::totalKills() const {
+    int total = 0;
+    for (const int kills : m_kills) total += kills;
+    return total;
 }
 
 bool RoundManager::dropBomb() {
@@ -66,6 +120,9 @@ int RoundManager::score(int team) const {
 
 int RoundManager::matchWinner() const {
     if (!matchOver()) return -1;
+    // A deathmatch is won by a body, not by a side: the winner is the slot the
+    // clock left in front.
+    if (deathmatch()) return m_lastWinner;
     if (m_score[0] == m_score[1]) return -1;
     return m_score[0] > m_score[1] ? 0 : 1;
 }
@@ -85,6 +142,19 @@ void RoundManager::endRound(int winnerTeam, RoundEndReason reason) {
 
 void RoundManager::update(float deltaSeconds, const RoundInput& input) {
     if (deltaSeconds <= 0.0f) return;
+
+    if (deathmatch()) {
+        // The clock is the whole match. No bomb, no elimination check, no buy.
+        if (m_phase == RoundPhase::MatchOver) return;
+        m_timer -= deltaSeconds;
+        if (m_timer <= 0.0f) {
+            m_timer = 0.0f;
+            m_phase = RoundPhase::MatchOver;
+            m_lastWinner = leaderSlot();
+            m_lastReason = RoundEndReason::TimeExpired;
+        }
+        return;
+    }
 
     switch (m_phase) {
         case RoundPhase::MatchOver:

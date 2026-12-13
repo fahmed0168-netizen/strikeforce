@@ -96,6 +96,10 @@ int main(int argc, char** argv) {
             const char* value = nextValue("--map");
             if (!value) return 1;
             options.mapId = value;
+        } else if (argument == "--mode") {
+            const char* value = nextValue("--mode");
+            if (!value) return 1;
+            options.modeId = value;
         } else if (argument == "--pickup-flow") {
             options.pickupFlow = true;
         } else if (argument == "--duel-check") {

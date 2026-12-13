@@ -79,6 +79,8 @@ struct AppOptions {
     bool assetCheck = false;
     /// Which map to build; empty means the default.
     std::string mapId;
+    /// Match mode from the command line: "defusal" (default) or "deathmatch".
+    std::string modeId;
     bool pickupFlow = false;
     /// Runs the one-on-one duel table at every difficulty, headless.
     bool duelCheck = false;
@@ -430,6 +432,8 @@ private:
     BombSites m_bombSites;
     MapSpawns m_mapSpawns;
     std::string m_mapId;
+    GameMode m_mode = GameMode::Defusal;
+    float m_respawnTimer = 0.0f;
     glm::vec3 m_bombPosition{0.0f};
     EntityId m_bombEntity = kInvalidEntity;
     EntityId m_bombLampEntity = kInvalidEntity;

@@ -762,6 +762,7 @@ ShotOutcome GameApp::firePlayerShot(const ShotRequest& shot) {
         m_audio.play(killed ? SoundId::KillMarker : SoundId::HitMarker, 0.8f);
         if (killed) {
             ++m_botKills;
+            if (m_round.deathmatch()) m_round.registerKill(0);
             m_playerMoney = m_economy.awardKill(playerRole(), m_playerMoney, false);
             // The gun in its hands is the gun on the floor, whichever side fired
             // the shot that killed it.
@@ -1873,6 +1874,35 @@ int GameApp::runTacticsCheck() {
             check("a bot with the enemy in its sights does not throw a flash at it",
                   !m_bots[0].wantsFlash(false));
         }
+    }
+
+    // --- Deathmatch runs on the same manager -------------------------------
+    {
+        RoundManager dm;
+        RoundConfig dmConfig;
+        dmConfig.mode = GameMode::Deathmatch;
+        dmConfig.matchSeconds = 120.0f;
+        dm.reset(dmConfig);
+        check("deathmatch starts live, not in a buy phase", dm.phase() == RoundPhase::Live);
+        check("deathmatch has no bomb to plant", dm.bomb() == BombState::Carried);
+        check("the deathmatch clock is the match length",
+              std::fabs(dm.matchTimeRemaining() - 120.0f) < 0.01f);
+        dm.registerKill(3);
+        dm.registerKill(3);
+        dm.registerKill(1);
+        check("kills are counted per body", dm.kills(3) == 2 && dm.kills(1) == 1 && dm.kills(0) == 0);
+        check("the leader is the body with the most kills",
+              dm.leaderSlot() == 3 && dm.leaderKills() == 2);
+        check("kills add up", dm.totalKills() == 3);
+        dm.update(119.0f, RoundInput());
+        check("the match is still live with a second left", dm.phase() == RoundPhase::Live);
+        dm.update(2.0f, RoundInput());
+        check("the clock ends the match", dm.matchOver());
+        check("the leader wins when the clock runs out", dm.matchWinner() == 3);
+        RoundManager defusal;
+        defusal.reset(RoundConfig());
+        check("defusal still starts in its buy phase", defusal.phase() == RoundPhase::Buy);
+        check("defusal carries a bomb", defusal.bomb() == BombState::Carried);
     }
 
     SF_INFO("TACTICS_RESULT failures=%d", failures);

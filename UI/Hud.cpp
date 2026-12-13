@@ -250,6 +250,15 @@ void GameApp::buildOverlay() {
     {
         char banner[160];
         const float phaseTimer = m_round.timeRemaining();
+        if (m_round.deathmatch()) {
+            // Deathmatch has no bomb and no team score: the clock, your kills and
+            // the leader's are the whole scoreboard.
+            const int minutes = static_cast<int>(m_round.matchTimeRemaining()) / 60;
+            const int seconds = static_cast<int>(m_round.matchTimeRemaining()) % 60;
+            std::snprintf(banner, sizeof(banner), "%s  %d:%02d   YOU %d   LEADER %d",
+                          gameModeName(GameMode::Deathmatch), minutes, seconds,
+                          m_round.kills(0), m_round.leaderKills());
+        } else
         if (m_round.phase() == RoundPhase::Live && m_round.bomb() == BombState::Planted) {
             std::snprintf(banner, sizeof(banner), "%s  bomb %.0f s", "BOMB PLANTED",
                           m_round.bombTimeRemaining());

@@ -86,6 +86,14 @@ bool GameApp::initialize(const AppOptions& options) {
 
     BombSites bombSites;
     MapSpawns mapSpawns;
+    if (!options.modeId.empty()) {
+        GameMode mode = GameMode::Defusal;
+        if (gameModeFromName(options.modeId, &mode)) {
+            m_mode = mode;
+        } else {
+            SF_WARN("Unknown mode '%s', using defusal", options.modeId.c_str());
+        }
+    }
     const std::string wantedMap = options.mapId.empty() ? std::string(defaultMapId()) : options.mapId;
     const SpawnPoint spawn =
         kCombatEnabled ? buildMap(m_scene, m_renderer.resources(), m_world, wantedMap,
@@ -205,6 +213,7 @@ bool GameApp::initialize(const AppOptions& options) {
         m_scene.setMesh(m_bombLampEntity, m_arenaHandles.boxMesh, m_bombLampMaterial, false);
 
         RoundConfig roundConfig;
+        roundConfig.mode = m_mode;
         roundConfig.roundsToWin = 7;
         roundConfig.halftimeAfter = 6;
         m_round.reset(roundConfig);
@@ -334,6 +343,7 @@ void GameApp::setScreen(Screen screen) {
 void GameApp::startMatch() {
     const bool anySwapped = m_round.sidesSwapped();
     RoundConfig config;
+    config.mode = m_mode;
     config.roundsToWin = 7;
     config.halftimeAfter = 6;
     m_round.reset(config);
@@ -363,6 +373,44 @@ void GameApp::simulate(double stepSeconds) {
     } profSim{&m_profSimMs, profStart};
     const float step = static_cast<float>(stepSeconds);
     const Input& input = m_window.input();
+
+    // Deathmatch puts a body back in the match; defusal waits for the round.
+    if (m_round.deathmatch() && m_round.phase() == RoundPhase::Live) {
+        if (!m_playerAlive) {
+            m_respawnTimer -= step;
+            if (m_respawnTimer <= 0.0f) {
+                // Come back at whichever spawn is farthest from a living body, so
+                // a deathmatch does not turn into being shot on the spot.
+                const SpawnPoint* best = &m_mapSpawns.attackerSlots[0];
+                float bestDistance = -1.0f;
+                for (int slot = 0; slot < 5; ++slot) {
+                    const SpawnPoint* candidates[2] = {&m_mapSpawns.attackerSlots[slot],
+                                                       &m_mapSpawns.defenderSlots[slot]};
+                    for (const SpawnPoint* candidate : candidates) {
+                        float nearest = 1.0e9f;
+                        for (const Bot& bot : m_bots) {
+                            if (!bot.alive()) continue;
+                            nearest = std::min(nearest, glm::length(bot.feetPosition() -
+                                                                    candidate->feetPosition));
+                        }
+                        if (nearest > bestDistance) {
+                            bestDistance = nearest;
+                            best = candidate;
+                        }
+                    }
+                }
+                const SpawnPoint& slot = *best;
+                m_player.teleport(slot.feetPosition, slot.yawDegrees, 0.0f);
+                m_playerHealth = 100.0f;
+                m_playerArmour = 0.0f;
+                m_playerAlive = true;
+                SF_INFO("Deathmatch: respawned at %.1f,%.1f", static_cast<double>(slot.feetPosition.x),
+                        static_cast<double>(slot.feetPosition.z));
+            }
+        } else {
+            m_respawnTimer = m_round.config().respawnSeconds;
+        }
+    }
 
     if (m_options.netDemoWalk && m_isServer) {
         // A body the connected client can watch move. Ninety degrees a second at

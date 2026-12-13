@@ -1,10 +1,20 @@
 #pragma once
 
+#include <string>
+
 #include "Game/Economy.h"
 
 namespace sf {
 
 enum class RoundPhase { Buy, Live, Ended, MatchOver, Halftime };
+
+/// Which match is being played. Both modes run on this one manager: defusal is
+/// rounds, a bomb and a team score; deathmatch is one long round, no bomb, and a
+/// kill count per body.
+enum class GameMode { Defusal, Deathmatch };
+
+const char* gameModeName(GameMode mode);
+bool gameModeFromName(const std::string& name, GameMode* mode);
 
 const char* roundPhaseName(RoundPhase phase);
 
@@ -13,6 +23,9 @@ enum class BombState { Carried, Planted, Defused, Detonated, Dropped };
 const char* bombStateName(BombState state);
 
 struct RoundConfig {
+    GameMode mode = GameMode::Defusal;
+    /// Deathmatch length, in seconds. Ignored by defusal.
+    float matchSeconds = 300.0f;
     /// Freeze time at the start of a round, for buying.
     float buySeconds = 15.0f;
     /// Time the attackers have to plant. When it runs out with no bomb down,
@@ -24,6 +37,8 @@ struct RoundConfig {
     /// Pause after a round ends before the next one starts.
     float endPauseSeconds = 4.0f;
     int roundsToWin = 5;
+    /// Seconds a body waits before it is put back in the match. Deathmatch only.
+    float respawnSeconds = 3.0f;
     int halftimeAfter = 0;
     float halftimeSeconds = 5.0f;
 };
@@ -69,6 +84,19 @@ public:
     int matchWinner() const;
     const RoundConfig& config() const { return m_config; }
 
+    // --- Deathmatch ------------------------------------------------------
+    /// Bodies in a deathmatch: slot 0 is the player, slot i+1 is bot i. The
+    /// kill table lives here so the mode's scoring is testable without a scene.
+    static constexpr int kMaxPlayers = 10;
+    bool deathmatch() const { return m_config.mode == GameMode::Deathmatch; }
+    void registerKill(int killerSlot);
+    int kills(int slot) const;
+    int leaderSlot() const;
+    int leaderKills() const;
+    int totalKills() const;
+    /// Seconds until the match clock runs out.
+    float matchTimeRemaining() const { return m_timer; }
+
 private:
     void endRound(int winnerTeam, RoundEndReason reason);
     void beginNextRound();
@@ -85,6 +113,7 @@ private:
     bool m_sidesSwapped = false;
     int m_lastWinner = -1;
     RoundEndReason m_lastReason = RoundEndReason::None;
+    int m_kills[kMaxPlayers] = {};
 };
 
 } // namespace sf

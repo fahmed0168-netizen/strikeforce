@@ -468,7 +468,11 @@ void GameApp::resolveBotShots(float stepSeconds) {
             if (hit.handle == kPlayerHitHandle) {
                 ++m_botShotsOnPlayer;
                 m_botDamageToPlayer += hit.damage;
+                const bool wasAlive = m_playerAlive;
                 damagePlayer(hit.damage, shot.origin);
+                if (wasAlive && !m_playerAlive && m_round.deathmatch()) {
+                    m_round.registerKill(shot.shooter + 1);
+                }
                 continue;
             }
             if (hit.handle < 0 || static_cast<size_t>(hit.handle) >= m_bots.size()) continue;
@@ -476,6 +480,7 @@ void GameApp::resolveBotShots(float stepSeconds) {
             if (!bot.alive()) continue;
             const bool killed = bot.applyDamage(hit.damage);
             if (killed) {
+                if (m_round.deathmatch()) m_round.registerKill(shot.shooter + 1);
                 SF_INFO("Bot %d down (%s), dropped %s", hit.handle,
                         bot.team() != playerRole() ? "enemy" : "ally", bot.weaponId().c_str());
                 // What it was carrying is what it leaves on the floor.
