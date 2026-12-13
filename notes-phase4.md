@@ -103,8 +103,16 @@ driven through the same loop the match runs.
 ## Still open before this phase is done
 
 - **Interpolation looked at on screen.** The buffer and the id lookup are covered by
-  tests, but no frame has been captured of one client watching another walk.
-- **Two-process run.** Everything above is one process with two sockets. Two real
-  processes over loopback has not been run.
+  tests, but no frame has been captured of one client watching another walk. The
+  client does render while connected (9 frames, 26 draws, net_received=52), so the
+  frame is one command away.
+- **Two-process run, partly done.** `./STRIKEFORCE --server 27557` and
+  `./STRIKEFORCE --connect 127.0.0.1:27557` now find each other across two real
+  processes: the server logs the join and the clean leave, the client logs "joined the
+  server as player 1" and received 52 snapshots, and its body follows the server's
+  position rather than its own. Neither side processes the socket while the main menu
+  is up, so a networked match now starts in play; that is why this works. What has not
+  been done is a scripted two-process check that asserts on those numbers, and looking
+  at a captured frame from the client.
 
 Do not describe multiplayer as complete until those four are done and measured.

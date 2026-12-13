@@ -6058,7 +6058,12 @@ int GameApp::run(const AppOptions& options) {
 
     const bool scripted = options.captureFrames > 0;
     m_captureActive = scripted;
-    setScreen(scripted ? Screen::Playing : Screen::MainMenu);
+    // A networked match starts in play: the menu freezes the world, and while it
+    // is up this build does not read the socket at all, so a hosted match would
+    // never accept a connection and a joining client would never hear back.
+    setScreen(scripted || options.serverPort != 0 || !options.connectHost.empty()
+                  ? Screen::Playing
+                  : Screen::MainMenu);
     if (scripted) {
         // The scripted tour has no window manager, so treat the mouse as
         // captured and drive the trigger directly.
