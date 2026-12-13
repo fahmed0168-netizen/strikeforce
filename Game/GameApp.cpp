@@ -118,8 +118,9 @@ bool GameApp::initialize(const AppOptions& options) {
         return false;
     }
 
-    const QualityPreset* preset =
-        qualityPresetByName(options.benchmarkFiveVsFive ? "LOW" : savedPreset);
+    // The benchmark measures whatever preset was asked for, so a preset comparison
+    // is possible; it defaults to LOW like everything else.
+    const QualityPreset* preset = qualityPresetByName(savedPreset);
     if (!preset) {
         SF_WARN("Unknown quality preset '%s'; available: %s", savedPreset.c_str(),
                 qualityPresetNames().c_str());
