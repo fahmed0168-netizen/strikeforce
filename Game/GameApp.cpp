@@ -2449,6 +2449,21 @@ void GameApp::updateBots(float stepSeconds) {
         }
         m_bots[i].noteTeammateContact(contact.position, contact.age);
     }
+    // A bot that cannot win the next second takes the fight away: smoke between
+    // itself and the enemy, thrown from its own hand along its own line.
+    for (Bot& bot : m_bots) {
+        if (!bot.alive() || !bot.wantsSmoke()) continue;
+        const glm::vec3 origin = bot.eyePosition();
+        glm::vec3 toEnemy = bot.lastKnownTargetPosition() - origin;
+        if (glm::length(toEnemy) < 0.5f) continue;
+        toEnemy = glm::normalize(toEnemy);
+        const glm::vec3 direction = glm::normalize(toEnemy + glm::vec3(0.0f, 0.18f, 0.0f));
+        if (m_grenades.throwGrenade(GrenadeKind::Smoke, origin + direction * 0.45f, direction,
+                                    bot.team(), false)) {
+            bot.noteSmokeThrown();
+            SF_INFO("Bot smoke thrown at %.1f,%.1f,%.1f", origin.x, origin.y, origin.z);
+        }
+    }
 
     const auto finished = std::chrono::steady_clock::now();
     m_botUpdateMs = std::chrono::duration<double, std::milli>(finished - started).count();
@@ -5101,7 +5116,15 @@ int GameApp::runGrenadeFlow(double maxSeconds) {
             case Stage::Expire: {
                 tick(1);
                 if (stageTime > m_grenades.spec().smokeLife + 4.0) {
-                    check("the smoke is gone once its life is up", m_grenades.clouds().empty());
+                    // Only this player's own smoke: a bot may have thrown one of
+                    // its own in the meantime, and that is not what this is testing.
+                    bool playerSmokeLeft = false;
+                    for (const Grenade& grenade : m_grenades.grenades()) {
+                        if (grenade.fromPlayer && grenade.kind == GrenadeKind::Smoke) {
+                            playerSmokeLeft = true;
+                        }
+                    }
+                    check("the player's smoke is gone once its life is up", !playerSmokeLeft);
                     stage = Stage::Done;
                 }
                 break;
@@ -5325,6 +5348,9 @@ int GameApp::runTacticsCheck() {
     m_bots[0].applyDamage(80.0f);
     check("the bot survived the damage", m_bots[0].alive() && m_bots[0].health() <= 25.0f);
     const float before = glm::length(m_bots[0].feetPosition() - m_bots[1].feetPosition());
+    const std::size_t smokesBefore = m_grenades.grenades().size();
+    bool smokeSeen = false;
+    glm::vec3 smokePosition(0.0f);
     bool retreated = false;
     bool firedWhileRetreating = false;
     int shotsBefore = m_botShotsFired;
@@ -5339,6 +5365,10 @@ int GameApp::runTacticsCheck() {
             retreated = true;
             if (m_botShotsFired > shotsBefore) firedWhileRetreating = true;
         }
+        if (m_grenades.grenades().size() > smokesBefore) {
+            smokeSeen = true;
+            smokePosition = m_grenades.grenades().back().position;
+        }
         farthest = std::max(farthest,
                             glm::length(m_bots[0].feetPosition() - m_bots[1].feetPosition()));
     }
@@ -5347,6 +5377,18 @@ int GameApp::runTacticsCheck() {
             static_cast<double>(farthest), firedWhileRetreating ? 1 : 0);
     check("a badly hurt bot breaks contact", retreated);
     check("it actually gives ground", farthest > before + 0.5f);
+
+    // Grenade intelligence: it covers its own pull-back instead of walking away
+    // in the open, and the smoke goes down on the enemy's side of it.
+    SF_INFO("TACTICS smoke: thrown during the pull-back %d, landed at %.1f,%.1f,%.1f",
+            smokeSeen ? 1 : 0, smokePosition.x, smokePosition.y, smokePosition.z);
+    check("a bot breaking contact throws smoke to cover it", smokeSeen);
+    if (smokeSeen) {
+        const float toEnemy = glm::length(smokePosition - m_bots[1].feetPosition());
+        const float toSelf = glm::length(smokePosition - m_bots[0].feetPosition());
+        SF_INFO("TACTICS smoke lands %.1f m from the enemy, %.1f m from the bot", toEnemy, toSelf);
+        check("the smoke lands between the bot and the enemy", toEnemy < toSelf);
+    }
 
     // --- A callout gives a blind teammate an angle -------------------------
     Bot blind;

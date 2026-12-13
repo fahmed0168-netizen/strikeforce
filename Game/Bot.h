@@ -162,6 +162,13 @@ public:
     BotState state() const { return m_state; }
     bool canSeeTarget() const { return m_canSeeTarget; }
     bool retreating() const { return m_state == BotState::Retreat; }
+
+    /// A smoke worth throwing right now: a sighted enemy at fighting range while
+    /// this bot is breaking contact or reloading. Any other time it is a grenade
+    /// thrown for the sake of throwing one.
+    bool wantsSmoke() const;
+    int smokesLeft() const { return m_smokesLeft; }
+    void noteSmokeThrown() { m_smokesLeft = std::max(0, m_smokesLeft - 1); }
     bool hasTarget() const { return m_targetIndex >= 0; }
     bool targetIsPlayer() const { return m_targetIsPlayer; }
     float distanceToTarget() const { return m_distanceToTarget; }
@@ -228,6 +235,7 @@ private:
     float m_reactionTimer = 0.0f;
     /// How long a teammate's callout stays worth aiming at.
     float m_teammateContactTimer = 0.0f;
+    int m_smokesLeft = 1;
     float m_retreatTimer = 0.0f;
     float m_retreatCooldown = 0.0f;
     float m_fireCooldown = 0.0f;
