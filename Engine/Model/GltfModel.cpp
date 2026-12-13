@@ -950,6 +950,25 @@ bool GltfModel::nodeTransforms(const std::vector<glm::mat4>& local,
     return true;
 }
 
+void GltfModel::updateSubtree(const std::vector<glm::mat4>& local, int node,
+                              std::vector<glm::mat4>* world) const {
+    if (world == nullptr || node < 0 || static_cast<std::size_t>(node) >= m_nodes.size()) return;
+    if (local.size() != m_nodes.size() || world->size() != m_nodes.size()) return;
+    // Iterative so a deep chain cannot recurse far, and so the order is explicit:
+    // a node is only ever visited after its parent.
+    m_subtreeScratch.clear();
+    m_subtreeScratch.push_back(static_cast<std::size_t>(node));
+    for (std::size_t head = 0; head < m_subtreeScratch.size(); ++head) {
+        const std::size_t index = m_subtreeScratch[head];
+        const int parent = m_nodes[index].parent;
+        (*world)[index] = parent >= 0 ? (*world)[static_cast<std::size_t>(parent)] * local[index]
+                                      : local[index];
+        for (const int child : m_nodes[index].children) {
+            if (child >= 0) m_subtreeScratch.push_back(static_cast<std::size_t>(child));
+        }
+    }
+}
+
 bool GltfModel::skinMatrices(int skinIndex, const std::vector<glm::mat4>& world,
                              std::vector<glm::mat4>* out) const {
     if (!out) return fail("no output for the skin matrices");

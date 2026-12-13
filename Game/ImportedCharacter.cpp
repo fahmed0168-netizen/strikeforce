@@ -358,7 +358,9 @@ bool ImportedCharacter::pose(Scene& scene, CharacterInstance& instance, const gl
                 auto moved = glm::mat4_cast(glm::quat(from,to))*world[joint];
                 moved[3] = glm::vec4(start,1);
                 local[joint] = p < 0 ? moved : glm::inverse(world[p])*moved;
-                m_model.nodeTransforms(local,&world);
+                // Only this joint's own subtree moved, so the rest of the world
+                // array is still correct and does not need rebuilding.
+                m_model.updateSubtree(local,joint,&world);
             };
             rotateToward(upper,parent,fore,elbow);
             rotateToward(fore,upper,hand,origin+line*length);

@@ -32,6 +32,7 @@ That matters late in a round, when several bodies are on the floor.
 | before | 0.171 - 0.176 ms |
 | allocations removed | 0.089 - 0.097 ms |
 | node copy gone too | 0.084 - 0.089 ms |
+| arm solve updates only its subtree | 0.052 - 0.057 ms |
 
 Roughly half, about 0.08 ms a frame here. Worth saying plainly: 0.08 ms is 1% of this
 machine's submission time, and it will stay small on his. The phase's value is that the
@@ -45,8 +46,11 @@ what keeps memory flat over a long match.
   the next sample. The gain over the reused-buffer version was small, 0.005 ms, because the
   node names were short enough to sit inside the string object rather than on the heap. It
   is still the right shape: the per-frame path now allocates nothing and copies no strings.
-- The inverse-kinematics arm solve runs twice per bot per frame whether or not the bot is
-  holding a weapon, and it recomputes `nodeTransforms` inside each solve.
+- The arm solve only runs when the bot is actually holding something, but it rebuilt every
+  node transform inside each of its four joint rotations per bot, five full passes a frame.
+  Done: a rotated joint now updates only its own subtree, so the world array stays correct
+  without a full rebuild. The rendered line-up frame is pixel identical to the previous
+  build, which is the check that the arms still solve the same way.
 - Whether off-screen bots should keep being posed at all, and if not, how to avoid a visible
   snap when they come back into view.
 - A long-match memory check: the buffers are stable in size now, and that should be measured

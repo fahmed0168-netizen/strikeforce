@@ -120,6 +120,12 @@ public:
     bool restPose(std::vector<glm::mat4>* localTransforms) const;
     bool nodeTransforms(const std::vector<glm::mat4>& local,
                         std::vector<glm::mat4>* world) const;
+    /// Recomputes `node` and everything under it after its local transform changed,
+    /// leaving the rest of the world array alone. The arm solve rotates two joints
+    /// per arm per frame; rebuilding all the node transforms for each of those was
+    /// the bulk of the animation cost.
+    void updateSubtree(const std::vector<glm::mat4>& local, int node,
+                       std::vector<glm::mat4>* world) const;
     /// jointMatrix = worldTransform(joint) * inverseBind, ready for the skinning
     /// shader.
     bool skinMatrices(int skinIndex, const std::vector<glm::mat4>& world,
@@ -175,6 +181,7 @@ private:
     mutable std::vector<std::size_t> m_poseTouched;
     mutable std::vector<unsigned char> m_poseTouchedFlag;
     mutable std::vector<std::size_t> m_chainScratch;
+    mutable std::vector<std::size_t> m_subtreeScratch;
     std::vector<GltfPrimitive> m_primitives;
     std::vector<GltfSkin> m_skins;
     std::vector<GltfAnimation> m_animations;
