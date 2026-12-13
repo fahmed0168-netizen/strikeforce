@@ -2429,6 +2429,25 @@ void GameApp::updateBots(float stepSeconds) {
         std::vector<BotShot>* shots = roundLive ? &m_botShots : nullptr;
         m_bots[i].update(stepSeconds, m_nav, m_world, m_actors, static_cast<int>(i) + 1, shots);
     }
+    // What the side knows, as opposed to what each bot can see. A bot that saw an
+    // enemy passes the position on, and a teammate with no line of sight of its own
+    // turns to cover it instead of walking blind.
+    for (SquadIntel& intel : m_squadIntel) intel.update(static_cast<float>(stepSeconds));
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        if (!m_bots[i].alive() || !m_bots[i].canSeeTarget()) continue;
+        const int team = std::clamp(m_bots[i].team(), 0, 1);
+        m_squadIntel[team].report(m_bots[i].lastKnownTargetPosition(), static_cast<int>(i));
+    }
+    for (size_t i = 0; i < m_bots.size(); ++i) {
+        if (!m_bots[i].alive() || m_bots[i].canSeeTarget()) continue;
+        const int team = std::clamp(m_bots[i].team(), 0, 1);
+        EnemyContact contact;
+        if (!m_squadIntel[team].freshest(m_bots[i].feetPosition(), 1.5f, 30.0f,
+                                         static_cast<int>(i), &contact)) {
+            continue;
+        }
+        m_bots[i].noteTeammateContact(contact.position, contact.age);
+    }
 
     const auto finished = std::chrono::steady_clock::now();
     m_botUpdateMs = std::chrono::duration<double, std::milli>(finished - started).count();

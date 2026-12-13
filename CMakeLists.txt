@@ -85,6 +85,7 @@ set(SF_ENGINE_SOURCES
     Game/Weapons.cpp
     Game/CombatSystem.cpp
     Game/Bot.cpp
+    Game/SquadIntel.cpp
     Game/BotLoadout.cpp
     Game/BombPlan.cpp
     Game/NetSession.cpp

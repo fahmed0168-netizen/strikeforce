@@ -109,6 +109,12 @@ public:
     /// search on the same simulation step.
     void setRepathPhase(float seconds) { m_repathTimer = seconds; }
 
+    /// A teammate saw an enemy here. The bot turns to cover that spot and holds
+    /// the angle, without being told to walk anywhere: what it does with its feet
+    /// is still its own decision.
+    void noteTeammateContact(const glm::vec3& position, float age);
+    bool hasTeammateContact() const { return m_teammateContactTimer > 0.0f; }
+
     /// Sends the bot to a point it has been told about, without it having to see
     /// anything there. Used for the bomb: defenders know where it is.
     void investigate(const glm::vec3& position);
@@ -209,6 +215,8 @@ private:
     float m_idleTimer = 0.0f;
 
     float m_reactionTimer = 0.0f;
+    /// How long a teammate's callout stays worth aiming at.
+    float m_teammateContactTimer = 0.0f;
     float m_fireCooldown = 0.0f;
     int m_magazine = 30;
     float m_reloadTimer = 0.0f;

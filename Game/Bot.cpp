@@ -224,6 +224,7 @@ void Bot::setDestination(const NavMesh& nav, const glm::vec3& destination, bool 
 void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWorld& world,
                       const std::vector<ActorView>& actors) {
     m_timeSinceSeen += deltaSeconds;
+    if (m_teammateContactTimer > 0.0f) m_teammateContactTimer -= deltaSeconds;
     m_repathTimer -= deltaSeconds;
 
     if (m_state == BotState::Dead) {
@@ -395,6 +396,14 @@ bool Bot::allyInTheWay(const std::vector<ActorView>& actors) const {
     return false;
 }
 
+void Bot::noteTeammateContact(const glm::vec3& position, float age) {
+    // Only worth taking when the bot has nothing better: its own eyes beat a
+    // teammate's memory, and a stale callout is not a target.
+    if (m_canSeeTarget || age > 2.5f) return;
+    m_lastKnownTargetPosition = position;
+    m_teammateContactTimer = 1.6f;
+}
+
 void Bot::updateWeapon(float deltaSeconds, const std::vector<ActorView>& actors,
                        std::vector<BotShot>* shots) {
     if (m_fireCooldown > 0.0f) m_fireCooldown -= deltaSeconds;
@@ -481,6 +490,26 @@ void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& w
     }
     updateWeapon(deltaSeconds, actors, shots);
     updateMovement(deltaSeconds, world);
+
+    // The feet pick a direction; the eyes still cover what the side knows. A
+    // callout is worth an angle even while the bot is walking somewhere else.
+    if (m_teammateContactTimer > 0.0f && !m_canSeeTarget) {
+        const glm::vec3 aimPoint =
+            m_lastKnownTargetPosition + glm::vec3(0.0f, m_config.eyeHeight, 0.0f);
+        const glm::vec3 toContact = aimPoint - eyePosition();
+        const float distance = glm::length(toContact);
+        if (distance > 1e-4f) {
+            const float targetYaw =
+                std::atan2(toContact.z, toContact.x) * 180.0f / 3.14159265358979f;
+            const float targetPitch =
+                std::asin(std::clamp(toContact.y / distance, -1.0f, 1.0f)) * 180.0f /
+                3.14159265358979f;
+            m_yawDegrees = turnToward(m_yawDegrees, targetYaw,
+                                      m_config.turnRateDegrees * deltaSeconds);
+            m_pitchDegrees = turnToward(m_pitchDegrees, targetPitch,
+                                        m_config.turnRateDegrees * deltaSeconds);
+        }
+    }
 }
 
 } // namespace sf

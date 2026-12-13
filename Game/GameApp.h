@@ -18,6 +18,7 @@
 #include "Game/CharacterModel.h"
 #include "Game/ImportedCharacter.h"
 #include "Game/NetProtocol.h"
+#include "Game/SquadIntel.h"
 #include "Game/NetSession.h"
 #include "Net/Socket.h"
 #include "Game/Round.h"
@@ -305,6 +306,8 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// What each team knows about the enemy, as opposed to what each bot can see.
+    SquadIntel m_squadIntel[2];
     /// How many frames the two-process interpolation capture has written.
     int m_netWatchFrames = 0;
     /// One input the client has sent and the server has not acknowledged yet.

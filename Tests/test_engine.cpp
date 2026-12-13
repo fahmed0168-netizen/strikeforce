@@ -17,6 +17,7 @@
 #include "Core/Time.h"
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
+#include "Game/SquadIntel.h"
 #include "Game/Grenades.h"
 #include "Game/SmokeField.h"
 #include "Game/CombatSystem.h"
@@ -607,6 +608,102 @@ void testBotCannotSeeThroughAWall() {
         CHECK(!bot.canSeeTarget());
         CHECK(shots.empty());
     }
+}
+
+void testSquadIntelSharesAndForgets() {
+    sf::SquadIntel intel;
+    intel.reset();
+    CHECK(intel.contactCount() == 0);
+
+    intel.report(glm::vec3(10.0f, 0.0f, 0.0f), 2);
+    CHECK(intel.contactCount() == 1);
+
+    // The bot that saw it does not need telling about its own sighting.
+    sf::EnemyContact contact;
+    CHECK(!intel.freshest(glm::vec3(0.0f), 1.5f, 30.0f, 2, &contact));
+    // A teammate does, and gets the position.
+    CHECK(intel.freshest(glm::vec3(0.0f), 1.5f, 30.0f, 3, &contact));
+    CHECK_NEAR(contact.position.x, 10.0f, 1e-3);
+    // Out of earshot: a callout 40 m away is not this bot's problem.
+    CHECK(!intel.freshest(glm::vec3(0.0f), 1.5f, 5.0f, 3, &contact));
+
+    // Same reporter replaces its own sighting instead of filling the table.
+    intel.report(glm::vec3(12.0f, 0.0f, 0.0f), 2);
+    CHECK(intel.contactCount() == 1);
+    CHECK(intel.freshest(glm::vec3(0.0f), 1.5f, 30.0f, 3, &contact));
+    CHECK_NEAR(contact.position.x, 12.0f, 1e-3);
+
+    // A callout goes stale and then goes away.
+    intel.update(1.0f);
+    CHECK(intel.freshest(glm::vec3(0.0f), 0.5f, 30.0f, 3, &contact) == false);
+    CHECK(intel.freshest(glm::vec3(0.0f), 1.5f, 30.0f, 3, &contact));
+    intel.update(sf::SquadIntel::kMaxAge);
+    CHECK(intel.contactCount() == 0);
+
+    // A full table drops the oldest rather than refusing the newest.
+    for (int i = 0; i < sf::SquadIntel::kMaxContacts; ++i) {
+        intel.report(glm::vec3(static_cast<float>(i), 0.0f, 0.0f), 10 + i);
+        intel.update(0.1f);
+    }
+    CHECK(intel.contactCount() == sf::SquadIntel::kMaxContacts);
+    intel.report(glm::vec3(99.0f, 0.0f, 0.0f), 50);
+    CHECK(intel.contactCount() == sf::SquadIntel::kMaxContacts);
+    CHECK(intel.freshest(glm::vec3(0.0f), 0.05f, 200.0f, 60, &contact));
+    CHECK_NEAR(contact.position.x, 99.0f, 1e-3);
+}
+
+void testBotTurnsToATeammatesCallout() {
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+
+    sf::Bot bot;
+    // Facing away from the wall it cannot see through, so its own eyes give it
+    // nothing and only the callout can turn it.
+    bot.spawn(glm::vec3(-3.0f, 0.0f, -6.0f), 180.0f);
+    bot.setTeam(1);
+    std::vector<sf::ActorView> actors(2);
+    actors[0].feet = glm::vec3(3.0f, 0.0f, -6.0f);
+    actors[0].eye = actors[0].feet + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[0].team = 0;
+    actors[0].isPlayer = true;
+    actors[0].alive = true;
+    actors[1].feet = bot.feetPosition();
+    actors[1].eye = bot.eyePosition();
+    actors[1].team = 1;
+
+    const float step = 1.0f / 120.0f;
+    std::vector<sf::BotShot> shots;
+    for (int i = 0; i < 60; ++i) {
+        shots.clear();
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+    }
+    CHECK(!bot.canSeeTarget());
+    CHECK(!bot.hasTeammateContact());
+    const float before = bot.yawDegrees();
+
+    // A teammate calls the enemy out on the far side of the wall.
+    bot.noteTeammateContact(glm::vec3(3.0f, 0.0f, -6.0f), 0.0f);
+    CHECK(bot.hasTeammateContact());
+    for (int i = 0; i < 120; ++i) {
+        shots.clear();
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+    }
+    // It turned towards the callout and it still cannot see through the wall.
+    const float turned = std::fabs(bot.yawDegrees() - before);
+    CHECK(turned > 60.0f);
+    CHECK(!bot.canSeeTarget());
+    // And a callout it cannot trust - much too old - is ignored.
+    sf::Bot fresh;
+    fresh.spawn(glm::vec3(-3.0f, 0.0f, -6.0f), 0.0f);
+    fresh.setTeam(1);
+    fresh.noteTeammateContact(glm::vec3(3.0f, 0.0f, -6.0f), 5.0f);
+    CHECK(!fresh.hasTeammateContact());
 }
 
 void testBotTakesDamageAndRespawns() {
@@ -2366,6 +2463,8 @@ int main() {
     testNavMeshPathGoesThroughTheDoorway();
     testBotWalksToThePlayerAndEngages();
     testBotCannotSeeThroughAWall();
+    testSquadIntelSharesAndForgets();
+    testBotTurnsToATeammatesCallout();
     testBotTakesDamageAndRespawns();
     testEconomyLossBonusChain();
     testEconomyBombAndSaveRounds();
