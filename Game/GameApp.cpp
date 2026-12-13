@@ -1595,7 +1595,11 @@ void GameApp::drawBuyMenu() {
         const BuyItem& item = m_buyMenu.item(i);
         const int column = static_cast<int>(i) % columns;
         const int row = static_cast<int>(i) / columns;
-        const float cardX = x + theme.px(18.0f) +
+        // A short last row centres under the full rows instead of hanging left.
+        const int lastRowCount = static_cast<int>(count) % columns;
+        const int itemsInRow = (row == rows - 1 && lastRowCount != 0) ? lastRowCount : columns;
+        const float rowInset = static_cast<float>(columns - itemsInRow) * (cardWidth + cardGap) * 0.5f;
+        const float cardX = x + theme.px(18.0f) + rowInset +
                             static_cast<float>(column) * (cardWidth + cardGap);
         const float cardY = gridTop + static_cast<float>(row) * (cardHeight + cardGap);
         m_buyHits.push_back({cardX, cardY, cardWidth, cardHeight, static_cast<int>(i)});
@@ -1638,9 +1642,14 @@ void GameApp::drawBuyMenu() {
         m_overlay.drawTextShadowed(cardX + theme.px(10.0f), cardY + theme.px(44.0f), nameColour,
                                    name, theme.px(0.75f));
 
-        std::snprintf(buffer, sizeof(buffer), "$%d", item.price);
-        m_overlay.drawTextShadowed(cardX + theme.px(10.0f), cardY + theme.px(68.0f),
-                                   affordable ? theme.good : theme.bad, buffer, theme.px(0.75f));
+        // An owned row never talks about money: red already means "cannot afford",
+        // so a price next to IN HAND would say the opposite of what it means.
+        if (!owned) {
+            std::snprintf(buffer, sizeof(buffer), "$%d", item.price);
+            m_overlay.drawTextShadowed(cardX + theme.px(10.0f), cardY + theme.px(68.0f),
+                                       affordable ? theme.good : theme.bad, buffer,
+                                       theme.px(0.75f));
+        }
 
         // The state sits on the price row, where the eye already is.
         std::string state;
@@ -1784,7 +1793,7 @@ void GameApp::buildOverlay() {
 
         // Top right, clear of the score, the timer and the debug overlay.
         const char* role = playerRole() == RoundManager::kAttackingTeam ?
-            (m_bombCarrier == -1 ? "ATTACKERS | CARRYING THE BOMB (G DROPS IT)" : "ATTACKERS")
+            (m_bombCarrier == -1 ? "ATTACKERS | CARRYING THE BOMB" : "ATTACKERS")
             : "DEFENDERS";
         const float roleScale = 0.72f;
         const float roleWidth = m_overlay.measureTextWidth(role, roleScale);
