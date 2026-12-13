@@ -55,8 +55,13 @@ what keeps memory flat over a long match.
   snap when they come back into view. Leaning towards no change: pose is now 0.05 ms for the
   whole team, and a snap on re-entry is a visible defect for a saving smaller than the noise
   in the frame timer.
-- A long-match memory check. Not done yet: `--capture-seconds` runs in simulated time, so a
-  long capture takes far longer in wall clock than its argument suggests, and three attempts
-  to sample RSS around one ran past the tool timeout. The per-frame animation path allocates
-  nothing by construction now, but that is an argument, not a measurement, and the check is
-  still owed before this phase is called done.
+- Off-screen posing: left alone. Pose is now 0.052 ms for the whole team, and a body that
+  snaps into a different pose as it comes back into view is a visible defect for a saving
+  smaller than the noise in the frame timer.
+- Long-run memory: measured with `--capture-frames 1200` while sampling the process's RSS
+  every four seconds. It peaked at 274 MB while the map and textures loaded, settled to
+  257 MB, and stayed there for the rest of the run - the last three samples are identical and
+  the end value is below the post-load peak. No growth over 1200 frames of a live match with
+  bots, which matches the code: the animation path no longer allocates per frame per bot.
+  `--capture-seconds` is not usable for this: it runs in simulated time, so a long capture
+  takes far longer in wall clock than its argument suggests.
