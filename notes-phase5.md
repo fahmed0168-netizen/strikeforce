@@ -176,12 +176,21 @@ ring costs seven defuses and returns five attacker wins.
   sideways off the line it was seen on, walking for 2 s, on an 8 s cooldown. A hurt
   bot does not do it, because breaking contact matters more and the reposition
   would have skipped it.
-- `BOT_REPOSITION` logs each one. Six seeds x 900 s: 244 repositions over 57
-  rounds, 4.3 a round, mean step 5.0 m, and only 2 of 57 rounds had none.
-- Round split is a wash: 58 rounds / 54 planted (93%) / 26 wins / 29 defused / 27
-  elim before, 57 / 49 (86%) / 25 / 26 / 26 after. Defuses fall by three and the
-  plant rate falls by seven points, so it is not a gain on the scoreboard, only a
-  behaviour the phase asks for.
+- Tuning history, same six seeds x 900 s each:
+
+| version | repositions | step | rounds | planted | wins | defused | elim |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| none | 0 | - | 58 | 54 (93%) | 26 | 29 | 27 |
+| 5 m for 2 s, gated on having traded shots | 244 (4.3/round) | 5.0 m | 57 | 49 (86%) | 25 | 26 | 26 |
+| 2.5 m for 1.2 s, gated on being shot at or a callout | 800 (12.7/round) | 2.6 m | 63 | 55 (87%) | 25 | 31 | 27 |
+| 2.5 m for 1.2 s, gated on being shot at, 20 s cooldown | 328 (4.9/round) | 2.6 m | 67 | 64 (96%) | 32 | 32 | 31 |
+
+- The first version cost seven points of plant rate and it was not the walking, it
+  was the trigger: "having traded shots" fires when a bot has simply lost sight,
+  which is most fights. Gating it on being shot at is the honest signal that
+  something knows where the bot is, and with a 20 s cooldown it fires about five
+  times a round instead of thirteen. That version gives the plant rate back and
+  more, and one empty round out of 67 says it is a real move and not a tic.
 
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->

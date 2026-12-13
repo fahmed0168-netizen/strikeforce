@@ -109,6 +109,7 @@ float Bot::nextRandom() {
 
 bool Bot::applyDamage(float amount) {
     if (m_state == BotState::Dead) return false;
+    m_underFireTimer = 2.0f;
     m_health -= amount;
     if (m_health > 0.0f) return false;
     m_health = 0.0f;
@@ -253,8 +254,12 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
     // of standing in the spot it was shooting from. A hurt bot does not do this,
     // because breaking contact is the more important move and it would be skipped.
     if (m_repositionCooldown > 0.0f) m_repositionCooldown -= deltaSeconds;
-    if (m_repositionTimer <= 0.0f && m_repositionCooldown <= 0.0f && m_firedTimer > 0.0f &&
-        !m_canSeeTarget && m_timeSinceSeen < 0.5f && m_state != BotState::Retreat &&
+    if (m_underFireTimer > 0.0f) m_underFireTimer = std::max(0.0f, m_underFireTimer - deltaSeconds);
+    // Gated on knowing something has eyes on it - it was shot at, or a teammate has
+    // called an enemy in - rather than on having traded shots at all. A bot that
+    // fired once and lost sight has no reason to give up its ground.
+    if (m_repositionTimer <= 0.0f && m_repositionCooldown <= 0.0f && !m_canSeeTarget &&
+        m_underFireTimer > 0.0f && m_state != BotState::Retreat &&
         m_health > m_config.maxHealth * 0.4f) {
         glm::vec3 side = glm::cross(forward(), glm::vec3(0.0f, 1.0f, 0.0f));
         side.y = 0.0f;
@@ -264,7 +269,7 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         if ((m_shotsFired % 2) == 0) side = -side;
         m_repositionPoint = nav.nearestWalkable(m_feet + side * m_repositionDistance);
         m_repositionTimer = m_repositionSeconds;
-        m_repositionCooldown = 8.0f;
+        m_repositionCooldown = 20.0f;
         SF_INFO("BOT_REPOSITION team=%d move=%.1fm", m_team,
                 static_cast<double>(glm::length(m_repositionPoint - m_feet)));
         if (m_repathTimer <= 0.0f) setDestination(nav, m_repositionPoint, true);

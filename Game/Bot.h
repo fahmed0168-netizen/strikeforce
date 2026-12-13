@@ -271,8 +271,11 @@ private:
     float m_repositionCooldown = 0.0f;
     glm::vec3 m_repositionPoint{0.0f};
     /// How far it steps off that line, and how long it walks for.
-    float m_repositionDistance = 5.0f;
-    float m_repositionSeconds = 2.0f;
+    float m_repositionDistance = 2.5f;
+    float m_repositionSeconds = 1.2f;
+    /// Seconds since this bot was last shot at, which is the honest signal that
+    /// something knows where it is.
+    float m_underFireTimer = 0.0f;
     /// Seconds left looking away from this bot's own flash, and where it will pop.
     float m_avertTimer = 0.0f;
     glm::vec3 m_avertPoint{0.0f};
