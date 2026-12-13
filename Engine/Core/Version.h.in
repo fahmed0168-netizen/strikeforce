@@ -1,0 +1,12 @@
+#pragma once
+
+// The one version of this build. CMakeLists.txt is the only place it is written
+// down; every surface that names the build includes this header, so the window
+// title, the debug overlay, the startup log, --help and the console banner can
+// never drift apart again. A test reads project(... VERSION) out of CMakeLists.txt
+// and compares it with SF_VERSION_STRING, so the two cannot disagree either.
+#define SF_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define SF_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define SF_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define SF_VERSION_STRING "@PROJECT_VERSION@"
+#define SF_VERSION_DISPLAY "STRIKEFORCE v" SF_VERSION_STRING

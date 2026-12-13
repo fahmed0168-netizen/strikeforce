@@ -6,12 +6,13 @@
 
 #include "Core/FileSystem.h"
 #include "Core/Log.h"
+#include "Core/Version.h"
 #include "Game/GameApp.h"
 
 namespace {
 
 void printUsage() {
-    std::printf("STRIKEFORCE - Milestone 1\n"
+    std::printf(SF_VERSION_DISPLAY "\n"
                 "  --width <px>        window width (default 1280)\n"
                 "  --height <px>       window height (default 720)\n"
                 "  --msaa <0|2|4>      multisample count requested at startup (default 4)\n"
@@ -141,7 +142,7 @@ int main(int argc, char** argv) {
     const std::string logPath =
         sf::fsutil::joinPath(sf::fsutil::executableDirectory(), "strikeforce-log.txt");
     sf::Log::init(logPath);
-    SF_INFO("STRIKEFORCE %s starting (log: %s)", "0.1.0-milestone1", logPath.c_str());
+    SF_INFO(SF_VERSION_DISPLAY " starting (log: %s)", logPath.c_str());
     SF_INFO("Asset root: %s", sf::fsutil::assetRoot().c_str());
 
     sf::GameApp app;

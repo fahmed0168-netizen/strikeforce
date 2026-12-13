@@ -1,8 +1,14 @@
 # DEVELOPMENT_STATUS
 
 What is actually in the build, what is only tested headless, and what is still
-missing. The nine stages below are the plan we are working through; a stage is only
-"done" when the feature plays in the real match loop and its tests pass.
+missing. A stage is only "done" when the feature plays in the real match loop and
+its tests pass.
+
+The version below is generated from CMakeLists.txt and printed by the executable in
+its window title, debug overlay, startup log and `--help`. If the two ever disagree,
+the build is not the one this file describes.
+
+Version: 2.0.0
 
 ## Stage status
 
@@ -12,7 +18,7 @@ missing. The nine stages below are the plan we are working through; a stage is o
 | 2 | Smoke and flash effects, bots that react | built | smoke blocks bot sight, flash blinds player and bots |
 | 3 | Positional audio for footsteps, gunfire, reloads | not started | audio is mono, distance-attenuated only |
 | 4 | Ground weapon pickup and drop | not started | - |
-| 5 | Selectable bot difficulty | not started | bots use one fixed `BotConfig` |
+| 5 | Selectable bot difficulty | done | four levels in settings, `--duel-check` table per level |
 | 6 | Full first-person reload animations | partial | the view model dips and returns; there is no hand or magazine animation |
 | 7 | More original maps to Yard's standard | not started | one match map (`buildBombMap`) |
 | 8 | Separate Deathmatch mode | not started | bomb defusal only |

@@ -13,6 +13,7 @@
 #include "Core/Log.h"
 #include "Platform/Input.h"
 #include "Core/Math.h"
+#include "Core/Version.h"
 #include "Core/Time.h"
 #include "AI/NavMesh.h"
 #include "Game/Bot.h"
@@ -1231,6 +1232,36 @@ void testCombatWallBlocksShots() {
 // Phase 1 of the master spec: every body a shot can reach is resolved by one
 // set of rules. These tests exist so a bot can never quietly go back to taking
 // different damage from a practice target standing at the same range.
+// The build has to be able to say which build it is. CMakeLists.txt writes the
+// version once, Version.h carries it, and this reads the number back out of
+// CMakeLists.txt so the header cannot drift from the project version either.
+void testVersionIsWrittenOnce() {
+    const char* candidates[] = {"../CMakeLists.txt", "CMakeLists.txt", "../../CMakeLists.txt"};
+    std::string text;
+    for (const char* candidate : candidates) {
+        FILE* file = std::fopen(candidate, "rb");
+        if (!file) continue;
+        char buffer[4096];
+        const size_t read = std::fread(buffer, 1, sizeof(buffer) - 1, file);
+        std::fclose(file);
+        text.assign(buffer, read);
+        break;
+    }
+    CHECK(!text.empty());
+    const std::size_t projectAt = text.find("project(Strikeforce VERSION ");
+    CHECK(projectAt != std::string::npos);
+    if (projectAt == std::string::npos) return;
+    const std::size_t start = projectAt + std::string("project(Strikeforce VERSION ").size();
+    const std::size_t end = text.find(' ', start);
+    CHECK(end != std::string::npos);
+    if (end == std::string::npos) return;
+    const std::string projectVersion = text.substr(start, end - start);
+    CHECK(projectVersion == std::string(SF_VERSION_STRING));
+
+    // And the display string has to carry that same version.
+    CHECK(std::string(SF_VERSION_DISPLAY).find(SF_VERSION_STRING) != std::string::npos);
+}
+
 void testCombatSharedRulesForEveryBody() {
     sf::Scene scene;
     sf::CollisionWorld world;
@@ -2007,6 +2038,7 @@ int main() {
     testBotCannotSeeThroughSmokeAndGoesBlind();
     testCombatHitscan();
     testCombatWallBlocksShots();
+    testVersionIsWrittenOnce();
     testCombatSharedRulesForEveryBody();
     testCombatFriendlyFireAndNearestBody();
     testCombatShotgunPelletsReachABot();

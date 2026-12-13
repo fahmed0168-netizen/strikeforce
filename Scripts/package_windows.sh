@@ -7,7 +7,13 @@
 # defect was a build that silently did depend on files next to the exe.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-VERSION="${1:?usage: package_windows.sh <version> [output-dir]}"
+# The version comes from CMakeLists.txt unless one is passed, so the zip name
+# cannot disagree with the version the executable reports.
+VERSION="${1:-$(sed -n 's/^project(Strikeforce VERSION \([0-9.]*\) .*/\1/p' "${ROOT}/CMakeLists.txt")}"
+if [ -z "${VERSION}" ]; then
+    echo "could not read the project version from CMakeLists.txt" >&2
+    exit 1
+fi
 OUT_DIR="${2:-/downloads}"
 STAGE="$(mktemp -d)"
 PKG="${STAGE}/STRIKEFORCE"

@@ -12,6 +12,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include "Core/FileSystem.h"
+#include "Core/Version.h"
 #include "Core/Log.h"
 #include "Core/Math.h"
 #include "Game/MapBuilder.h"
@@ -32,7 +33,7 @@ constexpr float kMaxFieldOfView = 110.0f;
 constexpr bool kCombatEnabled = (SF_ENABLE_COMBAT != 0);
 /// One place for the build's name, so the debug overlay cannot drift behind the
 /// release it ships in.
-constexpr const char* kVersionLabel = "STRIKEFORCE  v1.6.0";
+constexpr const char* kVersionLabel = SF_VERSION_DISPLAY;
 
 /// The direction the player is looking, from the player's own angles rather than
 /// the interpolated camera: a throw and a flash check both need where the eyes
@@ -71,7 +72,7 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? "STRIKEFORCE v1.4.0" : "STRIKEFORCE - Milestone 2";
+    config.title = kCombatEnabled ? SF_VERSION_DISPLAY : "STRIKEFORCE - Milestone 2";
     config.vsync = options.vsync && !options.benchmarkFiveVsFive;
     config.msaaSamples = options.benchmarkFiveVsFive ? 0 : options.msaa;
     config.fullscreen = options.fullscreen;
@@ -281,7 +282,7 @@ bool GameApp::initialize(const AppOptions& options) {
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
             m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
-    SF_INFO("STRIKEFORCE v1.4.0 ready. Controls: WASD move, mouse look, Shift sprint, "
+    SF_INFO(SF_VERSION_DISPLAY " ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
             "F1-F3 quality, F4 debug, F11 fullscreen, F12 screenshot, ` console, Esc mouse.");
     return true;
@@ -1937,7 +1938,9 @@ void GameApp::buildOverlay() {
         "` console   Esc release mouse / quit",
         "Bomb defusal: G drop   E pick up / plant / defuse   B buy menu   six rounds a half",
     };
-    float hintY = static_cast<float>(height) - 12.0f - lineHeight * 4.0f;
+    // Sit clear of the wallet and health readout in the bottom left corner, which
+    // the hint block used to print straight over.
+    float hintY = static_cast<float>(height) - 150.0f - lineHeight * 4.0f;
     for (const char* line : controls) {
         m_overlay.drawTextShadowed(x, hintY, dimColor, line, 0.62f);
         hintY += lineHeight;
@@ -3126,7 +3129,8 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
     };
 
     if (command == "help") {
-        setOutput("commands: help, preset <low|medium|high>, vsync <on|off>, "
+        setOutput(std::string(SF_VERSION_DISPLAY) +
+                  " - commands: help, preset <low|medium|high>, vsync <on|off>, "
                   "sensitivity <0.05-2.0 deg/px>, fov <60-110>, settings, stats, pos, screenshot, "
                   "quit");
         return true;
@@ -4558,6 +4562,23 @@ int GameApp::run(const AppOptions& options) {
             // the moment the screen whites out.
             const double settle = wantFlash ? 2.02 : 3.9;
             for (double t = 0.0; t < settle; t += step) {
+                processInput(step);
+                simulate(step);
+            }
+        } else if (options.screenshotScreen == "hud") {
+            // The playing screen with the debug HUD on. This is the frame that
+            // names the build, so a screenshot can always be traced to a version.
+            setScreen(Screen::Playing);
+            m_cursorCaptured = true;
+            m_showDebugOverlay = true;
+            const double step = m_fixedClock.step();
+            double elapsed = 0.0;
+            while (m_running && elapsed < 20.0 && m_round.phase() != RoundPhase::Live) {
+                processInput(step);
+                simulate(step);
+                elapsed += step;
+            }
+            for (int i = 0; i < 45; ++i) {
                 processInput(step);
                 simulate(step);
             }

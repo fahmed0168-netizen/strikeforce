@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(Strikeforce VERSION 0.1.0 LANGUAGES C CXX)
+project(Strikeforce VERSION 2.0.0 LANGUAGES C CXX)
 
 # ---------------------------------------------------------------------------
 # STRIKEFORCE - original competitive 5v5 tactical FPS.
@@ -24,6 +24,13 @@ option(SF_STRICT_WARNINGS "Enable strict compiler warnings" ON)
 option(SF_ALLOW_DISK_SHADERS "Allow loading shader text from Assets/Shaders (development only)" OFF)
 
 # --- Third party ------------------------------------------------------------
+# --- Version ----------------------------------------------------------------
+# The project version above is the only place the build's version is written
+# down. Version.h is generated from it, and every surface that names the build
+# reports it from that header.
+configure_file(${CMAKE_CURRENT_SOURCE_DIR}/Engine/Core/Version.h.in
+               ${CMAKE_BINARY_DIR}/generated/Core/Version.h @ONLY)
+
 add_library(sf_glad STATIC third_party/glad/src/gl.c)
 target_include_directories(sf_glad PUBLIC third_party/glad/include)
 
@@ -106,7 +113,8 @@ endif()
 if(SF_ALLOW_DISK_SHADERS)
     target_compile_definitions(sf_engine PUBLIC SF_ALLOW_DISK_SHADERS=1)
 endif()
-target_include_directories(sf_engine PUBLIC Engine third_party ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(sf_engine PUBLIC Engine third_party ${CMAKE_CURRENT_SOURCE_DIR}
+                                   ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(sf_engine PUBLIC sf_glad sf_glm sf_stb ${SF_PLATFORM_LIBS})
 
 if(MSVC)
