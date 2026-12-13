@@ -834,7 +834,10 @@ bool GltfModel::sampleAnimation(std::size_t animationIndex, float time,
     if (!restPose(localTransforms)) return false;
 
     const GltfAnimation& animation = m_animations[animationIndex];
-    std::vector<GltfNode> posed = m_nodes;
+    // Copy-assign rather than construct: the buffer keeps its capacity and the
+    // per-frame animation path stops allocating once the game is running.
+    m_posedNodes = m_nodes;
+    std::vector<GltfNode>& posed = m_posedNodes;
     for (const GltfAnimationChannel& channel : animation.channels) {
         if (channel.node < 0) continue; // channel on the whole scene: nothing to pose
         GltfNode& node = posed[static_cast<std::size_t>(channel.node)];
@@ -887,9 +890,11 @@ bool GltfModel::nodeTransforms(const std::vector<glm::mat4>& local,
     if (local.size() != m_nodes.size()) return fail("local transform count does not match nodes");
     world->assign(m_nodes.size(), glm::mat4(1.0f));
     // Nodes are visited parents first: the file order is not guaranteed to be
-    // hierarchical, so walk up from each node and fill the chain.
+    // hierarchical, so walk up from each node and fill the chain. The chain is one
+    // reused buffer, cleared per node, so this loop allocates nothing.
+    std::vector<std::size_t>& chain = m_chainScratch;
     for (std::size_t i = 0; i < m_nodes.size(); ++i) {
-        std::vector<std::size_t> chain;
+        chain.clear();
         int current = static_cast<int>(i);
         int guard = 0;
         while (current >= 0 && guard <= static_cast<int>(m_nodes.size())) {

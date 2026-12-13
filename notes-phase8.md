@@ -1,0 +1,49 @@
+# Phase 8 - skeletal animation optimization
+
+## Where the time actually is
+
+Measured before changing anything, nine bots, 1280x720, LOW, three benchmark runs:
+pose and skinning cost 0.171 - 0.176 ms of an 8.2 ms CPU submission. That is 2% of the
+frame, so this phase is about removing waste rather than finding a hidden cost. On the
+target hardware the same work is roughly 0.29 ms, and the ratio will be similar.
+
+## Allocations removed from the per-frame path
+
+Every bot was allocating on every frame in three places:
+
+- `ImportedCharacter::pose()` built two fresh `std::vector<glm::mat4>` (local and world)
+  per bot per frame. They are now scratch buffers on the character, reused.
+- `GltfModel::sampleAnimation()` constructed a full copy of the node array for every call,
+  strings included. It now copy-assigns into a reused buffer, so the vector stops
+  allocating once the game is running.
+- `GltfModel::nodeTransforms()` allocated a parent-chain vector per node per call. It is
+  now one buffer, cleared per node.
+
+## Redundant work removed
+
+A bot that has finished falling is not going to move until the round resets, so its
+skeleton stops being recomputed: the corpse keeps the pose and transform it fell into.
+That matters late in a round, when several bodies are on the floor.
+
+## Result
+
+| | pose and skinning, p50 |
+| --- | --- |
+| before | 0.171 - 0.176 ms |
+| after | 0.089 - 0.097 ms |
+
+Roughly half, about 0.08 ms a frame here. Worth saying plainly: 0.08 ms is 1% of this
+machine's submission time, and it will stay small on his. The phase's value is that the
+animation path no longer allocates per frame per bot, which is what the spec asked for and
+what keeps memory flat over a long match.
+
+## Still to do in this phase
+
+- `sampleAnimation` still copies node names through the reused buffer. Removing that means
+  a pose-only scratch struct instead of copying `GltfNode`, worth trying next.
+- The inverse-kinematics arm solve runs twice per bot per frame whether or not the bot is
+  holding a weapon, and it recomputes `nodeTransforms` inside each solve.
+- Whether off-screen bots should keep being posed at all, and if not, how to avoid a visible
+  snap when they come back into view.
+- A long-match memory check: the buffers are stable in size now, and that should be measured
+  rather than assumed.

@@ -300,7 +300,8 @@ bool ImportedCharacter::pose(Scene& scene, CharacterInstance& instance, const gl
     if (!ready() || instance.parts.empty()) return false;
     int clip = motion == CharacterMotion::Walk ? 1 : motion == CharacterMotion::Run ? 2 : 0;
     float time = std::fmod(std::max(0.0f, seconds), m_model.animationDuration(m_clips[clip]));
-    std::vector<glm::mat4> local, world;
+    std::vector<glm::mat4>& local = m_localScratch;
+    std::vector<glm::mat4>& world = m_worldScratch;
     if (!m_model.sampleAnimation(m_clips[clip], time, &local)) return false;
     const auto swing = [&](int i, float degrees) {
         auto& m = local[m_bones[i]];

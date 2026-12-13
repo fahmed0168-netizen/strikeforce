@@ -38,5 +38,10 @@ private:
     std::array<glm::vec3, 9> m_swingAxis{};
     uint32_t m_defenderKit = 0;
     uint32_t m_defenderKitMaterial = 0;
+    /// Reused every frame by pose(): nine bots are posed per frame and neither
+    /// buffer changes size after the first one, so they are kept rather than
+    /// allocated again per bot.
+    mutable std::vector<glm::mat4> m_localScratch;
+    mutable std::vector<glm::mat4> m_worldScratch;
 };
 } // namespace sf

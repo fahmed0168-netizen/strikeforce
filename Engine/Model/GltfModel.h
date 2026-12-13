@@ -156,6 +156,11 @@ private:
     std::vector<BufferView> m_views;
     std::vector<Accessor> m_accessors;
     std::vector<GltfNode> m_nodes;
+    /// Scratch buffers for the per-frame animation path. Nine bots are posed every
+    /// frame, so the node copy and the parent chain are reused instead of being
+    /// allocated again for each of them.
+    mutable std::vector<GltfNode> m_posedNodes;
+    mutable std::vector<std::size_t> m_chainScratch;
     std::vector<GltfPrimitive> m_primitives;
     std::vector<GltfSkin> m_skins;
     std::vector<GltfAnimation> m_animations;

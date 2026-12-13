@@ -3136,6 +3136,10 @@ void GameApp::syncBotEntities(float stepSeconds) {
         } else {
             instance->time += stepSeconds;
         }
+        // A body that has finished falling is not going to move again until the
+        // round resets, so its skeleton stops being recomputed: the corpse keeps
+        // the pose and the transform it fell into.
+        if (motion == CharacterMotion::Death && m_botFall[i] >= 1.0f) continue;
         m_importedCharacter.pose(m_scene, *instance, bot.feetPosition(), bot.yawDegrees(),
                                  motion, instance->time);
     }
