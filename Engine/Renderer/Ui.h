@@ -52,7 +52,8 @@ void uiPanel(DebugOverlay& overlay, const UiTheme& theme, float x, float y, floa
 /// A selectable row: label on the left, value on the right, accent bar when it
 /// holds the selection. Returns its height so callers can stack them.
 float uiRow(DebugOverlay& overlay, const UiTheme& theme, float x, float y, float width,
-            const std::string& label, const std::string& value, UiState state);
+            const std::string& label, const std::string& value, UiState state,
+            float rowHeight = 0.0f);
 
 /// A small boxed label, for key names and item states.
 void uiChip(DebugOverlay& overlay, const UiTheme& theme, float x, float y,

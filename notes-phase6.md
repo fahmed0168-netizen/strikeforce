@@ -32,12 +32,18 @@ Status: **in progress**. Target: GeForce GT 210 / GT218 on OpenGL 3.3.
 | HIGH | 23.6 ms | 193.6 ms | 100 | 84,171 | 156 |
 
 The frame time on this box is rasterisation, not submission, so it says little
-about his machine directly. What does transfer is the CPU side: turning shadows on
-adds 156 draw calls and about 13 ms of CPU submission per frame, on a machine where
-his whole frame budget is 40.43 ms of CPU against a 40.21 ms frame. That is a third
-of his CPU budget for a shadow pass, which is why LOW (no shadows) is the right
-default for the target and why the phase must not claim a frame-rate win from
-presets: his frame is CPU-bound, and the work that will move it is Phases 7 and 8.
+about his machine directly. What transfers is the CPU side: turning shadows on adds
+156 draw calls and about 13 ms of CPU submission per frame, against his 40.43 ms
+CPU frame. That explains why MEDIUM and HIGH would be worse for him, and it is why
+LOW is the right default.
+
+It is **not** where his 40 ms is going. His measured frame was LOW: 100 draws,
+84,171 triangles, `shadow_draws_max=0`, no shadow pass at all, AI at 0.13 ms, and
+40.43 ms of CPU against a 40.21 ms frame. The shadow cost is not in it. By
+elimination the cost sits in the simulation step and in character animation, which
+is what Phases 7 and 8 have to attack - not in batching shadow draws he never
+casts. Phase 7's baseline to hold itself against is 100 draws and 84,171 triangles
+at LOW with nine bots, and the 40.43 ms CPU frame.
 
 ## Still to do in this phase
 

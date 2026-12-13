@@ -178,6 +178,23 @@ private:
     void loadSettings();
     /// Reads only the graphics choices, before the window and renderer exist.
     bool readGraphicsSettings(int* msaa, std::string* preset) const;
+    /// The individual graphics controls, applied on top of the preset. A preset
+    /// sets all of them at once; the controls then move one at a time, so what the
+    /// menu says is what the renderer is doing.
+    struct GraphicsControls {
+        bool shadows = false;
+        int shadowMapSize = 512;
+        int pointLights = 2;
+        bool fog = true;
+        bool anisotropy = false;
+        float renderDistance = 400.0f;
+    };
+    GraphicsControls m_graphics;
+    /// The preset the controls were last taken from, so the menu can name it.
+    std::string m_presetName = "LOW";
+    void applyGraphicsControls();
+    void adoptPreset(const QualityPreset& preset);
+    static std::string describeShadowQuality(const GraphicsControls& controls);
     void saveSettings() const;
     void spawnBots(int count);
     void updateBots(float stepSeconds);

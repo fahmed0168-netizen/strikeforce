@@ -49,8 +49,12 @@ void uiPanel(DebugOverlay& overlay, const UiTheme& theme, float x, float y, floa
 }
 
 float uiRow(DebugOverlay& overlay, const UiTheme& theme, float x, float y, float width,
-            const std::string& label, const std::string& value, UiState state) {
-    const float height = theme.px(44.0f);
+            const std::string& label, const std::string& value, UiState state, float rowHeight) {
+    // A list longer than the screen has to fit on it, so the height is the
+    // caller's when it says so. A row that cannot be seen is a control the player
+    // cannot use.
+    const float height = rowHeight > 0.0f ? rowHeight : theme.px(44.0f);
+    const float textY = y + (height - theme.px(18.0f)) * 0.5f;
     const float barWidth = theme.px(3.0f);
     const bool active = state == UiState::Selected || state == UiState::Hovered;
 
@@ -70,8 +74,7 @@ float uiRow(DebugOverlay& overlay, const UiTheme& theme, float x, float y, float
                                   : active                    ? theme.text
                                                               : glm::vec4(theme.text.r, theme.text.g,
                                                                           theme.text.b, 0.86f);
-    overlay.drawTextShadowed(x + theme.px(16.0f), y + theme.px(13.0f), labelColour, label,
-                             theme.px(1.0f));
+    overlay.drawTextShadowed(x + theme.px(16.0f), textY, labelColour, label, theme.px(1.0f));
     if (!value.empty()) {
         const glm::vec4 valueColour = state == UiState::Disabled ? theme.textFaint
                                        : active                    ? theme.accent

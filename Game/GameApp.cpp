@@ -314,7 +314,7 @@ bool GameApp::initialize(const AppOptions& options) {
     }
 
     SF_INFO("Settings: sensitivity %.3f deg/px, fov %.0f, preset %s (file: %s)", m_sensitivity,
-            m_fieldOfView, m_renderer.preset().name.c_str(), m_settingsPath.c_str());
+            m_fieldOfView, m_presetName.c_str(), m_settingsPath.c_str());
     m_lastFrameSeconds = nowSeconds();
     SF_INFO(SF_VERSION_DISPLAY " ready. Controls: WASD move, mouse look, Shift sprint, "
             "Space jump, Ctrl/C crouch, left mouse fire, R reload, 1-7 weapon, Q/E cycle, "
@@ -379,7 +379,7 @@ void GameApp::startMatch() {
 int GameApp::menuItemCount() const {
     switch (m_screen) {
         case Screen::MainMenu: return 4;
-        case Screen::Settings: return 9;
+        case Screen::Settings: return 15;
         case Screen::Controls: return 1;
         case Screen::Paused: return 4;
         case Screen::MatchOver: return 2;
@@ -407,6 +407,12 @@ std::string GameApp::menuLabel(int index) const {
                 case 5: return "Debug overlay";
                 case 6: return "V-Sync";
                 case 7: return "Bot difficulty";
+                case 8: return "Shadow quality";
+                case 9: return "Texture filtering";
+                case 10: return "Lighting quality";
+                case 11: return "Fog";
+                case 12: return "Render distance";
+                case 13: return "MSAA (restart)";
                 default: return "BACK";
             }
         case Screen::Controls: return "BACK";
@@ -436,15 +442,57 @@ std::string GameApp::menuValue(int index) const {
         case 2:
             std::snprintf(buffer, sizeof(buffer), "%.0f%%", m_volume * 100.0f);
             return buffer;
-        case 3: return m_renderer.preset().name;
+        case 3: return m_presetName;
         case 4:
             std::snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(m_bots.size()));
             return buffer;
         case 5: return m_showDebugOverlay ? "ON" : "OFF";
         case 6: return m_window.vsyncEnabled() ? "ON" : "OFF";
         case 7: return difficultyName(m_difficulty);
+        case 8: return describeShadowQuality(m_graphics);
+        case 9: return m_graphics.anisotropy ? "ANISO" : "BILINEAR";
+        case 10:
+            std::snprintf(buffer, sizeof(buffer), "%d", m_graphics.pointLights);
+            return buffer;
+        case 11: return m_graphics.fog ? "ON" : "OFF";
+        case 12:
+            std::snprintf(buffer, sizeof(buffer), "%.0f m", m_graphics.renderDistance);
+            return buffer;
+        case 13:
+            std::snprintf(buffer, sizeof(buffer), "%dx", m_options.msaa);
+            return buffer;
         default: return std::string();
     }
+}
+
+std::string GameApp::describeShadowQuality(const GraphicsControls& controls) {
+    if (!controls.shadows) return "OFF";
+    return std::to_string(controls.shadowMapSize);
+}
+
+void GameApp::applyGraphicsControls() {
+    QualityPreset preset;
+    preset.name = m_presetName;
+    preset.shadows = m_graphics.shadows;
+    preset.shadowMapSize = m_graphics.shadowMapSize;
+    preset.fog = m_graphics.fog;
+    preset.maxPointLights = m_graphics.pointLights;
+    preset.anisotropy = m_graphics.anisotropy;
+    std::string error;
+    if (!m_renderer.applyPreset(preset, &error)) {
+        SF_WARN("Could not apply the graphics controls: %s", error.c_str());
+    }
+    m_camera.setPerspective(m_fieldOfView, m_window.aspect(), 0.05f, m_graphics.renderDistance);
+}
+
+void GameApp::adoptPreset(const QualityPreset& preset) {
+    m_presetName = preset.name;
+    m_graphics.shadows = preset.shadows;
+    m_graphics.shadowMapSize = preset.shadowMapSize;
+    m_graphics.pointLights = preset.maxPointLights;
+    m_graphics.fog = preset.fog;
+    m_graphics.anisotropy = preset.anisotropy;
+    applyGraphicsControls();
 }
 
 void GameApp::adjustMenuItem(int index, int direction) {
@@ -468,9 +516,9 @@ void GameApp::adjustMenuItem(int index, int direction) {
                 if (m_renderer.preset().name == names[i]) current = i;
             }
             current = (current + direction + 3) % 3;
-            const QualityPreset* preset = qualityPresetByName(names[current]);
-            std::string error;
-            if (preset) m_renderer.applyPreset(*preset, &error);
+            if (const QualityPreset* preset = qualityPresetByName(names[current])) {
+                adoptPreset(*preset);
+            }
             break;
         }
         case 4: {
@@ -494,6 +542,66 @@ void GameApp::adjustMenuItem(int index, int direction) {
                 beginRoundSpawns();
             }
             break;
+        case 8: {
+            // OFF, 512, 1024, 2048. Shadow quality is the single biggest lever on
+            // this hardware, so it gets its own row rather than living only inside
+            // the preset.
+            static const int sizes[4] = {0, 512, 1024, 2048};
+            int current = 0;
+            for (int i = 0; i < 4; ++i) {
+                if (m_graphics.shadows && m_graphics.shadowMapSize == sizes[i]) current = i;
+            }
+            current = (current + direction + 4) % 4;
+            m_graphics.shadows = sizes[current] != 0;
+            if (m_graphics.shadows) m_graphics.shadowMapSize = sizes[current];
+            m_presetName = "CUSTOM";
+            applyGraphicsControls();
+            break;
+        }
+        case 9:
+            m_graphics.anisotropy = !m_graphics.anisotropy;
+            m_presetName = "CUSTOM";
+            applyGraphicsControls();
+            break;
+        case 10: {
+            static const int counts[3] = {2, 4, 8};
+            int current = 0;
+            for (int i = 0; i < 3; ++i) {
+                if (m_graphics.pointLights == counts[i]) current = i;
+            }
+            current = (current + direction + 3) % 3;
+            m_graphics.pointLights = counts[current];
+            m_presetName = "CUSTOM";
+            applyGraphicsControls();
+            break;
+        }
+        case 11:
+            m_graphics.fog = !m_graphics.fog;
+            m_presetName = "CUSTOM";
+            applyGraphicsControls();
+            break;
+        case 12: {
+            static const float distances[3] = {200.0f, 400.0f, 600.0f};
+            int current = 1;
+            for (int i = 0; i < 3; ++i) {
+                if (std::fabs(m_graphics.renderDistance - distances[i]) < 1.0f) current = i;
+            }
+            current = (current + direction + 3) % 3;
+            m_graphics.renderDistance = distances[current];
+            m_presetName = "CUSTOM";
+            applyGraphicsControls();
+            break;
+        }
+        case 13: {
+            static const int counts[3] = {0, 2, 4};
+            int current = 0;
+            for (int i = 0; i < 3; ++i) {
+                if (m_options.msaa == counts[i]) current = i;
+            }
+            current = (current + direction + 3) % 3;
+            m_options.msaa = counts[current];
+            break;
+        }
         default:
             break;
     }
@@ -945,7 +1053,20 @@ void GameApp::drawMenu() {
         return;
     }
 
-    const float listHeight = theme.px(28.0f) + static_cast<float>(count) * (theme.px(44.0f) + rowGap);
+    // Rows shrink to fit the window rather than running off the bottom of it: the
+    // settings list outgrew a 720p screen when the individual graphics controls
+    // were added, and rows past the fold would be unreachable.
+    float rowHeightBase = theme.px(44.0f);
+    {
+        const float available = std::max(theme.px(200.0f), h - top - theme.px(104.0f));
+        const float needed = static_cast<float>(count) * (rowHeightBase + rowGap);
+        if (needed > available && count > 0) {
+            rowHeightBase = std::max(theme.px(26.0f),
+                                     (available - static_cast<float>(count) * rowGap) /
+                                         static_cast<float>(count));
+        }
+    }
+    const float listHeight = theme.px(28.0f) + static_cast<float>(count) * (rowHeightBase + rowGap);
     // The context panel is never shorter than its own content.
     const float sideHeight = std::max(listHeight, theme.px(m_screen == Screen::MatchOver ? 210.0f : 420.0f));
     uiPanel(m_overlay, theme, margin, top, listWidth, listHeight);
@@ -954,7 +1075,8 @@ void GameApp::drawMenu() {
     for (int i = 0; i < count; ++i) {
         const UiState state = i == m_menuIndex ? UiState::Selected : UiState::Normal;
         const float rowHeight = uiRow(m_overlay, theme, margin + theme.px(8.0f), y,
-                                      listWidth - theme.px(16.0f), menuLabel(i), menuValue(i), state);
+                                      listWidth - theme.px(16.0f), menuLabel(i), menuValue(i), state,
+                                      rowHeightBase);
         m_menuHits.push_back({margin + theme.px(8.0f), y, listWidth - theme.px(16.0f), rowHeight, i});
         y += rowHeight + rowGap;
     }
@@ -2296,12 +2418,23 @@ void GameApp::loadSettings() {
         } else if (key == "debug") {
             m_showDebugOverlay = value == "on" || value == "1" || value == "true";
         } else if (key == "preset") {
-            if (const QualityPreset* preset = qualityPresetByName(value)) {
-                std::string error;
-                m_renderer.applyPreset(*preset, &error);
-            }
+            if (const QualityPreset* preset = qualityPresetByName(value)) adoptPreset(*preset);
+        } else if (key == "shadows") {
+            m_graphics.shadows = value == "on" || value == "1" || value == "true";
+        } else if (key == "shadowmap") {
+            m_graphics.shadowMapSize = std::clamp(std::atoi(value.c_str()), 256, 2048);
+        } else if (key == "lights") {
+            m_graphics.pointLights = std::clamp(std::atoi(value.c_str()), 0, 8);
+        } else if (key == "fog") {
+            m_graphics.fog = value == "on" || value == "1" || value == "true";
+        } else if (key == "aniso") {
+            m_graphics.anisotropy = value == "on" || value == "1" || value == "true";
+        } else if (key == "distance") {
+            m_graphics.renderDistance =
+                clampf(static_cast<float>(std::atof(value.c_str())), 150.0f, 800.0f);
         }
     }
+    applyGraphicsControls();
     SF_INFO("Loaded settings from %s", m_settingsPath.c_str());
 }
 
@@ -2310,9 +2443,13 @@ void GameApp::saveSettings() const {
     char buffer[256];
     std::snprintf(buffer, sizeof(buffer),
                   "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\nmsaa %d\ndebug %s\n"
-                  "difficulty %s\n",
-                  m_sensitivity, m_fieldOfView, m_volume, m_renderer.preset().name.c_str(),
-                  m_options.msaa, m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty));
+                  "difficulty %s\nshadows %s\nshadowmap %d\nlights %d\nfog %s\naniso %s\n"
+                  "distance %.0f\n",
+                  m_sensitivity, m_fieldOfView, m_volume, m_presetName.c_str(), m_options.msaa,
+                  m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty),
+                  m_graphics.shadows ? "on" : "off", m_graphics.shadowMapSize,
+                  m_graphics.pointLights, m_graphics.fog ? "on" : "off",
+                  m_graphics.anisotropy ? "on" : "off", m_graphics.renderDistance);
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }
