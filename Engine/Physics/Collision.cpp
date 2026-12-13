@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 
 namespace sf {
@@ -267,17 +268,99 @@ bool Obb::axisAligned() const {
     return axes[0].x > 0.999f && axes[1].y > 0.999f && axes[2].z > 0.999f;
 }
 
-void CollisionWorld::clear() { m_boxes.clear(); }
+void CollisionWorld::clear() {
+    m_boxes.clear();
+    m_cells.clear();
+    m_candidates.clear();
+    m_candidateStamp.clear();
+    m_gridDirty = true;
+}
 
-void CollisionWorld::addBox(const Aabb& box) { m_boxes.push_back(Obb::fromAabb(box)); }
+void CollisionWorld::addBox(const Aabb& box) {
+    m_boxes.push_back(Obb::fromAabb(box));
+    m_gridDirty = true;
+}
 
-void CollisionWorld::addObb(const Obb& box) { m_boxes.push_back(box); }
+void CollisionWorld::addObb(const Obb& box) {
+    m_boxes.push_back(box);
+    m_gridDirty = true;
+}
+
+void CollisionWorld::ensureGrid() const {
+    if (!m_gridDirty) return;
+    m_gridDirty = false;
+    m_cells.clear();
+    m_candidateStamp.assign(m_boxes.size(), 0);
+    m_stamp = 0;
+    if (m_boxes.empty()) return;
+    glm::vec3 min(std::numeric_limits<float>::max());
+    glm::vec3 max(-std::numeric_limits<float>::max());
+    for (const Obb& box : m_boxes) {
+        const Aabb bounds = box.bounds();
+        min = glm::min(min, bounds.min);
+        max = glm::max(max, bounds.max);
+    }
+    m_gridMin = min;
+    m_gridWidth = std::max(1, static_cast<int>(std::ceil((max.x - min.x) / m_cellSize)) + 1);
+    m_gridDepth = std::max(1, static_cast<int>(std::ceil((max.z - min.z) / m_cellSize)) + 1);
+    m_cells.resize(static_cast<std::size_t>(m_gridWidth) * static_cast<std::size_t>(m_gridDepth));
+    for (std::size_t index = 0; index < m_boxes.size(); ++index) {
+        const Aabb bounds = m_boxes[index].bounds();
+        const int x0 = std::clamp(static_cast<int>((bounds.min.x - min.x) / m_cellSize), 0, m_gridWidth - 1);
+        const int x1 = std::clamp(static_cast<int>((bounds.max.x - min.x) / m_cellSize), 0, m_gridWidth - 1);
+        const int z0 = std::clamp(static_cast<int>((bounds.min.z - min.z) / m_cellSize), 0, m_gridDepth - 1);
+        const int z1 = std::clamp(static_cast<int>((bounds.max.z - min.z) / m_cellSize), 0, m_gridDepth - 1);
+        for (int z = z0; z <= z1; ++z)
+            for (int x = x0; x <= x1; ++x)
+                m_cells[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_gridWidth) +
+                        static_cast<std::size_t>(x)]
+                    .push_back(index);
+    }
+}
+
+void CollisionWorld::gatherCandidates(float minX, float minZ, float maxX, float maxZ) const {
+    ensureGrid();
+    m_candidates.clear();
+    m_lastCandidates = 0;
+    if (m_boxes.empty()) return;
+    if (!m_broadphaseEnabled) {
+        for (std::size_t index = 0; index < m_boxes.size(); ++index) m_candidates.push_back(index);
+        m_lastCandidates = m_candidates.size();
+        return;
+    }
+    if (m_cells.empty()) {
+        // No grid (should not happen once built), so fall back to everything.
+        for (std::size_t index = 0; index < m_boxes.size(); ++index) m_candidates.push_back(index);
+        m_lastCandidates = m_candidates.size();
+        return;
+    }
+    const int x0 = std::clamp(static_cast<int>((minX - m_gridMin.x) / m_cellSize), 0, m_gridWidth - 1);
+    const int x1 = std::clamp(static_cast<int>((maxX - m_gridMin.x) / m_cellSize), 0, m_gridWidth - 1);
+    const int z0 = std::clamp(static_cast<int>((minZ - m_gridMin.z) / m_cellSize), 0, m_gridDepth - 1);
+    const int z1 = std::clamp(static_cast<int>((maxZ - m_gridMin.z) / m_cellSize), 0, m_gridDepth - 1);
+    ++m_stamp;
+    if (m_candidateStamp.size() != m_boxes.size()) m_candidateStamp.assign(m_boxes.size(), 0);
+    for (int z = z0; z <= z1; ++z) {
+        for (int x = x0; x <= x1; ++x) {
+            for (const std::size_t index :
+                 m_cells[static_cast<std::size_t>(z) * static_cast<std::size_t>(m_gridWidth) +
+                         static_cast<std::size_t>(x)]) {
+                if (index >= m_candidateStamp.size() || m_candidateStamp[index] == m_stamp) continue;
+                m_candidateStamp[index] = m_stamp;
+                m_candidates.push_back(index);
+            }
+        }
+    }
+    m_lastCandidates = m_candidates.size();
+}
 
 bool CollisionWorld::overlaps(const glm::vec3& feet, const CapsuleShape& shape) const {
-    for (const Obb& box : m_boxes) {
+    gatherCandidates(feet.x - shape.radius, feet.z - shape.radius, feet.x + shape.radius,
+                     feet.z + shape.radius);
+    for (const std::size_t index : m_candidates) {
         glm::vec3 push(0.0f);
         float depth = 0.0f;
-        if (capsuleObb(feet, shape, box, &push, &depth)) return true;
+        if (capsuleObb(feet, shape, m_boxes[index], &push, &depth)) return true;
     }
     return false;
 }
@@ -288,7 +371,10 @@ glm::vec3 CollisionWorld::resolve(glm::vec3* feet, const CapsuleShape& shape,
     glm::vec3 totalPush(0.0f);
     for (int pass = 0; pass < 2; ++pass) {
         bool any = false;
-        for (const Obb& box : m_boxes) {
+        gatherCandidates(position.x - shape.radius, position.z - shape.radius,
+                         position.x + shape.radius, position.z + shape.radius);
+        for (const std::size_t index : m_candidates) {
+            const Obb& box = m_boxes[index];
             glm::vec3 push(0.0f);
             float depth = 0.0f;
             if (!capsuleObb(position, shape, box, &push, &depth)) continue;
@@ -396,10 +482,12 @@ MoveResult CollisionWorld::move(const glm::vec3& feet, const CapsuleShape& shape
 
 float CollisionWorld::deepestPenetration(const glm::vec3& feet, const CapsuleShape& shape) const {
     float deepest = 0.0f;
-    for (const Obb& box : m_boxes) {
+    gatherCandidates(feet.x - shape.radius, feet.z - shape.radius, feet.x + shape.radius,
+                     feet.z + shape.radius);
+    for (const std::size_t index : m_candidates) {
         glm::vec3 push(0.0f);
         float depth = 0.0f;
-        if (capsuleObb(feet, shape, box, &push, &depth)) {
+        if (capsuleObb(feet, shape, m_boxes[index], &push, &depth)) {
             deepest = std::max(deepest, depth);
         }
     }
@@ -420,7 +508,13 @@ bool CollisionWorld::raycast(const glm::vec3& origin, const glm::vec3& direction
     bool found = false;
     glm::vec3 nearestNormal(0.0f, 1.0f, 0.0f);
 
-    for (const Obb& box : m_boxes) {
+    // Only the cells the ray passes over can hold a hit, so gather those rather
+    // than walking the whole map for every shot and line-of-sight check.
+    const glm::vec3 end = origin + dir * maxDistance;
+    gatherCandidates(std::min(origin.x, end.x), std::min(origin.z, end.z),
+                     std::max(origin.x, end.x), std::max(origin.z, end.z));
+    for (const std::size_t index : m_candidates) {
+        const Obb& box = m_boxes[index];
         float distance = 0.0f;
         glm::vec3 normal(0.0f, 1.0f, 0.0f);
         if (!rayObb(origin, dir, nearest, box, &distance, &normal)) continue;
@@ -448,7 +542,10 @@ bool CollisionWorld::groundHeight(const glm::vec3& feet, const CapsuleShape& sha
     // and sloped faces from being reported as ground. For a rotated box this also
     // means a tilted top is not walkable, which is the honest answer.
     const glm::vec3 origin(feet.x, feet.y + 0.02f, feet.z);
-    for (const Obb& box : m_boxes) {
+    gatherCandidates(feet.x - shape.radius, feet.z - shape.radius, feet.x + shape.radius,
+                     feet.z + shape.radius);
+    for (const std::size_t index : m_candidates) {
+        const Obb& box = m_boxes[index];
         float distance = 0.0f;
         glm::vec3 normal(0.0f, 1.0f, 0.0f);
         if (!rayObb(origin, glm::vec3(0.0f, -1.0f, 0.0f), maxDistance + 0.03f, box, &distance,
@@ -461,7 +558,6 @@ bool CollisionWorld::groundHeight(const glm::vec3& feet, const CapsuleShape& sha
             found = true;
         }
     }
-    (void)shape;
     if (found && outHeight) *outHeight = best;
     return found;
 }

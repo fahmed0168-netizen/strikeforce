@@ -255,6 +255,103 @@ void testNoTunnelling() {
     CHECK_NEAR(world.deepestPenetration(result.position, shape), 0.0, 1e-4);
 }
 
+void testOrientedBoxes() {
+    // A wall rotated 45 degrees about Y. Its enclosing axis-aligned box would be
+    // 1.4 m thick; the wall itself is 0.3 m thick, and the gap either side of it
+    // is where an approximate collision would stop the player early.
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-20.0f, -1.0f, -20.0f, 20.0f, 0.0f, 20.0f));
+    sf::Obb wall;
+    wall.center = glm::vec3(0.0f, 1.5f, 0.0f);
+    wall.halfExtents = glm::vec3(4.0f, 1.5f, 0.15f);
+    const float angle = 0.7853982f;  // 45 degrees
+    wall.axes = glm::mat3(glm::vec3(std::cos(angle), 0.0f, -std::sin(angle)),
+                          glm::vec3(0.0f, 1.0f, 0.0f),
+                          glm::vec3(std::sin(angle), 0.0f, std::cos(angle)));
+    world.addObb(wall);
+
+    // A point on the wall's face is solid; a point inside its enclosing box but
+    // clear of the wall is not. The second is the whole point of the phase.
+    const sf::CapsuleShape shape;
+    const glm::vec3 alongFace(std::sin(angle) * 0.0f, 0.0f, 0.0f);
+    CHECK(world.overlaps(glm::vec3(0.0f, 0.0f, 0.0f) + alongFace, shape));
+    const glm::vec3 corner(2.9f, 0.0f, 2.9f);  // inside the AABB, outside the wall
+    CHECK(!world.overlaps(corner, shape));
+
+    // A ray down the wall's face hits it, and a ray past its end does not.
+    sf::RayHit hit;
+    CHECK(world.raycast(glm::vec3(-6.0f, 1.5f, -6.0f), glm::vec3(1.0f, 0.0f, 1.0f), 30.0f, &hit));
+    CHECK(hit.hit);
+    CHECK(std::fabs(hit.distance - 8.49f) < 0.6f);
+    sf::RayHit miss;
+    CHECK(!world.raycast(glm::vec3(6.0f, 1.5f, -6.0f), glm::vec3(1.0f, 0.0f, 1.0f), 3.0f, &miss));
+
+    // Walking into the rotated face stops the capsule on the face, not on the
+    // enclosing box.
+    sf::MoveResult moved = world.move(glm::vec3(-3.0f, 0.0f, -3.0f), shape,
+                                      glm::vec3(0.7f, 0.0f, 0.7f) * 8.0f, 0.4f, 0.7f);
+    CHECK(moved.hitWall);
+    const float alongNormal = moved.position.x + moved.position.z;
+    CHECK(std::fabs(alongNormal) > 0.15f);
+    CHECK_NEAR(world.deepestPenetration(moved.position, shape), 0.0, 0.01);
+}
+
+void testHighSpeedCollision() {
+    // A thin wall and a single frame's worth of movement straight through it.
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-10.0f, -1.0f, -10.0f, 10.0f, 0.0f, 10.0f));
+    world.addBox(makeBox(-10.0f, 0.0f, 2.0f, 10.0f, 3.0f, 2.2f));
+    const sf::CapsuleShape shape;
+    const sf::MoveResult moved =
+        world.move(glm::vec3(0.0f, 0.0f, 0.0f), shape, glm::vec3(0.0f, 0.0f, 40.0f), 0.4f, 0.7f);
+    CHECK(moved.position.z < 2.0f);
+    CHECK_NEAR(world.deepestPenetration(moved.position, shape), 0.0, 0.01);
+    // And nothing teleported to the far side.
+    CHECK(moved.position.z > -1.0f);
+}
+
+void testBroadphaseScaling() {
+    // The target machine is a Core 2 Duo, so the broadphase has to stay cheap as
+    // the box count grows. Build a map with two thousand boxes and compare the
+    // work a query does with the grid against the flat list.
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-60.0f, -1.0f, -60.0f, 60.0f, 0.0f, 60.0f));
+    int placed = 0;
+    for (int z = -50; z <= 50; z += 4) {
+        for (int x = -50; x <= 50; x += 4) {
+            world.addBox(makeBox(float(x), 0.0f, float(z), float(x) + 1.2f, 2.5f, float(z) + 1.2f));
+            ++placed;
+        }
+    }
+    CHECK(placed > 300);
+
+    const sf::CapsuleShape shape;
+    const glm::vec3 feet(0.0f, 0.0f, 0.0f);
+    const auto measure = [&](bool broadphase) {
+        world.setBroadphaseEnabled(broadphase);
+        // One warm query so the grid is built before anything is timed.
+        world.overlaps(feet, shape);
+        const auto start = std::chrono::steady_clock::now();
+        size_t candidates = 0;
+        for (int i = 0; i < 2000; ++i) {
+            const glm::vec3 at(float(i % 40) - 20.0f, 0.0f, float((i / 40) % 40) - 20.0f);
+            world.overlaps(at, shape);
+            world.groundHeight(at, shape, 0.1f, nullptr);
+            candidates += world.lastCandidateCount();
+        }
+        const double ms = std::chrono::duration<double, std::milli>(
+                              std::chrono::steady_clock::now() - start)
+                              .count();
+        return std::pair<double, size_t>(ms, candidates);
+    };
+    const auto flat = measure(false);
+    const auto gridded = measure(true);
+    world.setBroadphaseEnabled(true);
+    std::printf("BROADPHASE boxes=%zu flat_ms=%.2f flat_candidates=%zu grid_ms=%.2f grid_candidates=%zu\n",
+                world.boxCount(), flat.first, flat.second, gridded.first, gridded.second);
+    CHECK(gridded.second < flat.second / 4);
+}
+
 void testGroundAndStep() {
     sf::CollisionWorld world = makeTestRoom();
     world.addBox(makeBox(-2.0f, 0.0f, -2.0f, 2.0f, 0.3f, 2.0f)); // 0.3 m step
@@ -2528,6 +2625,9 @@ int main() {
 
     testCollisionResolve();
     testNoTunnelling();
+    testOrientedBoxes();
+    testHighSpeedCollision();
+    testBroadphaseScaling();
     testGroundAndStep();
 
     testControllerGravityAndJump();

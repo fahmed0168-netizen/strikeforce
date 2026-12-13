@@ -111,8 +111,36 @@ public:
     bool raycast(const glm::vec3& origin, const glm::vec3& direction, float maxDistance,
                  RayHit* hit) const;
 
+    /// Boxes a query actually tested against, and how many exist. The pair is the
+    /// number that says whether the broadphase is doing its job as the map grows.
+    size_t lastCandidateCount() const { return m_lastCandidates; }
+
+    /// Turns the grid off, which is only useful for measuring what it buys.
+    void setBroadphaseEnabled(bool enabled) {
+        m_broadphaseEnabled = enabled;
+        m_gridDirty = true;
+    }
+
 private:
+    void ensureGrid() const;
+    /// Fills m_candidates with the boxes whose cells overlap the given XZ region.
+    void gatherCandidates(float minX, float minZ, float maxX, float maxZ) const;
+
     std::vector<Obb> m_boxes;
+    // A uniform grid over XZ, rebuilt when the box list changes. Level geometry
+    // is mostly long and thin, so a cell list per box is cheap and a query only
+    // ever touches the handful of cells it stands in.
+    mutable std::vector<std::vector<size_t>> m_cells;
+    mutable std::vector<size_t> m_candidates;
+    mutable std::vector<unsigned> m_candidateStamp;
+    mutable unsigned m_stamp = 0;
+    mutable float m_cellSize = 4.0f;
+    mutable glm::vec3 m_gridMin{0.0f};
+    mutable int m_gridWidth = 0;
+    mutable int m_gridDepth = 0;
+    mutable bool m_gridDirty = true;
+    mutable size_t m_lastCandidates = 0;
+    mutable bool m_broadphaseEnabled = true;
 };
 
 } // namespace sf

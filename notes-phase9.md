@@ -35,6 +35,26 @@ resting on a surface has its lowest sphere centre one radius above it, and measu
 reported no ground at all. It also now casts a ray straight down and requires an upward face
 normal, which is what makes a tilted top honestly unwalkable instead of pretending to be floor.
 
+## Broadphase: a uniform grid over XZ
+
+Boxes are bucketed into four metre cells when the list changes, and every query gathers only
+the cells it touches: the capsule's footprint for movement and floor probes, and the ray's
+footprint for hitscan and line of sight. Cells are deduplicated with a stamp array, so the
+gather allocates nothing.
+
+Measured by the test suite on a synthetic map of 677 boxes, 2000 capsule-plus-floor query
+pairs:
+
+| | total time | box tests |
+| --- | --- | --- |
+| flat list | 25.45 ms | 1,354,000 (677 a query) |
+| grid | 0.20 ms | 5,150 (2.6 a query) |
+
+That is the number that matters for the target machine: the narrowphase now runs on two or
+three boxes per query instead of all of them, so adding geometry to a map costs the grid
+build once and almost nothing per frame. `setBroadphaseEnabled(false)` keeps the flat path so
+the comparison stays repeatable.
+
 ## State
 
 Tests 2008 checks 0 failures, and the tactics, combat, bomb-flow and net checks pass, so
