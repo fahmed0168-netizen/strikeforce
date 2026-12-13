@@ -167,6 +167,39 @@ leg failing.
 - Dress Foundry's flanks: they are bare concrete, and the roof edges read as
   voids from the spawn.
 
+## Part B: deathmatch, plan grounded in the code as it stands
+
+`RoundManager` (`Game/Round.h`) is the match framework: a `RoundConfig`, phases
+(buy, live, round over, match over), per-team scores, round number, and
+`matchOver()` / `matchWinner()`. `GameApp` owns one (`m_round`), drives it from
+`update`, and switches `Screen` to `MatchOver` when it finishes. The HUD, the buy
+menu, the economy and the bomb plan all read from it.
+
+The mode belongs in that framework, not beside it:
+
+1. `GameMode { Defusal, Deathmatch }` on `RoundConfig`. `RoundManager::reset`
+   branches once: defusal keeps today's behaviour exactly; deathmatch starts a
+   single "round" whose timer is the match duration, no bomb, no buy phase, no
+   economy, and score is kills per player rather than per team.
+2. Kill tracking and scoring: `CombatSystem` already reports kills. Add a
+   per-player kill table to the deathmatch state (player plus nine bots), fed from
+   the same kill report that feeds defusal's elimination check.
+3. Respawn: on death in deathmatch, place the body at a spawn slot from
+   `MapSpawns` (the map already provides ten) after a fixed delay, and skip the
+   elimination test entirely.
+4. Weapon pickups: a pickup entity with a position, a weapon id and a respawn
+   timer, collected on walk-over. Place them on the maps' cover; defusal never
+   spawns them.
+5. HUD: mode-aware. Deathmatch shows the match clock, the player's kills and the
+   leader's kills; the bomb widget, plant progress and team score stay out.
+6. Match end: `MatchOver` already exists as a screen. Deathmatch's summary is a
+   kill table instead of a round score.
+7. Settings: a mode selector on the menu's existing row pattern, plus match
+   duration in minutes. Both persist through `Settings`.
+8. Defusal must stay exactly as it is: `sf_tests` plus `--bomb-flow`,
+   `--tactics-check`, `--simulate-match` and `--net-check` are the regression
+   gate, and `--mode deathmatch` needs its own check.
+
 ## Part B: deathmatch (not started)
 
 Free for all against bots, configurable duration, kills and score, respawn,
