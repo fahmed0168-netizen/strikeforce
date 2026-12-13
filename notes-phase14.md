@@ -200,7 +200,15 @@ The mode belongs in that framework, not beside it:
    `--tactics-check`, `--simulate-match` and `--net-check` are the regression
    gate, and `--mode deathmatch` needs its own check.
 
-## Before this phase is published
+## Published
+
+v2.13.0, 16,429,061 bytes, digest
+37615d52bf4bea780ddda0424122905e3797c46fb9311c3585a78e6bf32ada0a, re-downloaded
+from the release and matched. Clean-room run from the extracted zip: asset check
+36 assets all baked, external 0, pack hash matches; menu and a Foundry deathmatch
+frame captured from that copy.
+
+## Before this phase was published
 
 Everything in the specification is in and the checks pass, but the release is not
 cut yet. Two things to settle first:
