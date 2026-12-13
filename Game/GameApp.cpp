@@ -2078,6 +2078,11 @@ void GameApp::buildOverlay() {
         }
     }
 
+    // The split is published after everything that draws has drawn, so the
+    // numbers the overlay prints belong to the frame it is printed on.
+    m_stats.setDrawBreakdown(m_stats.worldDraws(), m_stats.characterDraws(), m_viewModelDraws,
+                             m_smokeDrawsThisFrame);
+
     if (!m_showDebugOverlay) {
         m_console.draw(m_overlay, width, height);
         return;
@@ -2103,9 +2108,12 @@ void GameApp::buildOverlay() {
     m_overlay.drawTextShadowed(x, y, textColor, buffer, scale);
     y += lineHeight;
 
-    std::snprintf(buffer, sizeof(buffer), "draws %d   tris %d   culled %d   shadow draws %d",
-                  m_stats.drawCalls(), m_stats.triangles(), m_stats.entitiesCulled(),
-                  m_stats.shadowDrawCalls());
+    std::snprintf(buffer, sizeof(buffer),
+                  "draws %d (world %d, chars %d, view %d, smoke %d)   tris %d   culled %d   "
+                  "shadow draws %d",
+                  m_stats.drawCalls(), m_stats.worldDraws(), m_stats.characterDraws(),
+                  m_stats.viewModelDraws(), m_stats.smokeDraws(), m_stats.triangles(),
+                  m_stats.entitiesCulled(), m_stats.shadowDrawCalls());
     m_overlay.drawTextShadowed(x, y, textColor, buffer, scale);
     y += lineHeight;
 
@@ -2200,6 +2208,7 @@ void GameApp::drawFrame() {
     if (m_isClient) syncRemotePlayerEntities();
     m_renderer.setViewport(m_window.width(), m_window.height());
     m_stats.beginFrame(nowSeconds());
+    m_viewModelDraws = 0;
     m_renderer.renderFrame(m_scene, m_camera, m_stats);
     if (!kCombatEnabled) {
         buildOverlay();
@@ -2220,6 +2229,7 @@ void GameApp::drawFrame() {
     // Smoke and flash bursts sit in the world with the depth buffer still live,
     // so a cloud reads as a volume in the level and still hides behind walls.
     drawSmoke();
+    m_smokeDrawsThisFrame = m_smoke.puffCount() > 0 ? 1 : 0;
 
     // Held weapon, built from parts in view space after the depth buffer is
     // cleared so it never clips into the world. The proportions come from the
@@ -2259,9 +2269,11 @@ void GameApp::drawFrame() {
             model = glm::scale(model, glm::vec3(0.82f));
             const uint32_t bodyMaterial =
                 held->material != 0 ? held->material : m_arenaHandles.weaponMaterial;
+            ++m_viewModelDraws;
             m_renderer.renderViewModel(m_scene, m_camera, held->bodyMesh, bodyMaterial, model,
                                        true);
             if (held->handsMesh != 0) {
+                ++m_viewModelDraws;
                 m_renderer.renderViewModel(m_scene, m_camera, held->handsMesh, m_gloveMaterial,
                                            model, false);
             }
@@ -2275,6 +2287,7 @@ void GameApp::drawFrame() {
             flash = glm::translate(flash, muzzle);
             flash = glm::rotate(flash, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
             flash = glm::scale(flash, glm::vec3(0.07f, 0.07f, 0.10f));
+            ++m_viewModelDraws;
             m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
                                        m_arenaHandles.targetMaterial, flash, false);
         }
@@ -6603,9 +6616,10 @@ int GameApp::run(const AppOptions& options) {
         std::sort(triangleCounts.begin(), triangleCounts.end());
         const double median = fullTimes[frames / 2];
         const double p95 = fullTimes[(frames * 95 + 99) / 100 - 1];
-        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d",
+        SF_INFO("BENCHMARK_5V5 preset=%s res=%dx%d sampled=%zu live=%zu all_armed=%zu attackers=5 defenders=5 cpu_submit_p50=%.3f cpu_submit_p95=%.3f ms_p50=%.3f ms_p95=%.3f tris_p50=%d tris_max=%d draws_max=%d shadow_draws_max=%d draws_world=%d draws_chars=%d draws_view=%d draws_smoke=%d",
                 m_renderer.preset().name.c_str(), m_window.width(), m_window.height(), frames, liveSamples, armedSamples,
-                cpuTimes[frames / 2], cpuTimes[(frames * 95 + 99) / 100 - 1], median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows);
+                cpuTimes[frames / 2], cpuTimes[(frames * 95 + 99) / 100 - 1], median, p95, triangleCounts[frames / 2], triangleCounts.back(), peakDraws, peakShadows,
+                m_stats.worldDraws(), m_stats.characterDraws(), m_stats.viewModelDraws(), m_stats.smokeDraws());
         shutdown();
         return liveSamples == frames && armedSamples == frames ? 0 : 1;
     }

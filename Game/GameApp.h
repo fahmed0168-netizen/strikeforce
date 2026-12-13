@@ -193,6 +193,9 @@ private:
         int effectsQuality = 1;    // 0 low, 1 medium, 2 high
     };
     GraphicsControls m_graphics;
+    /// Draws the frame spends on the view model, counted where they are issued.
+    int m_viewModelDraws = 0;
+    int m_smokeDrawsThisFrame = 0;
     /// The preset the controls were last taken from, so the menu can name it.
     std::string m_presetName = "LOW";
     void applyGraphicsControls();

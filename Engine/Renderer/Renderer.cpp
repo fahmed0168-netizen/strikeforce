@@ -283,6 +283,8 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     int drawCalls = 0;
     int triangles = 0;
     int culled = 0;
+    int characterDraws = 0;
+    int worldDraws = 0;
 
     const std::vector<glm::mat4>* boundPalette = nullptr;
     m_litProgram.setInt("u_skinned", 0);
@@ -320,6 +322,13 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
         const Mesh& mesh = m_resources.mesh(entity.renderer.mesh);
         mesh.draw();
         ++drawCalls;
+        // A skinned entity is a character: nine bots are the stated target, so
+        // their share of the draws has to be visible.
+        if (entity.jointPalette != nullptr) {
+            ++characterDraws;
+        } else {
+            ++worldDraws;
+        }
         triangles += static_cast<int>(mesh.indexCount() / 3);
     }
 
@@ -327,6 +336,7 @@ void Renderer::renderGeometryPass(const Scene& scene, const Camera& camera, Fram
     stats.setTriangles(triangles);
     stats.setEntitiesDrawn(drawCalls);
     stats.setEntitiesCulled(culled);
+    stats.setDrawBreakdown(worldDraws, characterDraws, 0, 0);
 }
 
 void Renderer::renderViewModel(const Scene& scene, const Camera& camera, uint32_t mesh,

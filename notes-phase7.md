@@ -1,6 +1,6 @@
 # Phase 7 — rendering pipeline optimization
 
-Status: **not started**. Baseline recorded, nothing changed yet.
+Status: **in progress**. Baseline recorded; draw-source breakdown in.
 
 ## The baseline to beat
 
@@ -18,6 +18,25 @@ rasteriser on this machine:
 On the target machine (GT 210, Core 2 Duo E8400) the equivalent frame measured
 40.43 ms of CPU against 40.21 ms of frame at LOW, so the frame there is CPU-bound
 and the submission number is the one that matters for it.
+
+## Where the 100 draws come from
+
+`--benchmark-5v5`, LOW, measured after adding a per-source split to the frame stats
+(`draws_world`, `draws_chars`, `draws_view`, `draws_smoke` on the benchmark line and
+in the debug overlay):
+
+| source | draws |
+| --- | --- |
+| static world | 50 |
+| characters (nine bots: body, weapon, hands) | 50 |
+| view model (weapon body, hands, muzzle flash) | 2 |
+| smoke | 0 in this frame; every puff of a cloud is one batched draw |
+
+So the frame is two equal halves: static geometry, and nine characters at about
+five draws each. Characters are the half a batching pass cannot help - each body is
+skinned and posed separately - so the cheap wins are in the world half, and the
+character half needs fewer parts per bot rather than fewer draws per mesh. Smoke is
+already batched, so particle quality changes fill and vertices, not draw calls.
 
 ## What the phase asks for
 
