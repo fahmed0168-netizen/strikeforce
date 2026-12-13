@@ -2816,6 +2816,26 @@ bool GameApp::playerAtBomb() const {
            m_world.lineOfSight(m_player.eyePosition(), m_bombPosition + glm::vec3(0,.12f,0));
 }
 
+glm::vec3 GameApp::flankWaypoint(const glm::vec3& site) {
+    // A point wide of the halfway mark between spawn and site: the second element
+    // takes a different line in without ever stopping on it.
+    if (m_flankWaypointSite == m_bombPlan.site && m_flankWaypointSet) return m_flankWaypoint;
+    glm::vec3 approach = site - m_spawnPoint.feetPosition;
+    approach.y = 0.0f;
+    if (glm::length(approach) < 1.0f) approach = glm::vec3(1.0f, 0.0f, 0.0f);
+    approach = glm::normalize(approach);
+    glm::vec3 side = glm::cross(approach, glm::vec3(0.0f, 1.0f, 0.0f));
+    side = glm::length(side) < 1e-3f ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::normalize(side);
+    const float span = glm::length(site - m_spawnPoint.feetPosition);
+    const glm::vec3 mid = m_spawnPoint.feetPosition + approach * (span * 0.55f);
+    m_flankWaypoint = m_nav.nearestWalkable(mid + side * kFlankWidth);
+    m_flankWaypointSite = m_bombPlan.site;
+    m_flankWaypointSet = true;
+    SF_INFO("ENTRY waypoint for site %c at %.1f,%.1f,%.1f", m_bombPlan.site == 0 ? 'A' : 'B',
+            m_flankWaypoint.x, m_flankWaypoint.y, m_flankWaypoint.z);
+    return m_flankWaypoint;
+}
+
 const std::vector<glm::vec3>& GameApp::postPlantHolds() {
     // Worked out once per plant: a ring of points around the bomb that can see it,
     // ordered by how much cover they have from the defenders' side. A defuser has
@@ -2923,6 +2943,7 @@ void GameApp::beginRoundSpawns() {
     m_postPlantLogged = false;
     m_postPlantHoldsReady = false;
     m_postPlantHolds.clear();
+    m_flankWaypointSet = false;
     m_firstArrivalLogged = false;
     m_dropper = -2;
     m_pickupCooldown = 0;
@@ -3126,9 +3147,19 @@ void GameApp::updateRound(float stepSeconds) {
             } else if ((attacker && m_round.bomb() == BombState::Dropped) ||
                 (!attacker && m_round.bomb() == BombState::Planted)) bot.goToObjective(m_bombPosition);
             else if (attacker) {
-                // The carrier goes to the site the plan picked, and the rest of
-                // the side goes with it rather than standing at spawn.
-                bot.goToObjective(bombTargetPosition());
+                // Two bearings, both moving from the start: half the side swings
+                // wide of the direct line on the way in, so the second contact
+                // comes from an angle the defenders are not holding while the first
+                // one is still alive. Nothing waits, because a parked element is
+                // pressure the site does not feel.
+                const glm::vec3 site = bombTargetPosition();
+                const bool flank = (i % 2) == 1 && static_cast<int>(i) != m_bombCarrier;
+                if (!flank) {
+                    bot.goToObjective(site);
+                } else {
+                    const glm::vec3 wide = flankWaypoint(site);
+                    bot.goToObjective(glm::length(bot.feetPosition() - wide) > 5.0f ? wide : site);
+                }
             } else {
                 // Defenders split across the two sites and rotate: the side the
                 // attackers are pushing gets two of every three, the other site

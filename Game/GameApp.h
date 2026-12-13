@@ -252,6 +252,8 @@ private:
     void placeBombVisual(bool visible);
     /// Points around the planted bomb an attacker can hold and still see it.
     const std::vector<glm::vec3>& postPlantHolds();
+    /// Wide waypoint for the second element of a two-bearing entry.
+    glm::vec3 flankWaypoint(const glm::vec3& site);
     bool captureScreenshot(const std::string& name);
     /// Points this client's camera at the nearest other player's body.
     void watchNearestPlayer();
@@ -316,6 +318,12 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// The wide waypoint the second element of a two-bearing entry takes, and its
+    /// cache. How far wide of the direct line it swings, in metres.
+    glm::vec3 m_flankWaypoint{0.0f};
+    int m_flankWaypointSite = -1;
+    bool m_flankWaypointSet = false;
+    static constexpr float kFlankWidth = 11.0f;
     /// Points around a planted bomb that can see it, best cover first.
     std::vector<glm::vec3> m_postPlantHolds;
     bool m_postPlantHoldsReady = false;

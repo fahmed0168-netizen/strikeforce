@@ -209,6 +209,25 @@ ring costs seven defuses and returns five attacker wins.
   and 53% of rounds against 48.5%, defuses down eleven. It fires about once a round
   (142 times in 122 rounds) and 42 of 122 rounds had none.
 
+**Entry shape: three attempts, the third wins**
+
+Half the attacking side swings 11 m wide of the direct line at the halfway mark
+and rejoins at the site, so the second contact comes from a bearing the defenders
+are not holding while the first one is still alive. Nothing waits: a parked
+element is pressure the site does not feel, which is what the two held-element
+attempts below showed.
+
+Twelve seeds x 900 s, each against the same baseline:
+
+| version | rounds | planted | wins | defused | elim |
+| --- | --- | --- | --- | --- | --- |
+| no split (baseline) | 122 | 116 (95%) | 65 (53%) | 52 | 64 |
+| two bearings, both moving | 131 | 117 (89%) | 83 (63%) | 45 | 82 |
+
+Ten more attacker wins and seven fewer defuses, at the cost of six points of plant
+rate: the split push trades bodies more often (eliminations 64 to 82) and wins the
+site fight more often. Kept.
+
 **Sequential entry: built, measured twice, reverted**
 
 Half the side went at the site directly and the other half staged 14 m wide and
