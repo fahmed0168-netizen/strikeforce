@@ -398,7 +398,8 @@ void GameApp::drawMenu() {
     m_overlay.drawRect(0.0f, 0.0f, w, h, glm::vec4(0.02f, 0.025f, 0.035f, 0.82f));
 
     const char* title = "STRIKEFORCE";
-    const char* subtitle = "TACTICAL DEFUSAL";
+    const char* subtitle = m_mode == GameMode::Deathmatch ? "TACTICAL DEATHMATCH"
+                                                         : "TACTICAL DEFUSAL";
     if (m_screen == Screen::Settings) {
         title = "SETTINGS";
         subtitle = "";
@@ -488,15 +489,34 @@ void GameApp::drawMenu() {
     if (m_screen == Screen::MainMenu) {
         uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "MATCH");
         innerY += theme.px(28.0f);
-        stat("MODE", "DEFUSAL");
-        stat("MAP", "YARD");
-        stat("SQUADS", "5 V 5");
-        stat("ROUNDS", "FIRST TO 7");
-        stat("SIDES SWITCH", "AFTER 6");
+        stat("MODE", gameModeName(m_mode));
+        {
+            const int mapIndex = mapIndexOf(m_mapId);
+            stat("MAP", mapIndex >= 0 ? mapAt(mapIndex).name : std::string(m_mapId));
+        }
+        if (m_mode == GameMode::Deathmatch) {
+            char length[32];
+            const int minutes = static_cast<int>(m_round.config().matchSeconds) / 60;
+            const int seconds = static_cast<int>(m_round.config().matchSeconds) % 60;
+            std::snprintf(length, sizeof(length), "%d:%02d", minutes, seconds);
+            stat("BODIES", std::to_string(1 + m_bots.size()));
+            stat("MATCH LENGTH", length);
+            stat("RESPAWN", "ON DEATH");
+        } else {
+            stat("SQUADS", "5 V 5");
+            stat("ROUNDS", "FIRST TO 7");
+            stat("SIDES SWITCH", "AFTER 6");
+        }
         innerY += theme.px(10.0f);
-        paragraph({"You start on the attack, carrying the bomb.",
-                   "G drops it, E plants it. After six rounds",
-                   "the sides switch and you defend."});
+        if (m_mode == GameMode::Deathmatch) {
+            paragraph({"Free for all against the bots, every body",
+                       "its own side. Respawn on death, the clock",
+                       "ends the match."});
+        } else {
+            paragraph({"You start on the attack, carrying the bomb.",
+                       "G drops it, E plants it. After six rounds",
+                       "the sides switch and you defend."});
+        }
         innerY += theme.px(6.0f);
         uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "YOUR SETUP");
         innerY += theme.px(28.0f);
