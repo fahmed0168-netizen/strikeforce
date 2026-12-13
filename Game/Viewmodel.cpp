@@ -61,8 +61,12 @@ ReloadPose magazineReload(float progress, bool withBolt) {
     pose.weaponRotation.z = 16.0f * hold;
     pose.weaponRotation.x = -4.0f * hold;
     pose.weaponRotation.y = 3.0f * hold;
-    pose.weaponOffset.x = -0.030f * hold;
-    pose.weaponOffset.y = 0.018f * hold;
+    // Measured, not guessed: the magazine well sits at y -0.25 in view space at
+    // z -0.5, which is already 591 px down a 720 px frame, so a magazine pulled
+    // straight down ran off the bottom edge. Raising the weapon 5.5 cm puts the
+    // well near 535 px and leaves room for the magazine to travel and be seen.
+    pose.weaponOffset.x = -0.022f * hold;
+    pose.weaponOffset.y = 0.055f * hold;
 
     // Support hand: leaves the handguard, meets the magazine, pulls it down,
     // carries it away, brings a fresh one up and returns to the handguard.
@@ -81,13 +85,13 @@ ReloadPose magazineReload(float progress, bool withBolt) {
     const float away = span(progress, 0.40f, 0.52f);
     const float incoming = span(progress, 0.58f, 0.74f);
     if (progress < 0.52f) {
-        pose.magazineOffset = glm::vec3(-0.045f * out, -0.130f * out, 0.020f * out);
+        pose.magazineOffset = glm::vec3(-0.050f * out, -0.085f * out, 0.020f * out);
         pose.magazineRotation.x = -14.0f * out;
         pose.magazineRotation.z = -8.0f * out;
         pose.magazineVisible = out < 0.99f || away < 0.55f;
     } else {
         pose.magazineVisible = incoming > 0.001f;
-        pose.magazineOffset = glm::vec3(-0.020f * (1.0f - incoming), -0.150f * (1.0f - incoming), 0.0f);
+        pose.magazineOffset = glm::vec3(-0.025f * (1.0f - incoming), -0.105f * (1.0f - incoming), 0.0f);
         // A short overshoot as it seats, which is what makes it read as a click
         // rather than a slide.
         const float snap = window(progress, 0.74f, 0.78f, 0.82f);

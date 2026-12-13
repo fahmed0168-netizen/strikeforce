@@ -266,6 +266,36 @@ void GameApp::drawFrame() {
             }
         }
 
+        // Diagnostic markers: SF_VIEWMODEL_MARKERS=1 draws a small box at the
+        // magazine well, the support hand and the muzzle in the view-model's own
+        // space, so a pose can be tuned against where things actually land on
+        // screen instead of by eye. Off unless the variable is set.
+        if (held != nullptr && held->bodyMesh != 0 && std::getenv("SF_VIEWMODEL_MARKERS") != nullptr) {
+            glm::vec3 basePosition = glm::mix(proceduralBase, importedBase, importedWeapon);
+            if (gripOrigin) basePosition += held->heldBase - glm::vec3(.240f, -.200f, -.26f);
+            glm::mat4 base(1.0f);
+            base = glm::translate(base, basePosition);
+            base = glm::rotate(base, glm::radians(tilt), glm::vec3(0.0f, 0.0f, 1.0f));
+            base = glm::rotate(base, glm::radians(gripOrigin ? held->heldAngles.x : -5.0f + importedWeapon * 3.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+            base = glm::rotate(base, glm::radians(gripOrigin ? held->heldAngles.y : 11.0f - importedWeapon * 9.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            base = glm::rotate(base, glm::radians(reload.weaponRotation.x), glm::vec3(1.0f, 0.0f, 0.0f));
+            base = glm::rotate(base, glm::radians(reload.weaponRotation.y), glm::vec3(0.0f, 1.0f, 0.0f));
+            base = glm::scale(base, glm::vec3(0.82f));
+            const glm::vec3 well = glm::vec3(base * glm::vec4(held->magazineAnchor + reload.magazineOffset, 1.0f));
+            const glm::vec3 hand = glm::vec3(base * glm::vec4(held->supportHandAnchor + reload.handOffset, 1.0f));
+            const glm::vec3 muzzle = glm::vec3(base * glm::vec4(glm::vec3(0.0f, 0.0f, held->geometry.muzzleZ), 1.0f));
+            const glm::vec3 marks[3] = {well, hand, muzzle};
+            for (int marker = 0; marker < 3; ++marker) {
+                glm::mat4 box(1.0f);
+                box = glm::translate(box, marks[marker]);
+                box = glm::scale(box, glm::vec3(0.012f));
+                m_renderer.renderViewModel(m_scene, m_camera, m_arenaHandles.boxMesh,
+                                           m_arenaHandles.targetMaterial, box, false);
+            }
+            SF_INFO("VIEWMODEL anchors: well %.3f %.3f %.3f  hand %.3f %.3f %.3f  muzzle %.3f %.3f %.3f",
+                    well.x, well.y, well.z, hand.x, hand.y, hand.z, muzzle.x, muzzle.y, muzzle.z);
+        }
+
         if (m_muzzleFlash > 0.0f && weaponId != "knife" && m_graphics.effectsQuality > 0) {
             const float muzzleZ = held != nullptr ? held->geometry.muzzleZ * 0.82f : -0.55f;
             glm::mat4 flash(1.0f);

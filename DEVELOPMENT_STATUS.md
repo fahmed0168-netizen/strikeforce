@@ -1,6 +1,6 @@
 # STRIKEFORCE development status
 
-Version: 2.11.0
+Version: 2.12.0
 
 One version string is generated from `CMakeLists.txt` into `Core/Version.h`. The window
 title, the debug overlay, the startup log, `--version` and `sf_tests` all read it, so the
@@ -65,3 +65,14 @@ Headless flows, each exiting non-zero on failure: `--combat-check`, `--bomb-flow
 `--net-check`, `--net-predict`, `--asset-check`, `--walk-route bot-check`.
 `--benchmark-5v5` reports the frame numbers, and `--asset-check` proves both the baked
 assets and the loose files they replace.
+
+## Phase 13 - first-person reload animations
+
+The reload is a pose timeline read from the arsenal's own reload progress, not a
+dip-and-return scalar and not a timer of its own, so the hands and the magazine
+cannot drift from the ammo state. Five styles: magazine change for the pistol,
+SMG, machine gun and procedural rifle; magazine then bolt for the sniper; lever
+throw for the imported lever-action rifle; shell by shell for the shotgun;
+nothing for the knife. The weapon, the magazine and the support hand are drawn
+as separate pieces while a reload runs and the combined meshes are drawn the
+rest of the time, so the idle view-model still costs two draws.
