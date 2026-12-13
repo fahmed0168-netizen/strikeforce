@@ -70,6 +70,10 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     // for the rest of the match.
     m_smokesLeft = 1;
     m_flashesLeft = 1;
+    m_firedTimer = 0.0f;
+    m_shotsSeen = m_shotsFired;
+    m_repositionTimer = 0.0f;
+    m_repositionCooldown = 0.0f;
 }
 
 void Bot::setWeapon(const WeaponDefinition& weapon) {
@@ -243,6 +247,34 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         m_state = BotState::Reload;
         m_reloadTimer = m_weapon.reloadTime;
     }
+
+    // Repositioning after an engagement: a bot that has just traded shots and lost
+    // its target steps a few metres sideways off the line it was seen on, instead
+    // of standing in the spot it was shooting from. A hurt bot does not do this,
+    // because breaking contact is the more important move and it would be skipped.
+    if (m_repositionCooldown > 0.0f) m_repositionCooldown -= deltaSeconds;
+    if (m_repositionTimer <= 0.0f && m_repositionCooldown <= 0.0f && m_firedTimer > 0.0f &&
+        !m_canSeeTarget && m_timeSinceSeen < 0.5f && m_state != BotState::Retreat &&
+        m_health > m_config.maxHealth * 0.4f) {
+        glm::vec3 side = glm::cross(forward(), glm::vec3(0.0f, 1.0f, 0.0f));
+        side.y = 0.0f;
+        if (glm::length(side) < 1e-3f) side = glm::vec3(1.0f, 0.0f, 0.0f);
+        side = glm::normalize(side);
+        // Alternate which way it steps so a side does not all break the same way.
+        if ((m_shotsFired % 2) == 0) side = -side;
+        m_repositionPoint = nav.nearestWalkable(m_feet + side * m_repositionDistance);
+        m_repositionTimer = m_repositionSeconds;
+        m_repositionCooldown = 8.0f;
+        SF_INFO("BOT_REPOSITION team=%d move=%.1fm", m_team,
+                static_cast<double>(glm::length(m_repositionPoint - m_feet)));
+        if (m_repathTimer <= 0.0f) setDestination(nav, m_repositionPoint, true);
+    }
+    if (m_repositionTimer > 0.0f && m_state != BotState::Retreat) {
+        m_repositionTimer -= deltaSeconds;
+        if (m_repathTimer <= 0.0f) setDestination(nav, m_repositionPoint, false);
+        return;
+    }
+    if (m_repositionTimer > 0.0f) m_repositionTimer = 0.0f;
 
     if (m_hasObjective && m_state != BotState::Reload && !m_canSeeTarget) {
         m_state = BotState::Search;
@@ -570,6 +602,11 @@ void Bot::update(float deltaSeconds, const NavMesh& nav, const CollisionWorld& w
     // is one below its actor index.
     m_shotIndex = selfIndex - 1;
     if (m_blindTimer > 0.0f) m_blindTimer = std::max(0.0f, m_blindTimer - deltaSeconds);
+    if (m_shotsFired != m_shotsSeen) {
+        m_shotsSeen = m_shotsFired;
+        m_firedTimer = 1.5f;
+    }
+    if (m_firedTimer > 0.0f) m_firedTimer = std::max(0.0f, m_firedTimer - deltaSeconds);
     updatePerception(nav, world, actors, selfIndex);
     updateState(deltaSeconds, nav, world, actors);
     if (m_state == BotState::Dead) {

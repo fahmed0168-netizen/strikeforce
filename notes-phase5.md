@@ -169,6 +169,20 @@ That is the post-plant problem in numbers: 56 plants and 35 of them defused, wit
 one attacker standing on the bomb and fewer than one able to see it. Taking the
 ring costs seven defuses and returns five attacker wins.
 
+**Repositioning after an engagement**
+
+- A bot that has traded shots and then loses its target (`firedTimer` within 1.5 s,
+  no sight for under 0.5 s, above 40% health, not retreating) steps about 5 m
+  sideways off the line it was seen on, walking for 2 s, on an 8 s cooldown. A hurt
+  bot does not do it, because breaking contact matters more and the reposition
+  would have skipped it.
+- `BOT_REPOSITION` logs each one. Six seeds x 900 s: 244 repositions over 57
+  rounds, 4.3 a round, mean step 5.0 m, and only 2 of 57 rounds had none.
+- Round split is a wash: 58 rounds / 54 planted (93%) / 26 wins / 29 defused / 27
+  elim before, 57 / 49 (86%) / 25 / 26 / 26 after. Defuses fall by three and the
+  plant rate falls by seven points, so it is not a gain on the scoreboard, only a
+  behaviour the phase asks for.
+
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
 133, bot accuracy 3.6% -> 2.2%, and the round now ends by elimination instead of a

@@ -190,6 +190,8 @@ public:
     void noteFlashThrown(const glm::vec3& aimPoint);
     bool avertingFlash() const { return m_avertTimer > 0.0f; }
     bool hasTarget() const { return m_targetIndex >= 0; }
+    /// True while the bot is moving off the spot it was just shooting from.
+    bool repositioning() const { return m_repositionTimer > 0.0f; }
     bool targetIsPlayer() const { return m_targetIsPlayer; }
     float distanceToTarget() const { return m_distanceToTarget; }
     bool holdingFireForAlly() const { return m_holdingFireForAlly; }
@@ -260,6 +262,17 @@ private:
     float m_teammateContactTimer = 0.0f;
     int m_smokesLeft = 1;
     int m_flashesLeft = 1;
+    /// Seconds since this bot last fired, so losing a target right after a trade
+    /// can be told apart from losing one it never shot at.
+    float m_firedTimer = 0.0f;
+    int m_shotsSeen = 0;
+    /// Stepping off the line it was seen on after an engagement.
+    float m_repositionTimer = 0.0f;
+    float m_repositionCooldown = 0.0f;
+    glm::vec3 m_repositionPoint{0.0f};
+    /// How far it steps off that line, and how long it walks for.
+    float m_repositionDistance = 5.0f;
+    float m_repositionSeconds = 2.0f;
     /// Seconds left looking away from this bot's own flash, and where it will pop.
     float m_avertTimer = 0.0f;
     glm::vec3 m_avertPoint{0.0f};
