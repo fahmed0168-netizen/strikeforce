@@ -126,10 +126,7 @@ bool GameApp::initialize(const AppOptions& options) {
                 qualityPresetNames().c_str());
         preset = qualityPresetByName("LOW");
     }
-    if (preset && !m_renderer.applyPreset(*preset, &error)) {
-        SF_ERROR("Could not apply the quality preset: %s", error.c_str());
-        return false;
-    }
+    if (preset) adoptPreset(*preset);
 
     BombSites bombSites;
     const SpawnPoint spawn =
@@ -772,17 +769,17 @@ void GameApp::processInput(double frameDelta) {
     if (input.keyPressed(Key::F1)) {
         const QualityPreset* preset = qualityPresetByName("LOW");
         std::string error;
-        if (preset) m_renderer.applyPreset(*preset, &error);
+        if (preset) adoptPreset(*preset);
     }
     if (input.keyPressed(Key::F2)) {
         const QualityPreset* preset = qualityPresetByName("MEDIUM");
         std::string error;
-        if (preset) m_renderer.applyPreset(*preset, &error);
+        if (preset) adoptPreset(*preset);
     }
     if (input.keyPressed(Key::F3)) {
         const QualityPreset* preset = qualityPresetByName("HIGH");
         std::string error;
-        if (preset) m_renderer.applyPreset(*preset, &error);
+        if (preset) adoptPreset(*preset);
     }
     if (input.keyPressed(Key::F4)) {
         m_showDebugOverlay = !m_showDebugOverlay;
@@ -4316,7 +4313,7 @@ int GameApp::runKeyChecks() {
     // machine on a different preset than the one it ships with.
     if (const QualityPreset* preset = qualityPresetByName(presetBefore)) {
         std::string presetError;
-        m_renderer.applyPreset(*preset, &presetError);
+        adoptPreset(*preset);
     }
     activateMenuItem(menuItemCount() - 1);
     report("settings go back to the main menu", m_screen == Screen::MainMenu);
@@ -4374,7 +4371,7 @@ bool GameApp::executeConsoleCommand(const std::string& command, const std::strin
             return true;
         }
         std::string error;
-        if (!m_renderer.applyPreset(*preset, &error)) setOutput(error);
+        adoptPreset(*preset);
         saveSettings();
         return true;
     }
@@ -6647,7 +6644,7 @@ int GameApp::run(const AppOptions& options) {
         const int startFrame = startText ? std::max(0, std::atoi(startText)) : 0;
         if (capture) {
             const QualityPreset* preset = qualityPresetByName(options.qualityPreset);
-            if (preset) m_renderer.applyPreset(*preset, nullptr);
+            if (preset) adoptPreset(*preset);
             applyCameraInterpolation(1.0);
             drawFrame();
             if (startFrame == 0 && !captureScreenshot("walk")) { shutdown(); return 1; }
@@ -7225,7 +7222,7 @@ int GameApp::run(const AppOptions& options) {
                     const QualityPreset* preset =
                         qualityPresetByName(kPresetNames[shot.presetIndex]);
                     std::string presetError;
-                    if (preset) m_renderer.applyPreset(*preset, &presetError);
+                    if (preset) adoptPreset(*preset);
                 }
                 drawFrame();
                 char statsLine[320];
