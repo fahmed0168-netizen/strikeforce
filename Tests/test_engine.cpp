@@ -68,6 +68,88 @@ void checkNear(double actual, double expected, double tolerance, const char* exp
     checkNear((actual), (expected), (tolerance), #actual, __FILE__, __LINE__)
 
 
+
+// ---------------------------------------------------------------------------
+// One version, honest docs
+// ---------------------------------------------------------------------------
+
+namespace {
+
+bool readWholeFile(const char* path, std::string* out) {
+    FILE* file = std::fopen(path, "rb");
+    if (!file) return false;
+    char buffer[8192];
+    std::string text;
+    size_t read = 0;
+    while ((read = std::fread(buffer, 1, sizeof(buffer), file)) > 0) text.append(buffer, read);
+    std::fclose(file);
+    *out = text;
+    return true;
+}
+
+} // namespace
+
+void testDocumentationMatchesTheBuild() {
+    // The version lives in one place and every surface reads it. A document
+    // that disagrees with the build is the exact defect this phase exists to
+    // remove, so the check reads the documents themselves.
+    const char* readmePaths[] = {"../README.md", "README.md", "../../README.md"};
+    std::string readme;
+    for (const char* path : readmePaths) {
+        if (readWholeFile(path, &readme)) break;
+    }
+    CHECK(!readme.empty());
+    CHECK(readme.find(SF_VERSION_STRING) != std::string::npos);
+
+    const char* statusPaths[] = {"../DEVELOPMENT_STATUS.md", "DEVELOPMENT_STATUS.md",
+                                 "../../DEVELOPMENT_STATUS.md"};
+    std::string status;
+    for (const char* path : statusPaths) {
+        if (readWholeFile(path, &status)) break;
+    }
+    CHECK(!status.empty());
+    CHECK(status.find(SF_VERSION_STRING) != std::string::npos);
+
+    // No source may carry its own version or milestone label: the window title,
+    // the overlay, the log and --version all read SF_VERSION_DISPLAY.
+    const char* sources[] = {"../Game/GameApp.cpp", "../UI/Hud.cpp", "../Client/main.cpp",
+                             "../Game/GameConstants.h"};
+    bool noStrayLabel = true;
+    for (const char* path : sources) {
+        std::string text;
+        if (!readWholeFile(path, &text)) continue;
+        if (text.find("MILESTONE") != std::string::npos) noStrayLabel = false;
+        if (text.find("STRIKEFORCE - Milestone") != std::string::npos) noStrayLabel = false;
+    }
+    CHECK(noStrayLabel);
+}
+
+void testWeaponDataHasNoRetiredFields() {
+    sf::WeaponDatabase database;
+    std::string error;
+    CHECK(database.loadDefault(&error));
+    CHECK(database.size() > 0);
+    bool everyWeaponPriced = true;
+    for (const sf::WeaponDefinition& weapon : database.all()) {
+        // The knife is the free melee weapon; every other weapon has to have a
+        // price the buy menu can charge.
+        const bool freeByDesign = weapon.category == "melee";
+        if (!freeByDesign && weapon.price <= 0) everyWeaponPriced = false;
+        if (weapon.id.empty() || weapon.displayName.empty()) everyWeaponPriced = false;
+    }
+    CHECK(everyWeaponPriced);
+
+    // The loose file must not carry the retired duplicate of price either.
+    const char* paths[] = {"../Assets/Data/weapons.wpn", "Assets/Data/weapons.wpn",
+                           "../../Assets/Data/weapons.wpn"};
+    std::string data;
+    for (const char* path : paths) {
+        if (readWholeFile(path, &data)) break;
+    }
+    CHECK(!data.empty());
+    CHECK(data.find("\ncost ") == std::string::npos);
+}
+
 // ---------------------------------------------------------------------------
 // Embedded asset pack
 // ---------------------------------------------------------------------------
@@ -2848,6 +2930,8 @@ int main() {
     testWeaponSoundAndDropIdentity();
     testVersionIsWrittenOnce();
     testEmbeddedAssetPack();
+    testDocumentationMatchesTheBuild();
+    testWeaponDataHasNoRetiredFields();
     testCombatSharedRulesForEveryBody();
     testCombatFriendlyFireAndNearestBody();
     testCombatShotgunPelletsReachABot();

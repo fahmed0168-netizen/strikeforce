@@ -114,7 +114,12 @@ bool WeaponDatabase::loadFromStream(std::istream& file, const std::string& sourc
         else if (key == "falloff_start") stream >> current.falloffStart;
         else if (key == "falloff_end") stream >> current.falloffEnd;
         else if (key == "falloff_min") stream >> current.falloffMin;
-        else if (key == "cost") stream >> current.cost;
+        else if (key == "cost") {
+            // Retired duplicate of price. Older weapon files still carry it, so
+            // the key is read and dropped rather than rejected.
+            float retiredCost = 0.0f;
+            stream >> retiredCost;
+        }
     }
     if (inWeapon) m_weapons.push_back(current);
 

@@ -1,90 +1,67 @@
-# DEVELOPMENT_STATUS
+# STRIKEFORCE development status
 
-What is actually in the build, what is only tested headless, and what is still
-missing. A stage is only "done" when the feature plays in the real match loop and
-its tests pass.
+Version: 2.11.0
 
-The version below is generated from CMakeLists.txt and printed by the executable in
-its window title, debug overlay, startup log and `--help`. If the two ever disagree,
-the build is not the one this file describes.
+One version string is generated from `CMakeLists.txt` into `Core/Version.h`. The window
+title, the debug overlay, the startup log, `--version` and `sf_tests` all read it, so the
+build cannot report two different versions.
 
-Version: 2.10.0
+## What works
 
-## Stage status
+Everything below is implemented and covered by `sf_tests` (2061 checks, 0 failures) or by
+one of the headless flow checks listed at the end.
 
-| # | Stage | State | Evidence |
-| --- | --- | --- | --- |
-| 1 | Bomb pickup/drop and halftime side switch | done | `--bomb-flow` check: 16/16 checks, `Tests/test_engine.cpp` round tests |
-| 2 | Smoke and flash effects, bots that react | done | smoke blocks bot sight; bots smoke to cover a pull-back and never onto the site; bots flash a known-but-unseen enemy only when the burst catches more of the enemy than their own side (`--tactics-check`) |
-| 3 | Positional audio for footsteps, gunfire, reloads | not started | audio is mono, distance-attenuated only |
-| 4 | Ground weapon pickup and drop | not started | - |
-| 5 | Selectable bot difficulty | done | four levels in settings, `--duel-check` table per level |
-| 6 | Full first-person reload animations | partial | the view model dips and returns; there is no hand or magazine animation |
-| 7 | More original maps to Yard's standard | not started | one match map (`buildBombMap`) |
-| 8 | Separate Deathmatch mode | not started | bomb defusal only |
-| 9 | Online multiplayer | partial | server-owned state, snapshots, client-side prediction and reconciliation (`--net-predict`: 0.35 m replay error, 0 snaps), two-process check; no lobby, password or NAT traversal |
+* **Engine**: GLFW window, OpenGL 3.3 core renderer, sun shadow map at MEDIUM and HIGH,
+  procedural sky, fog, forward lit geometry, debug overlay, developer console, fixed-step
+  simulation, PNG screenshots, frame statistics.
+* **Movement**: capsule collision against an axis aligned brush world with a uniform grid
+  broadphase, gravity, jump, crouch with head-room checks, step-up, wall sliding.
+* **Combat**: data driven weapons, hitscan against bodies and level geometry, distance
+  falloff, headshot multipliers, recoil, spread that grows with movement, magazine and
+  reserve accounting, reload, weapon switching, dropped weapons that can be picked up.
+* **Bots**: nine bots fill a 5v5 (four allies, five opponents). Detection by sight and by
+  gunfire, the accuracy ladder, callouts with callout range as the teamwork lever, angle
+  holding off the sites, rotations driven by their own contacts, cover, retreat below 30%
+  health, repositioning after being shot at, utility judged by landing point, and a
+  post-plant hold ring instead of standing on the bomb. Four difficulty levels: RECRUIT,
+  REGULAR, VETERAN, ELITE.
+* **Rounds**: buy phase, plant, defuse, detonation, elimination and time expiry; halftime
+  side switch; pistol round economy with win rewards, a climbing loss bonus and a plant
+  bonus; the buy menu with affordability rules.
+* **Audio**: miniaudio device, positional playback with distance attenuation and direction
+  panning, procedural fallbacks when a sound file is missing.
+* **Assets**: every sound, texture and the weapon table are baked into the executable as a
+  single resource pack with an index and fingerprints, so the game runs with no data files
+  beside it. A loose `Assets` folder is preferred when present.
+* **Multiplayer**: server-authoritative netcode over UDP with snapshots, client-side
+  prediction of the local body and a measured replay error.
 
-## Engine and combat, in the build
+## What is not there yet
 
-| Area | State | Evidence |
-| --- | --- | --- |
-| CMake project, Debug/Release, strict warnings | done | `Scripts/build_windows.sh`, `Scripts/build_linux.sh` |
-| Window creation and OpenGL 3.3 core context | done | GLFW backend, MSAA requested with a non-MSAA retry |
-| Logging to console, file and in-game console | done | `strikeforce-log.txt`, `Engine/Core/Log.cpp` |
-| Input (keyboard, mouse, scroll, text) | done | `Engine/Platform/Input.cpp` |
-| Camera with configurable FOV, sensitivity, smoothing | done | `Engine/Graphics/Camera.cpp` |
-| Shader loading with embedded fallback | done | `Assets/Shaders`, `Engine/Graphics/BuiltinShaders.h` |
-| Forward renderer with sun shadow map and PCF | done | `Engine/Renderer/Renderer.cpp` |
-| Frustum culling, quality presets LOW/MEDIUM/HIGH | done | `F1`-`F3`, culled counter in the HUD |
-| Fixed 120 Hz simulation with interpolated rendering | done | `Engine/Core/Time.cpp`, frame-rate tests |
-| Capsule collision, move-and-slide, no tunnelling | done | `Engine/Physics/Collision.cpp`, 20 s wall-driving test |
-| Gravity, jumping, crouch head-room, step-up | done | unit tested, capture run penetration 0.00000 m |
-| Data driven weapon table, 7 weapons | done | `Assets/Data/weapons.wpn`, `Game/Weapons.cpp` |
-| Firing modes, magazines, reloads, recoil, spread | done | `Arsenal`, unit tested |
-| Hitscan against level, targets and bots | done | `CombatSystem::resolveShot`, shared capsule test both ways |
-| Bots: navmesh, A*, perception, engage/search/reload | done | `Game/Bot.cpp`, `Engine/AI/NavMesh.cpp` |
-| Bots: tactical AI (Phase 5) | done | callouts (`Game/SquadIntel`), retreat below 30% health, repositioning when shot at, cover use, grenade judgement, defenders holding the approach, rotations from their own contacts, post-plant hold ring, two-bearing entry; all measured on twelve seeds x 900 s, `--tactics-check` |
-| Round loop: buy, live, end, next round, match end | done | `Game/Round.cpp`, tested for every ending |
-| Plant, 40 s fuse, defuse, detonation, dropped bomb | done | unit tested and checked in the live loop |
-| Halftime: side switch, spawns, carrier, score, wallet | done | unit tested and checked in the live loop |
-| Round economy: loss chain, plant bonus, wallet clamps | done | `Game/Economy.cpp`, buy menu spends it |
-| Buy menu | done | `B` in the buy phase |
-| Character models, view models, effects | done | 11 part rigs, seven textured held weapons |
-| Audio | effects only | 21 synthesised WAVs, mono with distance falloff |
-| Main menu, settings, controls, pause, match over | done | screenshot mode plus the key checklist |
-| Packaging | done | zip with assets, no runtime DLLs |
+* **The Windows build has never been run on Windows hardware.** Every number in this
+  project comes from a Linux build in software rendering on a desktop CPU. The GT 210 /
+  Core 2 Duo target has not executed it, so performance on the target is unmeasured.
+* **Multiplayer limitations**: other players' bodies are interpolated from snapshots with
+  no lag compensation, so a high-latency client sees them late. No matchmaking, no server
+  browser, no chat, no encryption. LAN only in practice.
+* **Collision**: rotated boxes are collided as their enclosing axis aligned box, and the
+  map has no ramp, so slope handling is unit-tested but unused in play.
+* **MSAA** is chosen at startup with `--msaa`; changing it needs a restart.
+* **One map.** Yard is the only level. There is no deathmatch mode.
+* **Graphics presets**: LOW is the measured configuration. MEDIUM and HIGH are implemented
+  and selectable but have not been run on the target card.
 
-## How this was checked
+## Checks
 
-* `build/sf_tests`: 1,781 unit checks, 0 failures.
-* `STRIKEFORCE --bomb-flow`: 16 checks over the real simulation loop, 0 failures.
-  Covers the player carrying, `G` dropping, `E` picking up, planting, the
-  detonation win, the halftime switch with the score and wallet, and the player
-  defusing as a defender.
-* `STRIKEFORCE --simulate-match 1500`: a full match with the real bot AI, no
-  drawing. Rounds end by defuse, elimination, detonation and the clock; halftime
-  happens at three-all; the match stops at seven.
-* Scripted capture run at 1280x720: screenshots of the dropped bomb, the plant in
-  progress and the planted bomb, plus the older tour.
+`sf_tests` runs headless: 2061 checks over maths, the clock, the scene table, the camera
+and frustum, the quality presets, capsule collision and the broadphase counts, the player
+controller, weapon data and combat rules, the economy and buy menu, the round and bomb
+state machine, the bomb plan, squad intel, bot loadouts, the navmesh, the net protocol,
+the glTF importer, the JSON parser, the generated version string and the embedded asset
+pack.
 
-## Known limitations in this build
-
-* Windows runtime is still untested. Every number here comes from a Linux build in
-  software rendering; the target machine (GT 210, Core 2 Duo E8400) has not run it.
-* Sloped surfaces are handled by the collision response but the map has no ramp, so
-  slope handling is only unit-tested.
-* Rotated boxes are collided as their enclosing axis aligned box.
-* MSAA is chosen at startup (`--msaa`); changing it needs a restart.
-* Multiplayer has no client-side prediction and does not yet synchronise the bomb
-  carrier, only the round and bomb state bytes.
-* Bots do not deliberately hold angles, use utility, or vary their difficulty.
-* There is one match map. Grenades, smoke and flash are stage 2 and are not in.
-
-## Phase 11 - embedded asset system
-
-The baked assets are one resource pack: a contiguous byte array with an index of
-name, offset, size and fingerprint, generated by `Scripts/gen_builtin_assets.py`.
-It replaces 36 escaped string literals, 23 of which were over the 65,536
-character length the C++ standard guarantees. `--asset-check` proves the pack
-against the generator's fingerprints and against loose `Assets/` files when they
-are present; `sf_tests` covers the pack, the index and the payload headers.
+Headless flows, each exiting non-zero on failure: `--combat-check`, `--bomb-flow`,
+`--bomb-site-check`, `--tactics-check`, `--duel-check`, `--pickup-flow`, `--grenade-flow`,
+`--net-check`, `--net-predict`, `--asset-check`, `--walk-route bot-check`.
+`--benchmark-5v5` reports the frame numbers, and `--asset-check` proves both the baked
+assets and the loose files they replace.

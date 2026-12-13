@@ -446,10 +446,7 @@ void GameApp::buildOverlay() {
     float y = 10.0f;
     const float x = 12.0f;
 
-    m_overlay.drawTextShadowed(x, y, titleColor,
-                               kCombatEnabled ? kVersionLabel
-                                              : "STRIKEFORCE  MILESTONE 2",
-                               scale + 0.28f);
+    m_overlay.drawTextShadowed(x, y, titleColor, kVersionLabel, scale + 0.28f);
     y += lineHeight + 4.0f;
 
     char buffer[256];

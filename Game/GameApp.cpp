@@ -41,7 +41,10 @@ bool GameApp::initialize(const AppOptions& options) {
     WindowConfig config;
     config.width = options.width;
     config.height = options.height;
-    config.title = kCombatEnabled ? SF_VERSION_DISPLAY : "STRIKEFORCE - Milestone 2";
+    // One label everywhere: the window, the overlay, the log and --version all
+    // read the version CMakeLists.txt generates, so a build cannot name itself
+    // two different things.
+    config.title = SF_VERSION_DISPLAY;
     config.vsync = options.vsync && !options.benchmarkFiveVsFive;
     config.msaaSamples = options.benchmarkFiveVsFive ? 0 : std::clamp(savedMsaa, 0, 4);
     config.fullscreen = options.fullscreen;

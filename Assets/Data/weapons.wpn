@@ -16,7 +16,6 @@
 # falloff_start   distance where damage starts to fall off
 # falloff_end     distance where damage reaches the minimum
 # falloff_min     damage multiplier at falloff_end
-# cost            in-game price (used from Milestone 5)
 
 weapon pistol
 name P-9 SIDEARM
@@ -37,7 +36,6 @@ range 70
 falloff_start 18
 falloff_end 45
 falloff_min 0.55
-cost 500
 
 weapon rifle
 name VK-74 RIFLE
@@ -58,7 +56,6 @@ range 120
 falloff_start 30
 falloff_end 80
 falloff_min 0.6
-cost 2700
 
 weapon smg
 name NX-9 SMG
@@ -79,7 +76,6 @@ range 80
 falloff_start 14
 falloff_end 40
 falloff_min 0.5
-cost 1250
 
 weapon shotgun
 name BR-12 BREACHER
@@ -100,7 +96,6 @@ range 40
 falloff_start 8
 falloff_end 22
 falloff_min 0.25
-cost 1900
 
 weapon sniper
 name LR-50 LANCE
@@ -121,7 +116,6 @@ range 250
 falloff_start 200
 falloff_end 250
 falloff_min 0.85
-cost 4700
 
 weapon machinegun
 name MG-7 BULWARK
@@ -142,7 +136,6 @@ range 120
 falloff_start 28
 falloff_end 75
 falloff_min 0.6
-cost 5200
 
 weapon knife
 name K-2 FIELD KNIFE
@@ -163,4 +156,3 @@ range 2.2
 falloff_start 2.2
 falloff_end 2.2
 falloff_min 1.0
-cost 0

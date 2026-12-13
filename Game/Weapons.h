@@ -36,7 +36,6 @@ struct WeaponDefinition {
     float falloffStart = 20.0f;
     float falloffEnd = 60.0f;
     float falloffMin = 0.6f;
-    float cost = 0.0f;
 
     /// Damage of one pellet after distance falloff.
     float damageAtDistance(float distance, bool headshot) const;
