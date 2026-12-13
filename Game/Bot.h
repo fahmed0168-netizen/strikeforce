@@ -192,6 +192,8 @@ public:
     bool hasTarget() const { return m_targetIndex >= 0; }
     /// True while the bot is moving off the spot it was just shooting from.
     bool repositioning() const { return m_repositionTimer > 0.0f; }
+    /// True while the bot is moving into a spot it can shoot from and be less seen.
+    bool takingCover() const { return m_coverTimer > 0.0f; }
     bool targetIsPlayer() const { return m_targetIsPlayer; }
     float distanceToTarget() const { return m_distanceToTarget; }
     bool holdingFireForAlly() const { return m_holdingFireForAlly; }
@@ -276,6 +278,10 @@ private:
     /// Seconds since this bot was last shot at, which is the honest signal that
     /// something knows where it is.
     float m_underFireTimer = 0.0f;
+    /// Moving to a spot where the body is behind something and the head is not.
+    float m_coverTimer = 0.0f;
+    float m_coverCooldown = 0.0f;
+    glm::vec3 m_coverPoint{0.0f};
     /// Seconds left looking away from this bot's own flash, and where it will pop.
     float m_avertTimer = 0.0f;
     glm::vec3 m_avertPoint{0.0f};

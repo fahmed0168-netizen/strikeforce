@@ -192,6 +192,23 @@ ring costs seven defuses and returns five attacker wins.
   times a round instead of thirteen. That version gives the plant rate back and
   more, and one empty round out of 67 says it is a real move and not a tic.
 
+**Cover use while fighting**
+
+- A bot that can see an enemy and is standing in the open moves to the nearest
+  spot where its head can see that enemy and its body cannot be seen from it, then
+  fights from there. Two raycasts per candidate: eye to the enemy's eye must be
+  clear, chest to the enemy's eye must not be. Sixteen directions at 2.5 m and
+  5 m, nearest wins, 1.6 s of walking, 6 s cooldown.
+- It only fires when something is actually shooting at the bot, or when it is below
+  60% health. Doing it whenever an enemy is visible cost nine points of plant rate
+  in the first batch, because a bot walking to cover is a bot not pushing. Same
+  lesson as the repositioning trigger.
+- Twelve seeds x 900 s, like for like: without it 134 rounds, 124 planted (93%), 65
+  attacker wins, 63 defused, 59 elim; with it 122 rounds, 116 (95%), 65 wins, 52
+  defused, 64 elim. Plant rate up two points, attacker wins level in absolute terms
+  and 53% of rounds against 48.5%, defuses down eleven. It fires about once a round
+  (142 times in 122 rounds) and 42 of 122 rounds had none.
+
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
 133, bot accuracy 3.6% -> 2.2%, and the round now ends by elimination instead of a

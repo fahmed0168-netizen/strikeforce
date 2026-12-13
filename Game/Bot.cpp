@@ -74,6 +74,8 @@ void Bot::spawn(const glm::vec3& feet, float yawDegrees) {
     m_shotsSeen = m_shotsFired;
     m_repositionTimer = 0.0f;
     m_repositionCooldown = 0.0f;
+    m_coverTimer = 0.0f;
+    m_coverCooldown = 0.0f;
 }
 
 void Bot::setWeapon(const WeaponDefinition& weapon) {
@@ -120,6 +122,16 @@ bool Bot::applyDamage(float amount) {
     m_hasDestination = false;
     return true;
 }
+
+namespace {
+bool lineClear(const CollisionWorld& world, const glm::vec3& from, const glm::vec3& to) {
+    const glm::vec3 delta = to - from;
+    const float distance = glm::length(delta);
+    if (distance < 1e-4f) return true;
+    RayHit hit;
+    return !world.raycast(from, delta / distance, distance, &hit);
+}
+} // namespace
 
 bool Bot::withinFov(const glm::vec3& target) const {
     const glm::vec3 toTarget = target - eyePosition();
@@ -280,6 +292,59 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         return;
     }
     if (m_repositionTimer > 0.0f) m_repositionTimer = 0.0f;
+
+    // Cover use while fighting. A bot that can see an enemy and is standing in the
+    // open is being seen by it, and that is what loses straight trades. It moves to
+    // the nearest spot where its head can see the enemy and its body cannot be
+    // seen, then fights from there.
+    if (m_coverCooldown > 0.0f) m_coverCooldown -= deltaSeconds;
+    if (m_coverTimer > 0.0f) {
+        m_coverTimer -= deltaSeconds;
+        if (m_repathTimer <= 0.0f) setDestination(nav, m_coverPoint, false);
+        return;
+    }
+    // Taking cover is worth doing when something is actually shooting at this bot,
+    // or when it is hurt enough that a straight trade is one it loses. Doing it
+    // whenever it can see an enemy costs the attack nine points of plant rate: a
+    // bot walking to cover is a bot not pushing.
+    const bool wantsCover = m_underFireTimer > 0.0f || m_health <= m_config.maxHealth * 0.6f;
+    if (m_canSeeTarget && wantsCover && m_state != BotState::Retreat &&
+        m_state != BotState::Reload && m_coverCooldown <= 0.0f && m_targetIndex >= 0 &&
+        m_targetIndex < static_cast<int>(actors.size()) && m_health > m_config.maxHealth * 0.4f) {
+        const glm::vec3 enemyEye = actors[static_cast<size_t>(m_targetIndex)].eye;
+        const glm::vec3 chest = m_feet + glm::vec3(0.0f, m_config.eyeHeight * 0.62f, 0.0f);
+        if (lineClear(world, chest, enemyEye)) {
+            glm::vec3 best(0.0f);
+            float bestDistance = 1.0e9f;
+            for (int step = 0; step < 16; ++step) {
+                const float angle = static_cast<float>(step) * 6.2831853f / 16.0f;
+                const glm::vec3 dir(std::cos(angle), 0.0f, std::sin(angle));
+                for (float radius : {2.5f, 5.0f}) {
+                    const glm::vec3 point = nav.nearestWalkable(m_feet + dir * radius);
+                    const float distance = glm::length(point - m_feet);
+                    if (distance < 1.0f || distance > 6.0f) continue;
+                    const glm::vec3 coverEye = point + glm::vec3(0.0f, m_config.eyeHeight, 0.0f);
+                    const glm::vec3 coverChest =
+                        point + glm::vec3(0.0f, m_config.eyeHeight * 0.62f, 0.0f);
+                    if (!lineClear(world, coverEye, enemyEye)) continue;
+                    if (lineClear(world, coverChest, enemyEye)) continue;
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        best = point;
+                    }
+                }
+            }
+            if (bestDistance < 1.0e8f) {
+                m_coverPoint = best;
+                m_coverTimer = 1.6f;
+                m_coverCooldown = 6.0f;
+                SF_INFO("BOT_COVER team=%d move=%.1fm", m_team, static_cast<double>(bestDistance));
+                if (m_repathTimer <= 0.0f) setDestination(nav, m_coverPoint, true);
+                return;
+            }
+        }
+        m_coverCooldown = 2.0f;
+    }
 
     if (m_hasObjective && m_state != BotState::Reload && !m_canSeeTarget) {
         m_state = BotState::Search;
