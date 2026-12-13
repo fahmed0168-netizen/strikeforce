@@ -59,6 +59,20 @@ judgement rather than impossible aim.
 - a third teammate that could not see the enemy had its yaw turned 197 degrees by
   the callout while its own eyes reported nothing
 
+**Grenade intelligence (smoke only)**
+
+- `Bot::wantsSmoke` is true only when there is something worth covering: a sighted
+  enemy at 6-30 m while the bot is breaking contact or reloading. Any other time a
+  grenade is one thrown for the sake of throwing one.
+- The throw comes from that bot's own eye along its own line, one smoke per bot per
+  round. Flash grenades for bots are not done.
+
+**Balance note.** Bots smoking when they are losing a trade is new behaviour in a
+match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
+133, bot accuracy 3.6% -> 2.2%, and the round now ends by elimination instead of a
+defuse. The duel table is unchanged. This is the first Phase 5 change that moves how
+a match plays and it is the user's to accept.
+
 ## Still to do in this phase
 
 - Coordinated attacking groups: attackers currently follow the carrier to the plan's
@@ -68,7 +82,7 @@ judgement rather than impossible aim.
 - Site rotations in response to enemy activity, rather than the fixed 2:1 split.
 - Repositioning after an engagement, and cover use beyond backing off to preferred
   range.
-- Grenade intelligence: bots do not throw smoke or flash at all yet.
+- Flash grenades for bots: only smoke is wired.
 - The frames looked at, the phase report, version 2.4.0, Windows build, package and
   publish.
 
