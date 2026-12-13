@@ -13,7 +13,7 @@
 
 namespace sf {
 
-enum class BotState { Idle, Patrol, Engage, Search, Reload, Dead };
+enum class BotState { Idle, Patrol, Engage, Search, Reload, Retreat, Dead };
 
 const char* botStateName(BotState state);
 
@@ -78,6 +78,11 @@ struct BotConfig {
     /// How far a teammate's callout carries. Zero means this bot does not act on
     /// what its side knows, only on what it can see: a recruit fights alone.
     float calloutRange = 30.0f;
+    /// Below this share of health a bot breaks contact instead of trading shots.
+    float retreatHealthFraction = 0.30f;
+    float retreatSeconds = 2.5f;
+    /// How long before a bot that has broken contact once will do it again.
+    float retreatCooldownSeconds = 6.0f;
 };
 
 /// One enemy. Pure logic: no OpenGL, no scene, so the whole thing runs in the
@@ -156,6 +161,7 @@ public:
     bool alive() const { return m_state != BotState::Dead; }
     BotState state() const { return m_state; }
     bool canSeeTarget() const { return m_canSeeTarget; }
+    bool retreating() const { return m_state == BotState::Retreat; }
     bool hasTarget() const { return m_targetIndex >= 0; }
     bool targetIsPlayer() const { return m_targetIsPlayer; }
     float distanceToTarget() const { return m_distanceToTarget; }
@@ -166,6 +172,8 @@ public:
     void noteHitLanded() { ++m_hitsLanded; }
     float respawnTimer() const { return m_respawnTimer; }
     std::size_t pathPointCount() const { return m_path.size(); }
+    bool hasDestination() const { return m_hasDestination; }
+    const glm::vec3& destination() const { return m_destination; }
     const glm::vec3& lastKnownTargetPosition() const { return m_lastKnownTargetPosition; }
 
 private:
@@ -220,6 +228,8 @@ private:
     float m_reactionTimer = 0.0f;
     /// How long a teammate's callout stays worth aiming at.
     float m_teammateContactTimer = 0.0f;
+    float m_retreatTimer = 0.0f;
+    float m_retreatCooldown = 0.0f;
     float m_fireCooldown = 0.0f;
     int m_magazine = 30;
     float m_reloadTimer = 0.0f;

@@ -610,6 +610,62 @@ void testBotCannotSeeThroughAWall() {
     }
 }
 
+void testBotBreaksContactWhenBadlyHurt() {
+    sf::CollisionWorld world = makeDividedRoom();
+    sf::NavMesh nav;
+    sf::CapsuleShape shape;
+    CHECK(nav.build(world, 0.4f, shape));
+
+    sf::Bot bot;
+    bot.spawn(glm::vec3(-7.0f, 0.0f, -7.0f), 0.0f);
+    bot.setTeam(1);
+    std::vector<sf::ActorView> actors(2);
+    actors[0].feet = glm::vec3(-2.0f, 0.0f, -7.0f);
+    actors[0].eye = actors[0].feet + glm::vec3(0.0f, 1.62f, 0.0f);
+    actors[0].team = 0;
+    actors[0].isPlayer = true;
+    actors[0].alive = true;
+    actors[1].feet = bot.feetPosition();
+    actors[1].eye = bot.eyePosition();
+    actors[1].team = 1;
+
+    const float step = 1.0f / 120.0f;
+    std::vector<sf::BotShot> shots;
+    for (int i = 0; i < 120; ++i) {
+        shots.clear();
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+    }
+    // A healthy bot stands in the fight.
+    CHECK(!bot.retreating());
+    CHECK(bot.canSeeTarget());
+
+    // Hurt badly, it pulls back instead of trading the rest of its health away.
+    bot.applyDamage(80.0f);
+    CHECK(bot.alive());
+    bool retreated = false;
+    bool destinationIsAway = false;
+    for (int i = 0; i < 120 * 4; ++i) {
+        shots.clear();
+        actors[1].feet = bot.feetPosition();
+        actors[1].eye = bot.eyePosition();
+        bot.update(step, nav, world, actors, 1, &shots);
+        if (!bot.retreating()) continue;
+        retreated = true;
+        if (!bot.hasDestination()) continue;
+        // The place it is heading for is on the far side of itself from the enemy.
+        const glm::vec3 toDestination = bot.destination() - bot.feetPosition();
+        const glm::vec3 toEnemy = actors[0].feet - bot.feetPosition();
+        if (glm::dot(toDestination, toEnemy) < 0.0f) destinationIsAway = true;
+    }
+    CHECK(retreated);
+    CHECK(destinationIsAway);
+    // It does not run for the rest of the round: once the pull-back is done it
+    // fights again.
+    CHECK(!bot.retreating());
+}
+
 void testCalloutRangeRisesWithDifficulty() {
     // Teamwork is a difficulty lever in its own right, and it must not be bought
     // with accuracy: the aim spread is unchanged by this.
@@ -2477,6 +2533,7 @@ int main() {
     testNavMeshPathGoesThroughTheDoorway();
     testBotWalksToThePlayerAndEngages();
     testBotCannotSeeThroughAWall();
+    testBotBreaksContactWhenBadlyHurt();
     testCalloutRangeRisesWithDifficulty();
     testSquadIntelSharesAndForgets();
     testBotTurnsToATeammatesCallout();

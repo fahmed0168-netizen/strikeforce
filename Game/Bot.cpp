@@ -36,6 +36,7 @@ const char* botStateName(BotState state) {
         case BotState::Engage: return "ENGAGE";
         case BotState::Search: return "SEARCH";
         case BotState::Reload: return "RELOAD";
+        case BotState::Retreat: return "RETREAT";
         case BotState::Dead: return "DEAD";
     }
     return "UNKNOWN";
@@ -225,6 +226,7 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
                       const std::vector<ActorView>& actors) {
     m_timeSinceSeen += deltaSeconds;
     if (m_teammateContactTimer > 0.0f) m_teammateContactTimer -= deltaSeconds;
+    if (m_retreatCooldown > 0.0f) m_retreatCooldown -= deltaSeconds;
     m_repathTimer -= deltaSeconds;
 
     if (m_state == BotState::Dead) {
@@ -250,7 +252,39 @@ void Bot::updateState(float deltaSeconds, const NavMesh& nav, const CollisionWor
         setDestination(nav, m_objective, false);
     }
 
+    // A bot that is losing the trade breaks contact instead of standing in it.
+    // Once per cooldown: a wounded bot that has already pulled back fights on
+    // rather than running from everything for the rest of the round.
+    if (m_state != BotState::Retreat && m_state != BotState::Dead && m_retreatCooldown <= 0.0f &&
+        m_health <= m_config.maxHealth * m_config.retreatHealthFraction &&
+        (m_canSeeTarget || m_timeSinceSeen < 1.0f)) {
+        m_state = BotState::Retreat;
+        m_retreatTimer = m_config.retreatSeconds;
+        m_retreatCooldown = m_config.retreatCooldownSeconds;
+    }
+
     switch (m_state) {
+        case BotState::Retreat: {
+            m_retreatTimer -= deltaSeconds;
+            const glm::vec3 from =
+                m_targetIndex >= 0 && m_targetIndex < static_cast<int>(actors.size())
+                    ? actors[static_cast<size_t>(m_targetIndex)].feet
+                    : m_lastKnownTargetPosition;
+            glm::vec3 away = m_feet - from;
+            away.y = 0.0f;
+            if (glm::length(away) < 0.5f) away = glm::vec3(1.0f, 0.0f, 0.0f);
+            away = glm::normalize(away);
+            if (m_repathTimer <= 0.0f) {
+                setDestination(nav, nav.nearestWalkable(m_feet + away * 10.0f), false);
+            }
+            if (m_retreatTimer <= 0.0f) {
+                m_state = m_canSeeTarget ? BotState::Engage : BotState::Search;
+                m_hasDestination = false;
+                m_path.clear();
+                m_pathIndex = 0;
+            }
+            break;
+        }
         case BotState::Reload: {
             m_reloadTimer -= deltaSeconds;
             if (m_reloadTimer <= 0.0f) {
@@ -329,6 +363,7 @@ void Bot::updateMovement(float deltaSeconds, const CollisionWorld& world) {
     glm::vec3 desired(0.0f);
     const bool wantsToWalk =
         (m_state == BotState::Patrol || m_state == BotState::Search ||
+         m_state == BotState::Retreat ||
          (m_state == BotState::Engage && m_hasDestination)) &&
         m_pathIndex < m_path.size();
     if (wantsToWalk) {
