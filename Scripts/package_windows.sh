@@ -30,6 +30,8 @@ rm -rf "${PKG}/Assets/Shaders"
 cp "${ROOT}/README.md" "${ROOT}/CREDITS.md" "${ROOT}/DEVELOPMENT_STATUS.md" "${PKG}/"
 cp "${ROOT}/LICENSES/THIRD_PARTY.md" "${PKG}/LICENSES/"
 cp "${ROOT}/Docs/map-yard.png" "${PKG}/"
+cp "${ROOT}/Scripts/BENCHMARK.bat" "${PKG}/"
+cp "${ROOT}/Docs/MEASURE-ON-YOUR-MACHINE.md" "${PKG}/"
 
 ZIP="${OUT_DIR}/STRIKEFORCE-v${VERSION}-win64.zip"
 rm -f "${ZIP}"
