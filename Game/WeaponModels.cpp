@@ -336,6 +336,7 @@ MeshData buildWeaponMesh(const std::string& weaponId, WeaponGeometry* geometry,
 }
 
 
+
 MeshData buildWeaponMagazineMesh(const std::string& weaponId) {
     const Shape shape = shapeFor(weaponId);
     MeshBuilder builder;
@@ -343,55 +344,22 @@ MeshData buildWeaponMagazineMesh(const std::string& weaponId) {
     return builder.build();
 }
 
-glm::vec3 weaponSupportHandAnchor(const std::string& weaponId) {
-    const Shape shape = shapeFor(weaponId);
-    const float frontOfBody = -shape.bodyLength * 0.5f;
-    const float handguardCentre = frontOfBody - std::max(0.05f, shape.handguardLength * 0.55f);
-    return glm::vec3(-0.006f, -shape.handguardRadius * 0.85f, handguardCentre);
-}
-
-glm::vec3 weaponMagazineAnchor(const std::string& weaponId) {
-    const Shape shape = shapeFor(weaponId);
-    const float top = -shape.bodyHeight * 0.45f;
-    // The middle of the magazine stack, in the weapon mesh's own space.
-    return glm::vec3(0.0f, top - shape.magazineLength * 0.45f,
-                     -0.02f - std::tan(glm::radians(shape.magazineAngle)) * shape.magazineLength * 0.45f);
-}
-
-bool weaponHasMagazine(const std::string& weaponId) {
-    return shapeFor(weaponId).magazineLength > 0.0f;
-}
-
-MeshData buildWeaponHandsMesh(const std::string& weaponId, bool leftHand, bool rightHand) {
-    const Shape shape = shapeFor(weaponId);
-    MeshBuilder builder;
-    const float halfBody = shape.bodyLength * 0.5f;
-    const float frontOfBody = -halfBody;
-    const float backOfBody = halfBody;
-
-    // Right hand on the grip, left hand under the handguard; forearms run back
-    // toward the camera and down out of frame.
-    const glm::vec3 gripHand(0.004f, -shape.bodyHeight * 0.70f, backOfBody * 0.60f);
-    if (rightHand) {
-        builder.addTaperedBox(at(gripHand, 22.0f), glm::vec3(0.062f, 0.085f, 0.080f),
-                              glm::vec3(0.056f, 0.080f, 0.076f));
-        builder.addTaperedBox(at(gripHand + glm::vec3(0.010f, -0.070f, 0.085f), 30.0f, -12.0f),
-                              glm::vec3(0.062f, 0.062f, 0.130f), glm::vec3(0.066f, 0.066f, 0.140f));
-    }
-
-    const float handguardCentre =
-        frontOfBody - std::max(0.05f, shape.handguardLength * 0.55f);
-    const glm::vec3 supportHand(-0.006f, -shape.handguardRadius * 0.85f, handguardCentre);
-    if (leftHand) {
-        builder.addTaperedBox(at(supportHand), glm::vec3(0.070f, 0.062f, 0.100f),
-                              glm::vec3(0.066f, 0.058f, 0.095f));
-        builder.addTaperedBox(at(supportHand + glm::vec3(-0.024f, -0.055f, 0.110f), 26.0f, 18.0f),
-                              glm::vec3(0.064f, 0.060f, 0.150f), glm::vec3(0.068f, 0.064f, 0.160f));
-    }
-    return builder.build();
-}
-
 namespace {
+
+/// Where the support hand rests on a weapon: on the fore-end for a rifle-class
+/// weapon, cupping the grip hand for a pistol-class one, which has no fore-end
+/// long enough to hold.
+glm::vec3 supportHandPoint(const Shape& shape) {
+    const float frontOfBody = -shape.bodyLength * 0.5f;
+    const float backOfBody = shape.bodyLength * 0.5f;
+    if (shape.handguardLength < 0.08f) {
+        const glm::vec3 grip(0.0f, -shape.bodyHeight * 0.62f, backOfBody * 0.62f);
+        return grip + glm::vec3(-0.020f, -0.030f, -0.012f);
+    }
+    return glm::vec3(-0.006f, -shape.handguardRadius * 0.85f,
+                     frontOfBody - std::max(0.05f, shape.handguardLength * 0.55f));
+}
+
 void addGlovedSleeve(MeshBuilder& builder, glm::vec3 hand, glm::vec3 elbow, bool rightHand) {
     const glm::vec3 length = hand - elbow;
     const glm::vec3 z = -glm::normalize(length);
@@ -418,6 +386,43 @@ void addGlovedSleeve(MeshBuilder& builder, glm::vec3 hand, glm::vec3 elbow, bool
                              glm::radians(-side*28.0f),glm::vec3(0,1,0));
     builder.addCylinder(thumb,.009f,.0065f,.028f,8);
 }
+
+} // namespace
+
+glm::vec3 weaponSupportHandAnchor(const std::string& weaponId) {
+    return supportHandPoint(shapeFor(weaponId));
+}
+
+glm::vec3 weaponMagazineAnchor(const std::string& weaponId) {
+    const Shape shape = shapeFor(weaponId);
+    const float top = -shape.bodyHeight * 0.45f;
+    // The middle of the magazine stack, in the weapon mesh's own space.
+    return glm::vec3(0.0f, top - shape.magazineLength * 0.45f,
+                     -0.02f - std::tan(glm::radians(shape.magazineAngle)) * shape.magazineLength * 0.45f);
+}
+
+bool weaponHasMagazine(const std::string& weaponId) {
+    return shapeFor(weaponId).magazineLength > 0.0f;
+}
+
+MeshData buildWeaponHandsMesh(const std::string& weaponId, bool leftHand, bool rightHand) {
+    const Shape shape = shapeFor(weaponId);
+    const float backOfBody = shape.bodyLength * 0.5f;
+    MeshBuilder builder;
+
+    // Gloved hands and sleeves rather than boxes. The box hands were built
+    // around the rifle and read as loose slabs on a pistol, which has no
+    // fore-end: on a pistol the support hand wraps the grip hand instead.
+    const glm::vec3 grip(0.0f, -shape.bodyHeight * 0.62f, backOfBody * 0.62f);
+    if (rightHand) {
+        addGlovedSleeve(builder, grip + glm::vec3(0.004f, -0.008f, 0.008f),
+                        grip + glm::vec3(0.112f, -0.170f, 0.185f), true);
+    }
+    if (leftHand) {
+        const glm::vec3 support = supportHandPoint(shape);
+        addGlovedSleeve(builder, support, support + glm::vec3(-0.135f, -0.205f, 0.235f), false);
+    }
+    return builder.build();
 }
 
 MeshData buildImportedRifleHands(bool leftHand, bool rightHand) {

@@ -1,6 +1,6 @@
 # STRIKEFORCE development status
 
-Version: 2.12.0
+Version: 2.12.1
 
 One version string is generated from `CMakeLists.txt` into `Core/Version.h`. The window
 title, the debug overlay, the startup log, `--version` and `sf_tests` all read it, so the

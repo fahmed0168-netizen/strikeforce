@@ -1,7 +1,7 @@
 # STRIKEFORCE
 
 An original tactical first-person shooter with a custom OpenGL 3.3 engine.
-The version is 2.12.0. One version string is generated from `CMakeLists.txt` into
+The version is 2.12.1. One version string is generated from `CMakeLists.txt` into
 `Core/Version.h`, and the window title, the debug overlay (F4), the startup log and
 `--version` all print it, so a build can always name itself.
 
