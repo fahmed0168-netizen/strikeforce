@@ -1,0 +1,46 @@
+# Phase 7 — rendering pipeline optimization
+
+Status: **not started**. Baseline recorded, nothing changed yet.
+
+## The baseline to beat
+
+`--benchmark-5v5`, nine bots, 60 sampled frames, 1280x720, preset LOW, software
+rasteriser on this machine:
+
+| measure | value |
+| --- | --- |
+| draws (max in a frame) | 100 |
+| shadow draws | 0 (LOW has no shadow pass) |
+| triangles | 84,171 |
+| CPU submission p50 / p95 | 8.6 ms / 11.3 ms |
+| frame p50 / p95 | 179.4 ms / 227.9 ms |
+
+On the target machine (GT 210, Core 2 Duo E8400) the equivalent frame measured
+40.43 ms of CPU against 40.21 ms of frame at LOW, so the frame there is CPU-bound
+and the submission number is the one that matters for it.
+
+## What the phase asks for
+
+Static geometry batching, OpenGL 3.3-compatible instanced rendering, material-based
+draw grouping, fewer redundant uniform updates, shadow-pass frustum culling,
+distance LOD, efficient character rendering, fewer texture binds, better
+visibility checks, and efficient handling of nine bots - without batching objects
+that need different materials or render states. Plus a debug statistics overlay:
+draw calls, triangles, visible and culled entities, shadow draw calls, CPU
+submission time, frame time, FPS.
+
+The overlay already shows draws, triangles, culled, shadow draws, frame time, CPU
+time and FPS (the frames in notes-phase6.md show all of them), so that item is
+mostly a matter of confirming each field is real and adding a visible-entity count.
+
+## Order of work
+
+1. Split the 100 draws by source (static world, characters, view model, smoke) so
+   the work goes where the draws are.
+2. Static geometry batching by material for the world.
+3. Character rendering: nine bots is the stated target.
+4. Instancing where the material and state allow it, and not where they do not.
+5. Uniform-update reduction in the lit path.
+6. Shadow-pass frustum culling (matters for MEDIUM and HIGH, not LOW).
+7. Visibility: distance culling and LOD.
+8. Re-measure against the table above and record the before/after honestly.
