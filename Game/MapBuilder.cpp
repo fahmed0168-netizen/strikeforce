@@ -27,19 +27,23 @@ struct ArenaMeshes {
 };
 
 /// Adds the axis aligned collider that matches a placed box. Rotated boxes are
-/// collided as their enclosing axis aligned box; the movement course uses
-/// unrotated boxes so the collision stays exact where it matters.
+/// collided as its own rotated box, so a prop turned on an angle blocks only the
+/// floor it stands on.
 void addCollider(CollisionWorld& world, const glm::vec3& position, const glm::vec3& scale,
                  float yawDegrees) {
+    // The collider is the prop's own box, rotated with it. This used to be the
+    // enclosing axis-aligned box, which for a prop turned 45 degrees blocked
+    // almost twice the floor area it occupies and stopped the player short of a
+    // corner that looked clear.
     const float radians = yawDegrees * 3.14159265f / 180.0f;
-    const float c = std::fabs(std::cos(radians));
-    const float s = std::fabs(std::sin(radians));
-    const glm::vec3 half = scale * 0.5f;
-    const glm::vec3 extent(half.x * c + half.z * s, half.y, half.x * s + half.z * c);
-    Aabb box;
-    box.min = position - extent;
-    box.max = position + extent;
-    world.addBox(box);
+    const float c = std::cos(radians);
+    const float s = std::sin(radians);
+    Obb box;
+    box.center = position;
+    box.halfExtents = scale * 0.5f;
+    box.axes = glm::mat3(glm::vec3(c, 0.0f, -s), glm::vec3(0.0f, 1.0f, 0.0f),
+                         glm::vec3(s, 0.0f, c));
+    world.addObb(box);
 }
 
 /// Decoration only: creates the visible piece without a collider, so the

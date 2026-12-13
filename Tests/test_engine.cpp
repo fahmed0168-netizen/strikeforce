@@ -310,6 +310,76 @@ void testHighSpeedCollision() {
     CHECK(moved.position.z > -1.0f);
 }
 
+void testCornersAndNarrowPassages() {
+    // An inside corner: two walls meeting. The capsule has to slide along one and
+    // stop at the other instead of catching on the seam or squeezing through it.
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-10.0f, -1.0f, -10.0f, 10.0f, 0.0f, 10.0f));
+    world.addBox(makeBox(0.0f, 0.0f, -10.0f, 1.0f, 3.0f, 10.0f));   // wall along +X side
+    world.addBox(makeBox(-10.0f, 0.0f, -1.0f, 10.0f, 3.0f, 0.0f));  // wall along -Z side
+    const sf::CapsuleShape shape;
+    // Walk diagonally into the corner: both walls push, and the capsule ends up
+    // clear of both rather than inside either.
+    const sf::MoveResult corner =
+        world.move(glm::vec3(-3.0f, 0.0f, -3.0f), shape, glm::vec3(1.0f, 0.0f, 1.0f) * 4.0f, 0.4f, 0.7f);
+    CHECK(corner.hitWall);
+    CHECK_NEAR(world.deepestPenetration(corner.position, shape), 0.0, 0.01);
+    CHECK(corner.position.x < -shape.radius + 0.01f);
+    CHECK(corner.position.z < -shape.radius + 0.01f);
+
+    // A corridor 1.1 m wide, against a capsule 0.7 m across: it fits, and walking
+    // straight down it must not catch on either side.
+    sf::CollisionWorld narrow;
+    narrow.addBox(makeBox(-10.0f, -1.0f, -10.0f, 10.0f, 0.0f, 10.0f));
+    narrow.addBox(makeBox(-1.1f, 0.0f, -10.0f, -0.55f, 3.0f, 10.0f));
+    narrow.addBox(makeBox(0.55f, 0.0f, -10.0f, 1.1f, 3.0f, 10.0f));
+    const sf::MoveResult through =
+        narrow.move(glm::vec3(0.0f, 0.0f, 8.0f), shape, glm::vec3(0.0f, 0.0f, -12.0f), 0.4f, 0.7f);
+    CHECK(through.position.z < -3.0f);
+    CHECK_NEAR(narrow.deepestPenetration(through.position, shape), 0.0, 0.01);
+
+    // A doorway 0.4 m wide across the path, narrower than the capsule: it must not
+    // pass, and it must stop in front of the wall rather than inside it.
+    sf::CollisionWorld blocked;
+    blocked.addBox(makeBox(-10.0f, -1.0f, -10.0f, 10.0f, 0.0f, 10.0f));
+    blocked.addBox(makeBox(-10.0f, 0.0f, -0.2f, -0.2f, 3.0f, 0.2f));
+    blocked.addBox(makeBox(0.2f, 0.0f, -0.2f, 10.0f, 3.0f, 0.2f));
+    const sf::MoveResult stopped =
+        blocked.move(glm::vec3(0.0f, 0.0f, 8.0f), shape, glm::vec3(0.0f, 0.0f, -12.0f), 0.0f, 0.7f);
+    CHECK(stopped.position.z > 0.0f);
+    CHECK_NEAR(blocked.deepestPenetration(stopped.position, shape), 0.0, 0.01);
+}
+
+void testFloorDetection() {
+    sf::CollisionWorld world;
+    world.addBox(makeBox(-10.0f, -1.0f, -10.0f, 10.0f, 0.0f, 10.0f));
+    world.addBox(makeBox(-2.0f, 0.0f, -2.0f, 2.0f, 0.6f, 2.0f));   // a platform
+    const sf::CapsuleShape shape;
+    float height = -1.0f;
+    CHECK(world.groundHeight(glm::vec3(0.0f, 0.8f, 0.0f), shape, 0.3f, &height));
+    CHECK_NEAR(height, 0.6, 1e-3);
+    CHECK(world.groundHeight(glm::vec3(5.0f, 0.3f, 5.0f), shape, 0.4f, &height));
+    CHECK_NEAR(height, 0.0, 1e-3);
+    // Nothing under a point outside the floor: no ground, not a fake one.
+    CHECK(!world.groundHeight(glm::vec3(40.0f, 0.3f, 40.0f), shape, 0.4f, &height));
+    // A wall is not ground.
+    world.addBox(makeBox(6.0f, 0.0f, 6.0f, 7.0f, 3.0f, 7.0f));
+    CHECK(world.groundHeight(glm::vec3(6.5f, 3.2f, 6.5f), shape, 0.4f, &height));
+    CHECK_NEAR(height, 3.0, 1e-3);
+    // A tilted top is not walkable floor.
+    sf::CollisionWorld ramp;
+    sf::Obb slab;
+    slab.center = glm::vec3(0.0f, 1.0f, 0.0f);
+    slab.halfExtents = glm::vec3(3.0f, 0.2f, 3.0f);
+    const float tilt = 0.5f;
+    slab.axes = glm::mat3(glm::vec3(1.0f, 0.0f, 0.0f),
+                          glm::vec3(0.0f, std::cos(tilt), std::sin(tilt)),
+                          glm::vec3(0.0f, -std::sin(tilt), std::cos(tilt)));
+    ramp.addObb(slab);
+    float rampHeight = 0.0f;
+    CHECK(!ramp.groundHeight(glm::vec3(0.0f, 2.2f, 0.0f), shape, 0.5f, &rampHeight));
+}
+
 void testBroadphaseScaling() {
     // The target machine is a Core 2 Duo, so the broadphase has to stay cheap as
     // the box count grows. Build a map with two thousand boxes and compare the
@@ -2626,6 +2696,8 @@ int main() {
     testCollisionResolve();
     testNoTunnelling();
     testOrientedBoxes();
+    testCornersAndNarrowPassages();
+    testFloorDetection();
     testHighSpeedCollision();
     testBroadphaseScaling();
     testGroundAndStep();

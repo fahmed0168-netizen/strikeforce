@@ -62,6 +62,32 @@ movement is unchanged. Frame cost is unchanged: cpu_submit p50 7.98 ms against 7
 before. The bots' own update rose from 0.047 to 0.074 ms because every box query now pays the
 frame transform; the broadphase next is what repays that.
 
-Still to do: the broadphase grid with its cost measured separately from the narrowphase,
-rotated geometry where the map needs it, and the new tests - rotated walls, corners, narrow
-passages, capsule movement, raycasts, floor detection, high-speed collisions.
+## The map's rotated props now collide as themselves
+
+`addCollider` used to turn every prop's yaw into the enclosing axis-aligned box, which for a
+prop turned 45 degrees blocks almost twice the floor area it occupies. It now builds the prop's
+own box, rotated with it. That is a change the player can feel: you can walk up to the corner
+of a turned prop instead of stopping a stride short of it. It is what the spec asks for, and it
+is called out here rather than buried.
+
+## Tests
+
+- a wall rotated 45 degrees: solid on its face, clear inside its enclosing box, a ray hits it
+  and misses past its end, and a move stops on the face rather than on the enclosing box
+- a thin wall and 40 m of movement in a single frame: no tunnelling, and no teleporting to the
+  far side
+- an inside corner: both walls push, the capsule ends clear of both
+- a 1.1 m corridor with a 0.7 m capsule: walks straight through; a 0.4 m doorway: stops in front
+  of it with no penetration
+- floor detection: a platform, the floor, no ground off the edge of the map, a wall top that is
+  ground and a tilted top that is not
+- the broadphase comparison above
+
+## Timing, and a false alarm
+
+The benchmark read cpu_submit p50 12.0 ms against 8.0 ms before this phase, which looked like a
+4 ms regression. It was not: the previous commit's build, measured on the same machine minutes
+later, reads 11.96 ms with the same prof_render of 11.9 ms. The software rasteriser's cost moves
+with what else the host is doing, so the honest statement is that the two builds measure the
+same and the absolute number is not comparable across hours. Candidate counts are the stable
+evidence: 677 a query flat, 2.6 with the grid.
