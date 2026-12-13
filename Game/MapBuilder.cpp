@@ -1023,11 +1023,17 @@ SpawnPoint buildFoundryMap(Scene& scene, GpuResources& resources, CollisionWorld
     addBox(scene, world, meshes, materials.metal,
            glm::vec3(31.0f, walkwayTop - 0.15f, -2.0f), glm::vec3(4.0f, 0.30f, 26.0f), 0.0f,
            true, "walkway-deck");
-    for (int step = 0; step < 6; ++step) {
-        const float height = walkwayTop * static_cast<float>(step + 1) / 6.0f;
+    // The steps climb north onto the deck's south edge, so the top tread is the
+    // one you step off onto the walkway, centred on the deck: a stairway beside
+    // it leaves a gap that reads as a way up and is not one. Ten treads, not six,
+    // because the navmesh bakes at 0.75 m cells and refuses a step of more than
+    // 0.5 m between neighbours: at six treads two adjacent cells could land two
+    // treads apart, 0.73 m, and the walkway had no path to it at all.
+    for (int step = 0; step < 10; ++step) {
+        const float height = walkwayTop * static_cast<float>(step + 1) / 10.0f;
         addBox(scene, world, meshes, materials.metal,
-               glm::vec3(28.6f, height * 0.5f, 12.4f + 0.75f * static_cast<float>(step)),
-               glm::vec3(1.6f, height, 0.75f), 0.0f, false, "walkway-step");
+               glm::vec3(31.0f, height * 0.5f, 11.25f + 0.5f * static_cast<float>(9 - step)),
+               glm::vec3(1.6f, height, 0.5f), 0.0f, false, "walkway-step");
     }
     for (int leg = 0; leg < 4; ++leg) {
         const float z = (leg < 2) ? -13.0f : 9.0f;
