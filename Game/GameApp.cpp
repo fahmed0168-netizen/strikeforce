@@ -1194,6 +1194,44 @@ void GameApp::drawMenu() {
                            "for a first match; ELITE punishes standing",
                            "in the open. Takes effect next round."});
                 break;
+            case 8:
+                paragraph({"The shadow pass, the biggest cost on this",
+                           "hardware. OFF is the safe setting for a card",
+                           "like the GT 210."});
+                break;
+            case 9:
+                paragraph({"ANISO keeps textures sharp at an angle and",
+                           "costs a little fill rate. BILINEAR is cheaper."});
+                break;
+            case 10:
+                paragraph({"How many dynamic lights are drawn per frame.",
+                           "Two covers the muzzle flash and a site."});
+                break;
+            case 11:
+                paragraph({"Distance haze. Off is a little cheaper and",
+                           "makes the far walls harder to judge."});
+                break;
+            case 12:
+                paragraph({"How far the world is drawn before it fades.",
+                           "Shorter is cheaper and hides more of the map."});
+                break;
+            case 13:
+                paragraph({"Multisampling. It applies on the next launch,",
+                           "because the window is created with it."});
+                break;
+            case 14:
+                paragraph({"Draws the scene smaller and scales it up.",
+                           "Cheaper for a weak GPU, softer to look at. The",
+                           "HUD stays sharp either way."});
+                break;
+            case 15:
+                paragraph({"How many puffs a smoke cloud is built from.",
+                           "LOW still hides you, it just looks coarser."});
+                break;
+            case 16:
+                paragraph({"LOW drops the full-screen flash wash and the",
+                           "muzzle flash. A flash still blinds the bots."});
+                break;
             default:
                 paragraph({"Return to the previous screen."});
                 break;
@@ -1201,18 +1239,26 @@ void GameApp::drawMenu() {
         innerY += theme.px(6.0f);
         uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "CURRENT");
         innerY += theme.px(28.0f);
-        char current[64];
-        std::snprintf(current, sizeof(current), "%.2f", m_sensitivity);
-        stat("SENSITIVITY", current);
-        std::snprintf(current, sizeof(current), "%.0f", m_fieldOfView);
-        stat("FIELD OF VIEW", current);
-        std::snprintf(current, sizeof(current), "%.0f%%", m_volume * 100.0f);
-        stat("VOLUME", current);
-        stat("QUALITY", m_renderer.preset().name);
-        stat("BOTS", std::to_string(m_bots.size()));
-        stat("BOT DIFFICULTY", difficultyName(m_difficulty));
-        stat("DEBUG OVERLAY", m_showDebugOverlay ? "ON" : "OFF");
-        stat("V-SYNC", m_window.vsyncEnabled() ? "ON" : "OFF");
+        // Every setting the screen offers, taken from the same labels and values
+        // the rows use, so the panel cannot fall behind the list again. Two
+        // columns, because eighteen settings in one column ran off the panel.
+        const int settingsRows = menuItemCount() - 1;   // the last row is BACK
+        const float columnStep = innerWidth * 0.52f;
+        const float rowStep = theme.px(22.0f);
+        const float listTop = innerY;
+        const int perColumn = (settingsRows + 1) / 2;
+        for (int row = 0; row < settingsRows; ++row) {
+            const int column = row < perColumn ? 0 : 1;
+            const int indexInColumn = column == 0 ? row : row - perColumn;
+            std::string label = menuLabel(row);
+            std::transform(label.begin(), label.end(), label.begin(), [](unsigned char c) {
+                return static_cast<char>(std::toupper(c));
+            });
+            uiStatLine(m_overlay, theme, innerX + columnStep * static_cast<float>(column),
+                       listTop + rowStep * static_cast<float>(indexInColumn),
+                       columnStep - theme.px(12.0f), label.c_str(), menuValue(row));
+        }
+        innerY = listTop + rowStep * static_cast<float>(perColumn);
     } else if (m_screen == Screen::Paused) {
         uiSectionLabel(m_overlay, theme, innerX, innerY, innerWidth, "MATCH");
         innerY += theme.px(28.0f);
