@@ -80,6 +80,14 @@ Result: the player walks the Yard Catwalk route for the first time (11.89 s, all
 nine waypoints) and bots reach the Yard catwalk deck at 2.40 m in 8.1 s from
 either spawn. Yard's bot route check is six of six.
 
+Tried and did not work, so do not repeat it: deepening Foundry's treads from
+0.5 m to 0.85 m, then to eight treads 1.2 m deep with a wider landing, and
+letting the step-up try three distances forward (0.55, 1.0 and 1.45 of a radius
+plus 5 cm). The player still stopped at the foot of the stair each time, one
+build even left the bots with no path to the walkway at all, and the deeper
+treads made the stair eight metres long for nothing. Reverted. The step-up fix
+that is committed stays as it was: it is what makes Yard's catwalk work.
+
 Correction to an earlier line in this file: Foundry's walkway is not reachable by
 the player either. The `Foundry-walkway` walk route climbs the first few treads
 and then stops at (31.0, 13.9) with the same behaviour, so the stair is climbed
