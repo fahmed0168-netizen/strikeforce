@@ -35,6 +35,25 @@ map's bomb sites and to its high ground.
   not bake as walkable or the rise between adjacent cells exceeds the 0.5 m step
   the mesh allows.
 
+Read the baked cells along the Foundry stair at x = 31, z from 17 down to 9, and
+the mesh is a picket fence: z 17.0, 16.5, 16.0 walkable at ground 0.00; 15.5 not
+walkable; 15.0, 14.5 walkable at 0.66; 14.0 not; 13.5, 13.0 walkable at 1.32;
+12.5 not; 12.0, 11.5 walkable at 1.98; 11.0 and north walkable at 2.20 on the
+deck. Every cell that straddles a riser bakes unwalkable, because the bake takes
+one ground height per cell and then fails the capsule fit on the riser inside
+that cell. A* moves at most one cell, so a one-cell hole across the stair stops
+it dead. Tread depth does not fix this: any riser that falls inside a cell makes
+that cell a hole, and the collision world only takes yaw, so there are no ramps
+to build instead.
+
+The fix is in the bake, not the map: sample each cell at more than one point and
+take the highest surface the capsule can stand on, so a riser at the edge of a
+cell is not a hole. That changes walkable counts on every map, so it needs the
+full check pass afterwards, and the same fix should let the Yard catwalk be
+reached, which it never has been: a player walking the Catwalk route stalls at
+(3.8, -1.15) at the foot of its 0.4 m first riser and the mesh there does have a
+path, so Yard may need the movement fix as well as the bake fix.
+
 Both need a fix before Phase 14 closes: the spec asks for multiple routes per
 map and for bots that navigate every map, and a walkway that sees both lanes is
 the whole point of putting one on the map. Do not publish the phase with either
