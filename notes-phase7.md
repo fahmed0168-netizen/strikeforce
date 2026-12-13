@@ -102,6 +102,44 @@ submeshes of the imported soldier with different materials (meshes 78, 79, 80 in
 the log). Cutting that needs one merged mesh per bot with an atlas, or a per-bot
 merged mesh carrying its material as a vertex attribute - not a batching pass.
 
+## Culling against batching, measured
+
+A merged batch has one bounding sphere, so props that used to be culled one by
+one are drawn whenever any of their group is on screen: triangles went 84,171 to
+85,023 when the world was merged. Batching inside a spatial cell restores that
+granularity. SF_BATCH_CELL sets the cell size in metres; 0 is the default and
+means one batch per material.
+
+| cell | world draws | frame draws | triangles | cpu_submit p50 |
+| --- | --- | --- | --- | --- |
+| none | 14 | 19 | 85,023 | 7.92 - 8.04 ms |
+| 12 m | 32 | 37 | 84,243 | 7.90 - 7.95 ms |
+| 8 m | 36 | 41 | 84,195 | 7.87 - 7.91 ms |
+
+Twelve metre cells buy back 780 triangles, 0.9% of the frame, and cost eighteen
+extra draw calls. On the hardware this phase is for, a draw call is the expensive
+unit and 780 triangles is nothing, so the default stays one batch per material and
+the knob exists only so the trade can be re-measured on a real GPU.
+
+## The character half needs a texture array, not an atlas
+
+Nine bots cost fifty draws because the imported soldier arrives as nine
+primitives with nine textures - skin, hair, leather, sole, strap, camo, olive,
+helmet, face - and each primitive is its own draw. Merging them into one mesh
+needs one texture. A baked atlas was tried and reverted: the model's UVs tile,
+running as far as -4.7 to +4.6, so a tile can only hold the texture once and
+clamping the UVs into the tile smears each part into the colour of its texture's
+edge. The lineup screenshot shows it plainly - the uniform turns from olive to
+blue-grey - and the measured pixels match the defender tint multiplier applied to
+a flat sample, which is what gave the mistake away.
+
+The right answer is a GL_TEXTURE_2D_ARRAY: one layer per part, each tinted when
+it is uploaded, and a per-vertex layer index so the shader samples
+`texture(u_albedoArray, vec3(uv, layer))`. Tiling then works exactly as it does
+now, at full resolution, and a bot costs one draw and one joint palette upload
+instead of nine of each. That is a vertex format, shader, renderer and resource
+change, so it is the next piece of work rather than a footnote to this one.
+
 ## What the phase asks for
 
 Static geometry batching, OpenGL 3.3-compatible instanced rendering, material-based

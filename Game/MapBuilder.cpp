@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 
 #include "Core/Log.h"
 #include "Graphics/Mesh.h"
@@ -463,8 +464,16 @@ namespace {
 /// only what the renderer sees. Skinned entities are skipped, which is why the
 /// joint palette is the test.
 void mergeStaticGeometry(Scene& scene, GpuResources& resources) {
+    // A merged batch has one bounding sphere, so props that used to be culled
+    // individually are drawn whenever any of their group is on screen. Batching
+    // within a spatial cell restores that granularity at the price of a few more
+    // draws; SF_BATCH_CELL sets the cell size in metres and 0 keeps one batch per
+    // material, which is what the frame count prefers.
+    const char* cellSetting = std::getenv("SF_BATCH_CELL");
+    const float cellSize = cellSetting != nullptr ? std::max(0.0f, float(std::atof(cellSetting))) : 0.0f;
     struct Group {
         uint32_t material = 0;
+        long long cell = 0;
         MeshData merged;
         std::vector<EntityId> members;
     };
@@ -482,9 +491,15 @@ void mergeStaticGeometry(Scene& scene, GpuResources& resources) {
         const Entity& entity = scene.entity(id);
         const MeshData& source = resources.meshSource(entity.renderer.mesh);
         if (source.vertices.empty()) continue;
+        long long cell = 0;
+        if (cellSize > 0.0f) {
+            const glm::vec3 at = entity.transform.position;
+            cell = static_cast<long long>(std::floor(at.x / cellSize)) * 100000 +
+                   static_cast<long long>(std::floor(at.z / cellSize));
+        }
         Group* group = nullptr;
         for (Group& existing : groups) {
-            if (existing.material == entity.renderer.material) {
+            if (existing.material == entity.renderer.material && existing.cell == cell) {
                 group = &existing;
                 break;
             }
@@ -493,6 +508,7 @@ void mergeStaticGeometry(Scene& scene, GpuResources& resources) {
             groups.push_back(Group{});
             group = &groups.back();
             group->material = entity.renderer.material;
+            group->cell = cell;
         }
         const glm::mat4 model = entity.transform.matrix();
         const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(model)));
