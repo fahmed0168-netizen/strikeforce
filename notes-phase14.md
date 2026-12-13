@@ -216,7 +216,10 @@ Left for Part B:
   instead of a round score.
 - Weapon pickups placed on the map for deathmatch. Weapon drops already exist
   (`dropWeapon`, `--pickup-flow`), so this is placement plus a respawn timer.
-- Menu row for the mode and a match-duration setting, both persisted.
+- Menu row for the mode and a match-duration setting, both persisted. The MATCH
+  panel already reads the real mode and map, and lists bodies, match length and
+  respawn in deathmatch; what is missing is a row to change them without the
+  command line.
 - HUD: the wallet, the buy menu and the grenade counters belong to defusal.
 
 ## Part B: deathmatch (not started)
