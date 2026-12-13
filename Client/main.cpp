@@ -92,6 +92,10 @@ int main(int argc, char** argv) {
             options.audioProbe = true;
         } else if (argument == "--asset-check") {
             options.assetCheck = true;
+        } else if (argument == "--map") {
+            const char* value = nextValue("--map");
+            if (!value) return 1;
+            options.mapId = value;
         } else if (argument == "--pickup-flow") {
             options.pickupFlow = true;
         } else if (argument == "--duel-check") {

@@ -19,6 +19,7 @@
 #include "Core/Math.h"
 #include "Game/GameConstants.h"
 #include "Game/MapBuilder.h"
+#include "Game/Maps.h"
 #include "Game/ImportedWeapon.h"
 #include "Game/BotLoadout.h"
 #include "Game/BombPlan.h"
@@ -84,13 +85,19 @@ bool GameApp::initialize(const AppOptions& options) {
     if (preset) adoptPreset(*preset);
 
     BombSites bombSites;
+    MapSpawns mapSpawns;
+    const std::string wantedMap = options.mapId.empty() ? std::string(defaultMapId()) : options.mapId;
     const SpawnPoint spawn =
-        kCombatEnabled ? buildBombMap(m_scene, m_renderer.resources(), m_world,
-                                      m_renderer.preset().anisotropy, &m_arenaHandles, &bombSites)
+        kCombatEnabled ? buildMap(m_scene, m_renderer.resources(), m_world, wantedMap,
+                                  m_renderer.preset().anisotropy, &m_arenaHandles, &bombSites,
+                                  &mapSpawns)
                        : buildTestArena(m_scene, m_renderer.resources(), m_world,
                                         m_renderer.preset().anisotropy, &m_arenaHandles);
     m_spawnPoint = spawn;
     m_bombSites = bombSites;
+    m_mapSpawns = mapSpawns;
+    m_mapId = wantedMap;
+    SF_INFO("Map: %s (%s)", mapAt(mapIndexOf(m_mapId)).name, m_mapId.c_str());
 
     if (kCombatEnabled) {
         if (!m_weaponDatabase.loadDefault(&error)) {

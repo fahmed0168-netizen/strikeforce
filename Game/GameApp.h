@@ -27,6 +27,7 @@
 #include "Game/PlayerController.h"
 #include "Game/WeaponModels.h"
 #include "Game/Viewmodel.h"
+#include "Game/Maps.h"
 #include "Game/Weapons.h"
 #include "Graphics/Camera.h"
 #include "Physics/Collision.h"
@@ -76,6 +77,8 @@ struct AppOptions {
     bool grenadeFlow = false;
     bool audioProbe = false;
     bool assetCheck = false;
+    /// Which map to build; empty means the default.
+    std::string mapId;
     bool pickupFlow = false;
     /// Runs the one-on-one duel table at every difficulty, headless.
     bool duelCheck = false;
@@ -425,6 +428,8 @@ private:
     int m_dropper = -2;
     float m_pickupCooldown = 0;
     BombSites m_bombSites;
+    MapSpawns m_mapSpawns;
+    std::string m_mapId;
     glm::vec3 m_bombPosition{0.0f};
     EntityId m_bombEntity = kInvalidEntity;
     EntityId m_bombLampEntity = kInvalidEntity;
