@@ -210,6 +210,9 @@ private:
     static std::string describeShadowQuality(const GraphicsControls& controls);
     void saveSettings() const;
     void spawnBots(int count);
+    /// A clear patch of floor big enough to stand both line-up rows and the camera
+    /// that photographs them, so the diagnostic frame actually contains the line-up.
+    glm::vec3 findLineupSpot();
     void updateBots(float stepSeconds);
     void syncBotEntities(float stepSeconds = 0.0f);
     void damagePlayer(float amount, const glm::vec3& fromPosition);
@@ -322,6 +325,8 @@ private:
     bool m_useImportedCharacter = false;
     /// Set by --character-lineup: bots stand still and hold one pose each.
     bool m_characterLineup = false;
+    glm::vec3 m_lineupSpot{0.0f, 0.0f, 26.0f};
+    float m_lineupHalfWidth = 5.4f;
     float m_lineupTime = 0.0f;
     std::vector<CharacterMotion> m_lineupMotions;
     CharacterMeshes m_characterMeshes;

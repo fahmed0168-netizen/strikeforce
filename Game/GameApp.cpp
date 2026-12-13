@@ -186,6 +186,19 @@ bool GameApp::initialize(const AppOptions& options) {
             SF_WARN("Bots disabled: the navigation mesh could not be baked");
         } else {
             m_characterLineup = !options.benchmarkFiveVsFive && options.characterLineup && m_useImportedCharacter;
+            if (m_characterLineup) {
+                // Put the camera behind the rows and square to them: at the spawn's
+                // angled view the row ran out of frame. The spawn point is what the
+                // round reset uses, so it is the spawn point that moves.
+                m_lineupSpot = findLineupSpot();
+                m_spawnPoint.feetPosition =
+                    glm::vec3(m_lineupSpot.x, m_lineupSpot.y, m_lineupSpot.z + 12.0f);
+                // The engine's forward is (cos yaw, 0, sin yaw), so facing the rows
+                // twelve metres down -Z is yaw -90, not 0.
+                m_spawnPoint.yawDegrees = -90.0f;
+                m_spawnPoint.pitchDegrees = 0.0f;
+                m_player.spawn(m_spawnPoint.feetPosition, m_spawnPoint.yawDegrees, 0.0f);
+            }
             spawnBots(options.benchmarkFiveVsFive ? kMaxMatchBots : options.botCount >= 0 ? options.botCount
                                             : m_characterLineup ? kLineupCount : kBotCount);
         }
@@ -288,7 +301,9 @@ bool GameApp::initialize(const AppOptions& options) {
 
     m_player.configure(PlayerConfig());
     m_player.setWorld(&m_world);
-    m_player.spawn(spawn.feetPosition, spawn.yawDegrees, spawn.pitchDegrees);
+    // The line-up moves the spawn point to a clear patch of floor so its frame
+    // contains both rows, so this reads the spawn point rather than the map's own.
+    m_player.spawn(m_spawnPoint.feetPosition, m_spawnPoint.yawDegrees, m_spawnPoint.pitchDegrees);
     m_previousEyePosition = m_player.eyePosition();
     m_previousYawDegrees = m_player.yaw();
     m_previousPitchDegrees = m_player.pitch();
@@ -2596,6 +2611,55 @@ void GameApp::saveSettings() const {
     }
 }
 
+glm::vec3 GameApp::findLineupSpot() {
+    // The line-up used to be pinned at fixed coordinates, which on this map put
+    // the rows across a corridor: most figures ended up inside or behind the
+    // walls, and the screenshot showed two of them. Instead, find the widest
+    // stretch of open floor in the map, stand both rows in the middle of it, and
+    // put the camera nine metres back with a clear line to the rows.
+    const CapsuleShape capsule = m_player.capsule();
+    const float eyeHeight = capsule.height * 0.9f;
+    // A capsule standing exactly on the floor registers as touching it, so the
+    // test stands it a couple of centimetres up.
+    const auto clear = [&](float x, float z) {
+        const glm::vec3 feet(x, 0.02f, z);
+        return !m_world.overlaps(feet, capsule) &&
+               !m_world.overlaps(feet + glm::vec3(0.0f, capsule.height - 0.07f, 0.0f), capsule);
+    };
+    float bestWidth = 0.0f;
+    glm::vec3 best{0.0f, 0.0f, 18.0f};
+    for (float z = -22.0f; z <= 22.0f; z += 1.0f) {
+        float runStart = 0.0f;
+        float runLength = 0.0f;
+        float bestRunStart = 0.0f;
+        float bestRunLength = 0.0f;
+        for (float x = -22.0f; x <= 22.0f; x += 0.5f) {
+            const bool open = clear(x, z) && clear(x, z + 3.0f);
+            if (open) {
+                if (runLength == 0.0f) runStart = x;
+                runLength += 0.5f;
+                if (runLength > bestRunLength) { bestRunLength = runLength; bestRunStart = runStart; }
+            } else {
+                runLength = 0.0f;
+            }
+        }
+        if (bestRunLength <= bestWidth) continue;
+        const float centre = bestRunStart + bestRunLength * 0.5f;
+        const float cameraZ = z + 12.0f;
+        if (!clear(centre, cameraZ)) continue;
+        const glm::vec3 eye(centre, eyeHeight, cameraZ);
+        const glm::vec3 rowEye(centre, eyeHeight, z + 1.5f);
+        if (!m_world.lineOfSight(eye, rowEye)) continue;
+        bestWidth = bestRunLength;
+        best = glm::vec3(centre, 0.0f, z);
+    }
+    m_lineupHalfWidth = std::max(0.6f, bestWidth * 0.5f - 0.4f);
+    SF_INFO("Line-up: %.1f m wide at %.1f,%.1f (%.1f m of clear floor either side)",
+            static_cast<double>(bestWidth), static_cast<double>(best.x),
+            static_cast<double>(best.z), static_cast<double>(m_lineupHalfWidth));
+    return best;
+}
+
 void GameApp::spawnBots(int count) {
     const glm::vec3 allySpawns[] = {{-1.5f, 0, 26.5f}, {1.5f, 0, 26.5f}, {-3, 0, 26.5f}, {3, 0, 26.5f}};
     const glm::vec3 defenderSpawns[] = {{0, 0, -26}, {-1.5f, 0, -26.5f}, {1.5f, 0, -26.5f}, {3, 0, -26.5f}, {-3, 0, -26.5f}};
@@ -2646,10 +2710,15 @@ void GameApp::spawnBots(int count) {
             const int rowCount = allyRow ? allies : total - allies;
             // The two rows are staggered so each defender stands just off the
             // shoulder of the ally holding the same pose.
-            const float rowOffset = allyRow ? 0.0f : 0.85f;
-            spot = glm::vec3((static_cast<float>(index) - 0.5f * static_cast<float>(rowCount - 1)) * 1.7f +
+            // Spacing fitted to the clear width the map actually offers, so every
+            // figure in the row stands in the open instead of inside a wall.
+            const float spacing = std::min(1.7f, 2.0f * m_lineupHalfWidth /
+                                                     std::max(1.0f, static_cast<float>(rowCount - 1)));
+            const float rowOffset = allyRow ? 0.0f : 0.35f;
+            const glm::vec3 base = m_lineupSpot;
+            spot = glm::vec3(base.x + (static_cast<float>(index) - 0.5f * static_cast<float>(rowCount - 1)) * spacing +
                                  rowOffset,
-                             0.0f, allyRow ? 16.0f : 19.0f);
+                             base.y, base.z + (allyRow ? 3.0f : 0.0f));
             yaw = 90.0f;
             m_lineupMotions.push_back(kLineupMotions[index % kLineupMotionCount]);
         } else {
