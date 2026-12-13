@@ -100,6 +100,8 @@ int main(int argc, char** argv) {
             options.bombSiteCheck = true;
         } else if (argument == "--net-check") {
             options.netCheck = true;
+        } else if (argument == "--tactics-check") {
+            options.tacticsCheck = true;
         } else if (argument == "--net-debug") {
             options.netDebug = true;
         } else if (argument == "--net-watch") {

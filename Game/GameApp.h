@@ -79,6 +79,8 @@ struct AppOptions {
     /// The connected player carrying the bomb, 0 when nobody connected is.
     /// Headless: two real clients over loopback against a real server.
     bool netCheck = false;
+    /// Headless: the tactical behaviours that are about judgement, not aim.
+    bool tacticsCheck = false;
     /// Client side: point the camera at the nearest other player and save a few
     /// frames, so the interpolation can be looked at rather than only asserted.
     bool netWatch = false;
@@ -223,6 +225,9 @@ private:
     int runBombSiteCheck(double maxSeconds);
     /// Headless: two real clients over loopback against the real server loop.
     int runNetCheck();
+    /// Headless: breaking contact when badly hurt, and a callout turning a bot
+    /// that cannot see the enemy.
+    int runTacticsCheck();
 
     /// Every bot spends its own money on a weapon from the database, and the
     /// mesh in its hands is set to that weapon.

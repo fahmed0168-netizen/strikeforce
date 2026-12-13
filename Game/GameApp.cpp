@@ -5259,6 +5259,119 @@ struct NetCheckClient {
 
 } // namespace
 
+int GameApp::runTacticsCheck() {
+    // Headless: the Phase 5 behaviours that are about judgement rather than aim,
+    // driven through the real match loop on the real map.
+    int failures = 0;
+    const auto check = [&](const char* what, bool ok) {
+        SF_INFO("TACTICS %s: %s", ok ? "PASS" : "FAIL", what);
+        if (!ok) ++failures;
+    };
+
+    setScreen(Screen::Playing);
+    m_cursorCaptured = true;
+    const double step = m_fixedClock.step();
+
+    const glm::vec3 stand = m_player.feetPosition();
+    glm::vec3 laneNear(0.0f);
+    glm::vec3 laneFar(0.0f);
+    bool found = false;
+    for (int attempt = 0; attempt < 24 && !found; ++attempt) {
+        const float yaw = static_cast<float>(attempt) * 15.0f;
+        const glm::vec3 forward = viewForward(yaw, 0.0f);
+        const glm::vec3 near = m_nav.nearestWalkable(stand + forward * 9.0f);
+        const glm::vec3 far = m_nav.nearestWalkable(stand + forward * 19.0f);
+        if (glm::length(near - stand) < 6.0f) continue;
+        if (glm::length(far - near) < 8.0f) continue;
+        RayHit hit;
+        const glm::vec3 from = near + glm::vec3(0.0f, 1.5f, 0.0f);
+        const glm::vec3 delta = (far + glm::vec3(0.0f, 1.5f, 0.0f)) - from;
+        const float distance = glm::length(delta);
+        if (m_world.raycast(from, delta / distance, distance, &hit)) continue;
+        laneNear = near;
+        laneFar = far;
+        found = true;
+    }
+    if (!found) {
+        SF_INFO("TACTICS_FAIL no open lane");
+        return 1;
+    }
+
+    m_bots.clear();
+    const float facingYaw = degreesf(std::atan2(laneFar.z - laneNear.z, laneFar.x - laneNear.x));
+    Bot hurt;
+    hurt.configure(difficultyConfig(Difficulty::Veteran));
+    hurt.setTeam(RoundManager::kDefendingTeam);
+    hurt.spawn(laneNear, facingYaw);
+    Bot enemy;
+    enemy.configure(difficultyConfig(Difficulty::Recruit));
+    enemy.setTeam(RoundManager::kAttackingTeam);
+    enemy.spawn(laneFar, facingYaw + 180.0f);
+    m_bots.push_back(hurt);
+    m_bots.push_back(enemy);
+    m_player.teleport(m_nav.nearestWalkable(stand - glm::vec3(0.0f, 0.0f, 6.0f)), 0.0f, 0.0f);
+
+    double elapsed = 0.0;
+    while (m_round.phase() != RoundPhase::Live && elapsed < 20.0) {
+        m_playerHealth = 100.0f;
+        m_playerAlive = true;
+        processInput(step);
+        simulate(step);
+        elapsed += step;
+    }
+    check("the round went live with two bots in the lane", m_round.phase() == RoundPhase::Live);
+
+    // --- A badly hurt bot breaks contact -----------------------------------
+    m_bots[0].applyDamage(80.0f);
+    check("the bot survived the damage", m_bots[0].alive() && m_bots[0].health() <= 25.0f);
+    const float before = glm::length(m_bots[0].feetPosition() - m_bots[1].feetPosition());
+    bool retreated = false;
+    bool firedWhileRetreating = false;
+    int shotsBefore = m_botShotsFired;
+    float farthest = before;
+    for (int i = 0; i < static_cast<int>(6.0 / step); ++i) {
+        m_playerHealth = 100.0f;
+        m_playerAlive = true;
+        processInput(step);
+        simulate(step);
+        if (!m_bots[0].alive()) break;
+        if (m_bots[0].retreating()) {
+            retreated = true;
+            if (m_botShotsFired > shotsBefore) firedWhileRetreating = true;
+        }
+        farthest = std::max(farthest,
+                            glm::length(m_bots[0].feetPosition() - m_bots[1].feetPosition()));
+    }
+    SF_INFO("TACTICS retreat: state %s, distance %.1f -> %.1f m, fired while pulling back %d",
+            botStateName(m_bots[0].state()), static_cast<double>(before),
+            static_cast<double>(farthest), firedWhileRetreating ? 1 : 0);
+    check("a badly hurt bot breaks contact", retreated);
+    check("it actually gives ground", farthest > before + 0.5f);
+
+    // --- A callout gives a blind teammate an angle -------------------------
+    Bot blind;
+    blind.configure(difficultyConfig(Difficulty::Elite));
+    blind.setTeam(RoundManager::kDefendingTeam);
+    blind.spawn(m_nav.nearestWalkable(stand + glm::vec3(0.0f, 0.0f, 4.0f)), 180.0f);
+    m_bots.push_back(blind);
+    const float yawBefore = m_bots[2].yawDegrees();
+    bool turned = false;
+    for (int i = 0; i < static_cast<int>(2.5 / step); ++i) {
+        m_playerHealth = 100.0f;
+        m_playerAlive = true;
+        processInput(step);
+        simulate(step);
+        if (std::fabs(m_bots[2].yawDegrees() - yawBefore) > 45.0f) turned = true;
+    }
+    SF_INFO("TACTICS callout: third bot yaw %.0f -> %.0f, sees the enemy %d",
+            static_cast<double>(yawBefore), static_cast<double>(m_bots[2].yawDegrees()),
+            m_bots[2].canSeeTarget() ? 1 : 0);
+    check("a teammate's callout turns a bot that cannot see", turned);
+
+    SF_INFO("TACTICS_RESULT failures=%d", failures);
+    return failures;
+}
+
 int GameApp::runNetCheck() {
     // Two real clients over loopback against the real server loop. Nothing here
     // is a stand-in: the datagrams go through the same socket code the game
@@ -6126,6 +6239,12 @@ int GameApp::run(const AppOptions& options) {
 
     if (options.bombSiteCheck) {
         const int failures = runBombSiteCheck(150.0);
+        shutdown();
+        return failures == 0 ? 0 : 1;
+    }
+
+    if (options.tacticsCheck) {
+        const int failures = runTacticsCheck();
         shutdown();
         return failures == 0 ? 0 : 1;
     }
