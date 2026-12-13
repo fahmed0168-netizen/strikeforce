@@ -30,7 +30,8 @@ That matters late in a round, when several bodies are on the floor.
 | | pose and skinning, p50 |
 | --- | --- |
 | before | 0.171 - 0.176 ms |
-| after | 0.089 - 0.097 ms |
+| allocations removed | 0.089 - 0.097 ms |
+| node copy gone too | 0.084 - 0.089 ms |
 
 Roughly half, about 0.08 ms a frame here. Worth saying plainly: 0.08 ms is 1% of this
 machine's submission time, and it will stay small on his. The phase's value is that the
@@ -39,8 +40,11 @@ what keeps memory flat over a long match.
 
 ## Still to do in this phase
 
-- `sampleAnimation` still copies node names through the reused buffer. Removing that means
-  a pose-only scratch struct instead of copying `GltfNode`, worth trying next.
+- Done: `sampleAnimation` no longer copies `GltfNode` at all. It keeps a pose-only scratch
+  array, rewrites only the nodes the clip animates, and restores just those at the start of
+  the next sample. The gain over the reused-buffer version was small, 0.005 ms, because the
+  node names were short enough to sit inside the string object rather than on the heap. It
+  is still the right shape: the per-frame path now allocates nothing and copies no strings.
 - The inverse-kinematics arm solve runs twice per bot per frame whether or not the bot is
   holding a weapon, and it recomputes `nodeTransforms` inside each solve.
 - Whether off-screen bots should keep being posed at all, and if not, how to avoid a visible

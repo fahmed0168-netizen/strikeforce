@@ -159,7 +159,21 @@ private:
     /// Scratch buffers for the per-frame animation path. Nine bots are posed every
     /// frame, so the node copy and the parent chain are reused instead of being
     /// allocated again for each of them.
-    mutable std::vector<GltfNode> m_posedNodes;
+    /// A node's transform without its name, so sampling a clip copies numbers
+    /// instead of strings. Only the animated nodes are ever rewritten, and they
+    /// are restored from the file's nodes at the start of the next sample.
+    struct PoseNode {
+        glm::vec3 translation{0.0f};
+        glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 scale{1.0f};
+        bool hasMatrix = false;
+        glm::mat4 matrix{1.0f};
+        glm::mat4 localMatrix() const;
+    };
+    void restorePoseNodes() const;
+    mutable std::vector<PoseNode> m_poseNodes;
+    mutable std::vector<std::size_t> m_poseTouched;
+    mutable std::vector<unsigned char> m_poseTouchedFlag;
     mutable std::vector<std::size_t> m_chainScratch;
     std::vector<GltfPrimitive> m_primitives;
     std::vector<GltfSkin> m_skins;

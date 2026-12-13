@@ -801,6 +801,38 @@ float GltfModel::animationDuration(std::size_t index) const {
     return m_animations[index].duration;
 }
 
+glm::mat4 GltfModel::PoseNode::localMatrix() const {
+    if (hasMatrix) return matrix;
+    glm::mat4 result = glm::translate(glm::mat4(1.0f), translation);
+    result *= glm::mat4_cast(rotation);
+    result = glm::scale(result, scale);
+    return result;
+}
+
+void GltfModel::restorePoseNodes() const {
+    if (m_poseNodes.size() != m_nodes.size()) {
+        m_poseNodes.resize(m_nodes.size());
+        m_poseTouchedFlag.assign(m_nodes.size(), 0);
+        m_poseTouched.clear();
+        for (std::size_t i = 0; i < m_nodes.size(); ++i) {
+            m_poseNodes[i].translation = m_nodes[i].translation;
+            m_poseNodes[i].rotation = m_nodes[i].rotation;
+            m_poseNodes[i].scale = m_nodes[i].scale;
+            m_poseNodes[i].hasMatrix = m_nodes[i].hasMatrix;
+            m_poseNodes[i].matrix = m_nodes[i].matrix;
+        }
+        return;
+    }
+    // Only the nodes the last sample animated need putting back.
+    for (const std::size_t index : m_poseTouched) {
+        m_poseNodes[index].translation = m_nodes[index].translation;
+        m_poseNodes[index].rotation = m_nodes[index].rotation;
+        m_poseNodes[index].scale = m_nodes[index].scale;
+        m_poseTouchedFlag[index] = 0;
+    }
+    m_poseTouched.clear();
+}
+
 bool GltfModel::restPose(std::vector<glm::mat4>* localTransforms) const {
     if (!localTransforms) return fail("no output for the rest pose");
     localTransforms->resize(m_nodes.size());
@@ -834,14 +866,20 @@ bool GltfModel::sampleAnimation(std::size_t animationIndex, float time,
     if (!restPose(localTransforms)) return false;
 
     const GltfAnimation& animation = m_animations[animationIndex];
-    // Copy-assign rather than construct: the buffer keeps its capacity and the
-    // per-frame animation path stops allocating once the game is running.
-    m_posedNodes = m_nodes;
-    std::vector<GltfNode>& posed = m_posedNodes;
+    // Restore the nodes the previous sample touched, then animate into the scratch
+    // buffer. Nothing here allocates once the buffers have grown once, and no node
+    // name is copied on the per-frame path.
+    restorePoseNodes();
+    std::vector<PoseNode>& posed = m_poseNodes;
     for (const GltfAnimationChannel& channel : animation.channels) {
         if (channel.node < 0) continue; // channel on the whole scene: nothing to pose
-        GltfNode& node = posed[static_cast<std::size_t>(channel.node)];
+        const auto nodeIndex = static_cast<std::size_t>(channel.node);
+        PoseNode& node = posed[nodeIndex];
         if (node.hasMatrix) continue; // a matrix node cannot be posed per component
+        if (!m_poseTouchedFlag[nodeIndex]) {
+            m_poseTouchedFlag[nodeIndex] = 1;
+            m_poseTouched.push_back(nodeIndex);
+        }
         const GltfAnimationSampler& sampler =
             animation.samplers[static_cast<std::size_t>(channel.sampler)];
         if (sampler.times.empty() || sampler.values.empty()) continue;
