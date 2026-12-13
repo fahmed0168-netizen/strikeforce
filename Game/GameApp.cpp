@@ -59,6 +59,9 @@ constexpr int kMaxMatchBots = 9;
 /// Handle the shot resolver reports when a bot's bullet reaches the player.
 /// Bots report their own index, so the player needs a value none of them use.
 constexpr int kPlayerHitHandle = -2;
+/// Remote players' bodies are addressed in the same hit list as the host and the
+/// bots; the base keeps their ids clear of the bot indices.
+constexpr int kRemoteHitHandleBase = 1000;
 
 std::string formatFloat(float value, int decimals = 1) {
     char buffer[64];
@@ -291,6 +294,11 @@ bool GameApp::initialize(const AppOptions& options) {
 }
 
 void GameApp::shutdown() {
+    if (m_isClient && m_net.isOpen()) {
+        NetMessageHeader bye;
+        bye.type = static_cast<std::uint8_t>(NetMessageType::Bye);
+        m_net.sendTo(m_connectHost, m_connectPort, &bye, sizeof(bye));
+    }
     if (!m_options.benchmarkFiveVsFive) saveSettings();
     m_audio.shutdown();
     if (kCombatEnabled) {
@@ -2933,7 +2941,7 @@ void GameApp::updateRound(float stepSeconds) {
 }
 
 void GameApp::sendSnapshot() {
-    if (!m_isServer || !m_clientKnown) return;
+    if (!m_isServer || m_netSession.playerCount() == 0) return;
     SnapshotMessage snapshot;
     snapshot.tick = static_cast<std::uint32_t>(m_snapshotsSent + 1);
     snapshot.roundPhase = static_cast<std::uint8_t>(m_round.phase());
@@ -2960,6 +2968,8 @@ void GameApp::sendSnapshot() {
     writeActor(&snapshot.actors[snapshot.actorCount], m_player.feetPosition(), m_player.yaw(),
                m_player.pitch(), m_playerHealth, playerRole(), m_playerAlive, true);
     snapshot.actors[snapshot.actorCount].id = 0;
+    snapshot.actors[snapshot.actorCount].ammo =
+        static_cast<std::uint8_t>(std::clamp(m_arsenal.magazineAmmo(), 0, 255));
     ++snapshot.actorCount;
     for (const RemotePlayer& remote : m_remotePlayers) {
         if (snapshot.actorCount >= kMaxNetActors) break;
@@ -2967,6 +2977,8 @@ void GameApp::sendSnapshot() {
                    remote.controller.yaw(), remote.controller.pitch(), remote.health, remote.team,
                    remote.alive, true);
         snapshot.actors[snapshot.actorCount].id = static_cast<std::uint8_t>(remote.id);
+        snapshot.actors[snapshot.actorCount].ammo =
+            static_cast<std::uint8_t>(std::clamp(remote.arsenal.magazineAmmo(), 0, 255));
         ++snapshot.actorCount;
     }
     for (size_t i = 0; i < m_bots.size() && snapshot.actorCount < kMaxNetActors; ++i) {
@@ -2974,6 +2986,8 @@ void GameApp::sendSnapshot() {
                    m_bots[i].yawDegrees(), m_bots[i].pitchDegrees(), m_bots[i].health(),
                    m_bots[i].team(), m_bots[i].alive(), false);
         snapshot.actors[snapshot.actorCount].id = 0;
+        snapshot.actors[snapshot.actorCount].ammo =
+            static_cast<std::uint8_t>(std::clamp(m_bots[i].magazineAmmo(), 0, 255));
         ++snapshot.actorCount;
     }
 
@@ -2989,22 +3003,84 @@ void GameApp::applySnapshot(const SnapshotMessage& snapshot) {
     ++m_snapshotsReceived;
     if (snapshot.actorCount == 0) return;
 
-    const NetActor& player = snapshot.actors[0];
-    // The server owns the player's position; the client follows it. Teleport
-    // rather than integrate, so the two machines cannot drift apart.
-    m_player.teleport(glm::vec3(player.x, player.y, player.z), player.yaw, player.pitch);
-    m_playerHealth = player.health;
-    m_playerAlive = player.alive != 0;
+    // The server says which body in this snapshot is ours. Before the welcome
+    // arrives the host's body is the only human in the list, so fall back to it.
+    const NetActor* mine = nullptr;
+    for (int i = 0; i < snapshot.actorCount; ++i) {
+        const NetActor& actor = snapshot.actors[i];
+        if (actor.isPlayer == 0) continue;
+        if (actor.id == snapshot.yourId) { mine = &actor; break; }
+        if (mine == nullptr) mine = &actor;
+    }
+    if (mine != nullptr) {
+        m_player.teleport(glm::vec3(mine->x, mine->y, mine->z), mine->yaw, mine->pitch);
+        m_playerHealth = mine->health;
+        m_playerAlive = mine->alive != 0;
+        // Ammunition is the server's to count, so the HUD shows its number and
+        // not one this machine invented.
+        m_arsenal.setMagazine(m_arsenal.current().id, static_cast<int>(mine->ammo));
+    }
 
-    for (size_t i = 0; i < m_bots.size(); ++i) {
-        const size_t actorIndex = i + 1;
-        if (actorIndex >= snapshot.actorCount) break;
-        const NetActor& actor = snapshot.actors[actorIndex];
-        m_bots[i].spawn(glm::vec3(actor.x, actor.y, actor.z), actor.yaw);
-        if (actor.alive == 0) m_bots[i].applyDamage(1000.0f);
-        m_botLastFeet[i] = glm::vec3(actor.x, actor.y, actor.z);
+    // Every other human body in the snapshot gets a body of its own here, keyed
+    // by the id the server gave it, so two clients see each other move.
+    for (int i = 0; i < snapshot.actorCount; ++i) {
+        const NetActor& actor = snapshot.actors[i];
+        if (actor.isPlayer == 0) continue;
+        if (mine != nullptr && &actor == mine) continue;
+        RemotePlayer* remote = nullptr;
+        for (RemotePlayer& candidate : m_remotePlayers) {
+            if (candidate.id == actor.id) { remote = &candidate; break; }
+        }
+        if (remote == nullptr) {
+            RemotePlayer fresh;
+            fresh.id = actor.id;
+            fresh.controller.configure(PlayerConfig());
+            char prefix[32];
+            std::snprintf(prefix, sizeof(prefix), "remote-%u", actor.id);
+            CharacterModel::build(m_scene, m_characterMeshes, m_uniforms[1], m_uniforms[2],
+                                  prefix, &fresh.rig);
+            m_remotePlayers.push_back(fresh);
+            remote = &m_remotePlayers.back();
+        }
+        remote->controller.teleport(glm::vec3(actor.x, actor.y, actor.z), actor.yaw, actor.pitch);
+        remote->yaw = actor.yaw;
+        remote->pitch = actor.pitch;
+        remote->health = actor.health;
+        remote->team = actor.team;
+        remote->alive = actor.alive != 0;
+        remote->inSnapshot = true;
+    }
+
+    // Bots travel in the same list, in the order the server keeps them.
+    size_t botIndex = 0;
+    for (int i = 0; i < snapshot.actorCount && botIndex < m_bots.size(); ++i) {
+        const NetActor& actor = snapshot.actors[i];
+        if (actor.isPlayer != 0) continue;
+        m_bots[botIndex].spawn(glm::vec3(actor.x, actor.y, actor.z), actor.yaw);
+        if (actor.alive == 0) m_bots[botIndex].applyDamage(1000.0f);
+        m_botLastFeet[botIndex] = glm::vec3(actor.x, actor.y, actor.z);
+        ++botIndex;
     }
     syncBotEntities();
+}
+
+void GameApp::dropRemotePlayer(std::uint32_t id) {
+    m_netSession.remove(id);
+    for (size_t i = 0; i < m_remotePlayers.size(); ++i) {
+        if (m_remotePlayers[i].id != id) continue;
+        // Take the body out of the scene, otherwise a departed player's figure
+        // keeps standing where they logged out.
+        const CharacterRig& rig = m_remotePlayers[i].rig;
+        const EntityId parts[] = {rig.head,   rig.torso,        rig.hips,
+                                  rig.upperArmLeft, rig.upperArmRight, rig.foreArmLeft,
+                                  rig.foreArmRight, rig.thighLeft,    rig.thighRight,
+                                  rig.shinLeft,     rig.shinRight};
+        for (EntityId part : parts) {
+            if (part != kInvalidEntity && m_scene.valid(part)) m_scene.entity(part).hasMesh = false;
+        }
+        m_remotePlayers.erase(m_remotePlayers.begin() + static_cast<long>(i));
+        return;
+    }
 }
 
 void GameApp::updateRemotePlayers(double stepSeconds) {
@@ -3016,13 +3092,120 @@ void GameApp::updateRemotePlayers(double stepSeconds) {
         glm::vec3 feet = remote.controller.feetPosition();
         m_world.resolve(&feet, remote.controller.capsule(), nullptr);
         remote.controller.teleport(feet, remote.controller.yaw(), remote.controller.pitch());
+        const glm::vec3 velocity = remote.controller.velocity();
+        remote.horizontalSpeed = std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z);
+        remote.walkPhase += remote.horizontalSpeed * step;
+    }
+    updateRemoteCombat(stepSeconds);
+}
+
+void GameApp::updateRemoteCombat(double stepSeconds) {
+    const float step = static_cast<float>(stepSeconds);
+    const bool roundLive = m_round.phase() == RoundPhase::Live;
+    for (RemotePlayer& remote : m_remotePlayers) {
+        remote.arsenal.update(step);
+        const bool pressed = remote.triggerHeld && !remote.triggerWasHeld;
+        remote.triggerWasHeld = remote.triggerHeld;
+        if (!remote.alive || !roundLive) continue;
+
+        // Every body this player can hit, described the way the host's shots
+        // describe them, so a networked player deals exactly the damage a bot at
+        // the same range would. The muzzle sits inside the shooter's own
+        // capsule, so his own body is not in the list.
+        std::vector<HitTarget> bodies;
+        bodies.reserve(m_remotePlayers.size() + m_bots.size() + 1);
+        if (m_playerAlive) {
+            bodies.push_back(HitTarget::humanoid(kPlayerHitHandle, playerRole(), true,
+                                                 m_player.feetPosition(),
+                                                 m_player.capsule().radius,
+                                                 m_player.capsule().height));
+        }
+        for (const RemotePlayer& other : m_remotePlayers) {
+            if (other.id == remote.id || !other.alive) continue;
+            bodies.push_back(HitTarget::humanoid(
+                kRemoteHitHandleBase + static_cast<int>(other.id), other.team, true,
+                other.controller.feetPosition(), other.controller.capsule().radius,
+                other.controller.capsule().height));
+        }
+        for (size_t i = 0; i < m_bots.size(); ++i) {
+            if (!m_bots[i].alive()) continue;
+            bodies.push_back(HitTarget::humanoid(static_cast<int>(i), m_bots[i].team(), true,
+                                                 m_bots[i].feetPosition(),
+                                                 m_bots[i].config().bodyRadius,
+                                                 m_bots[i].config().bodyHeight));
+        }
+
+        ShotRequest shot;
+        bool dryFire = false;
+        if (!remote.arsenal.updateTrigger(remote.triggerHeld, pressed, remote.horizontalSpeed,
+                                          &shot, &dryFire)) {
+            continue;
+        }
+
+        const glm::vec3 origin = remote.controller.eyePosition();
+        const glm::vec3 direction = viewForward(remote.yaw, remote.pitch);
+        const ShotOutcome outcome = m_combat.resolveShot(shot, origin, direction, m_world, nullptr,
+                                                         bodies, remote.team, false);
+        for (const TargetHit& hit : outcome.targetHits) {
+            if (hit.handle == kPlayerHitHandle) {
+                damagePlayer(hit.damage, origin);
+                continue;
+            }
+            if (hit.handle >= kRemoteHitHandleBase) {
+                const std::uint32_t targetId =
+                    static_cast<std::uint32_t>(hit.handle - kRemoteHitHandleBase);
+                for (RemotePlayer& other : m_remotePlayers) {
+                    if (other.id != targetId || !other.alive) continue;
+                    other.health -= hit.damage;
+                    if (other.health <= 0.0f) {
+                        other.health = 0.0f;
+                        other.alive = false;
+                        other.input = PlayerInputState();
+                        SF_INFO("Network: player %u killed player %u", remote.id, other.id);
+                    }
+                    break;
+                }
+                continue;
+            }
+            if (hit.handle < 0 || static_cast<size_t>(hit.handle) >= m_bots.size()) continue;
+            Bot& bot = m_bots[static_cast<size_t>(hit.handle)];
+            if (!bot.alive()) continue;
+            if (bot.applyDamage(hit.damage)) {
+                SF_INFO("Network: player %u killed bot %d", remote.id, hit.handle);
+                if (!bot.weaponId().empty()) {
+                    dropWeapon(bot.weaponId(), bot.feetPosition(), bot.magazineAmmo());
+                }
+            }
+        }
+        if (m_showDebugOverlay) {
+            m_lines.addLine(origin, outcome.impactPoint, glm::vec4(1.0f, 0.62f, 0.30f, 0.5f));
+        }
     }
 }
 
 void GameApp::syncRemotePlayerEntities() {
+    const float renderTime = static_cast<float>(nowSeconds()) - SnapshotBuffer::kInterpolationDelay;
     for (RemotePlayer& remote : m_remotePlayers) {
-        const glm::vec3 feet = remote.controller.feetPosition();
-        CharacterModel::pose(m_scene, remote.rig, feet, remote.controller.yaw(), remote.walkPhase,
+        glm::vec3 feet = remote.controller.feetPosition();
+        float yaw = remote.controller.yaw();
+        float pitch = remote.controller.pitch();
+        if (m_isClient) {
+            // Another machine's body is drawn between the two snapshots that
+            // bracket the render time, so it walks instead of stepping 20 times
+            // a second. With no history yet, its last known pose stands.
+            glm::vec3 sampledFeet(0.0f);
+            float sampledYaw = 0.0f;
+            float sampledPitch = 0.0f;
+            if (m_snapshots.sampleActorById(static_cast<std::uint8_t>(remote.id), renderTime,
+                                            &sampledFeet, &sampledYaw, &sampledPitch)) {
+                feet = sampledFeet;
+                yaw = sampledYaw;
+                pitch = sampledPitch;
+            }
+        }
+        remote.walkPhase += glm::length(feet - remote.lastDrawnFeet);
+        remote.lastDrawnFeet = feet;
+        CharacterModel::pose(m_scene, remote.rig, feet, yaw, remote.walkPhase,
                              remote.alive ? 0.0f : 1.0f);
     }
 }
@@ -3064,6 +3247,10 @@ void GameApp::updateNetworking(double frameDelta) {
                 remote.spawnFeet = m_nav.nearestWalkable(m_bombSites.siteB);
                 remote.controller.configure(PlayerConfig());
                 remote.controller.teleport(remote.spawnFeet, 90.0f, 0.0f);
+                remote.arsenal.reset(m_weaponDatabase);
+                remote.arsenal.equipById("rifle");
+                remote.health = 100.0f;
+                remote.alive = true;
                 char prefix[32];
                 std::snprintf(prefix, sizeof(prefix), "remote-%u", id);
                 CharacterModel::build(m_scene, m_characterMeshes, m_uniforms[1], m_uniforms[2],
@@ -3099,6 +3286,19 @@ void GameApp::updateNetworking(double frameDelta) {
                     remote.input.jump = message.jump != 0;
                     remote.input.crouch = message.crouch != 0;
                     remote.input.sprint = message.sprint != 0;
+                    remote.triggerHeld = message.firing != 0;
+                    if (message.reload != 0) remote.arsenal.startReload();
+                    if (message.switchWeapon != 0) {
+                        static const char* kSlots[] = {"pistol",  "rifle",        "smg", "shotgun",
+                                                       "sniper", "machinegun", "knife"};
+                        if (message.switchWeapon >= 1 && message.switchWeapon <= 7) {
+                            remote.arsenal.equipById(kSlots[message.switchWeapon - 1]);
+                        } else if (message.switchWeapon == 200) {
+                            remote.arsenal.cycleWeapon(1);
+                        } else if (message.switchWeapon == 199) {
+                            remote.arsenal.cycleWeapon(-1);
+                        }
+                    }
                 }
             } else if (sender != 0) {
                 SF_INFO("Network: refused input from player %u (%s)", sender, error.c_str());
@@ -3109,6 +3309,14 @@ void GameApp::updateNetworking(double frameDelta) {
             m_snapshots.push(snapshot, static_cast<float>(nowSeconds()));
             reconcileLocalPlayer(snapshot);
             applySnapshot(snapshot);
+        } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Bye) &&
+                   received >= static_cast<int>(sizeof(NetMessageHeader)) && m_isServer) {
+            for (const NetPlayerState& player : m_netSession.players()) {
+                if (player.host != fromHost || player.port != fromPort) continue;
+                SF_INFO("Network: player %u left", player.id);
+                dropRemotePlayer(player.id);
+                break;
+            }
         } else if (header->type == static_cast<std::uint8_t>(NetMessageType::Welcome) &&
                    messageLooksValid<WelcomeMessage>(buffer, received)) {
             m_localPlayerId = reinterpret_cast<const WelcomeMessage*>(buffer)->playerIndex;
@@ -3117,6 +3325,14 @@ void GameApp::updateNetworking(double frameDelta) {
     }
 
     if (m_isServer) {
+        m_netSession.tick(static_cast<float>(frameDelta));
+        // A client that went quiet loses its slot; its body goes with it.
+        for (size_t i = m_remotePlayers.size(); i-- > 0;) {
+            if (m_netSession.find(m_remotePlayers[i].id) == nullptr) {
+                SF_INFO("Network: player %u timed out", m_remotePlayers[i].id);
+                dropRemotePlayer(m_remotePlayers[i].id);
+            }
+        }
         // 20 snapshots a second is plenty at these speeds and keeps the packet
         // rate small on a LAN.
         m_snapshotTimer += static_cast<float>(frameDelta);
@@ -3135,6 +3351,16 @@ void GameApp::updateNetworking(double frameDelta) {
         input.jump = m_playerInput.jump ? 1 : 0;
         input.crouch = m_playerInput.crouch ? 1 : 0;
         input.sprint = m_playerInput.sprint ? 1 : 0;
+        input.firing = (keys.mouseDown(0) && m_cursorCaptured && m_playerAlive) ? 1 : 0;
+        input.reload = keys.keyPressed(Key::R) ? 1 : 0;
+        static const Key kSlotKeys[] = {Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4,
+                                        Key::Digit5, Key::Digit6, Key::Digit7};
+        for (int slot = 0; slot < 7; ++slot) {
+            if (keys.keyPressed(kSlotKeys[slot])) {
+                input.switchWeapon = static_cast<std::uint8_t>(slot + 1);
+            }
+        }
+        if (keys.keyPressed(Key::Q)) input.switchWeapon = 199;
         m_net.sendTo(m_connectHost, m_connectPort, &input, sizeof(input));
     }
 }
@@ -3823,7 +4049,7 @@ ShotOutcome GameApp::firePlayerShot(const ShotRequest& shot) {
     // Every body the shot can hit goes into one list, so a bot takes exactly the
     // damage a practice target at the same range would.
     std::vector<HitTarget> bodies;
-    bodies.reserve(m_bots.size());
+    bodies.reserve(m_bots.size() + m_remotePlayers.size());
     for (size_t i = 0; i < m_bots.size(); ++i) {
         if (!m_bots[i].alive()) continue;
         bodies.push_back(HitTarget::humanoid(static_cast<int>(i), m_bots[i].team(), true,
@@ -3831,10 +4057,36 @@ ShotOutcome GameApp::firePlayerShot(const ShotRequest& shot) {
                                              m_bots[i].config().bodyRadius,
                                              m_bots[i].config().bodyHeight));
     }
+    for (const RemotePlayer& remote : m_remotePlayers) {
+        if (!remote.alive) continue;
+        bodies.push_back(HitTarget::humanoid(
+            kRemoteHitHandleBase + static_cast<int>(remote.id), remote.team, true,
+            remote.controller.feetPosition(), remote.controller.capsule().radius,
+            remote.controller.capsule().height));
+    }
     const ShotOutcome outcome =
         m_combat.resolveShot(shot, muzzle, forward, m_world, &m_lines, bodies, playerRole(), true);
 
     for (const TargetHit& hit : outcome.targetHits) {
+        if (hit.handle >= kRemoteHitHandleBase) {
+            const std::uint32_t targetId = static_cast<std::uint32_t>(hit.handle - kRemoteHitHandleBase);
+            for (RemotePlayer& remote : m_remotePlayers) {
+                if (remote.id != targetId || !remote.alive) continue;
+                remote.health -= hit.damage;
+                const bool killed = remote.health <= 0.0f;
+                if (killed) {
+                    remote.health = 0.0f;
+                    remote.alive = false;
+                    remote.input = PlayerInputState();
+                    SF_INFO("Network: you killed player %u", remote.id);
+                }
+                m_combat.registerExternalHit(hit.damage, killed, "PLAYER", hit.headshot);
+                m_audio.play(killed ? SoundId::KillMarker : SoundId::HitMarker, 0.8f);
+                m_botHitTimer = 0.16f;
+                break;
+            }
+            continue;
+        }
         if (hit.handle < 0 || static_cast<size_t>(hit.handle) >= m_bots.size()) continue;
         Bot& bot = m_bots[static_cast<size_t>(hit.handle)];
         if (!bot.alive()) continue;

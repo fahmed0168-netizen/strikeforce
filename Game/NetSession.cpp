@@ -159,4 +159,60 @@ bool SnapshotBuffer::sampleActor(int actorIndex, float renderTime, glm::vec3* fe
     return true;
 }
 
+namespace {
+
+/// Index of the actor with this id in one snapshot, or -1.
+int findActorById(const SnapshotMessage& snapshot, std::uint8_t id) {
+    for (int i = 0; i < static_cast<int>(snapshot.actorCount); ++i) {
+        if (snapshot.actors[i].id == id) return i;
+    }
+    return -1;
+}
+
+/// Pose of one actor between two snapshots at `renderTime`.
+bool interpolateActor(const SnapshotSample& older, int olderIndex, const SnapshotSample& newer,
+                      int newerIndex, float renderTime, glm::vec3* feet, float* yaw,
+                      float* pitch) {
+    if (olderIndex < 0 || newerIndex < 0) return false;
+    const NetActor& a = older.snapshot.actors[olderIndex];
+    const NetActor& b = newer.snapshot.actors[newerIndex];
+    float t = 0.0f;
+    const float span = newer.time - older.time;
+    if (span > 1e-5f) t = (renderTime - older.time) / span;
+    t = std::clamp(t, 0.0f, 1.0f);
+    if (feet) {
+        *feet = glm::vec3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+    }
+    if (yaw) *yaw = a.yaw + (b.yaw - a.yaw) * t;
+    if (pitch) *pitch = a.pitch + (b.pitch - a.pitch) * t;
+    return true;
+}
+
+} // namespace
+
+bool SnapshotBuffer::sampleActorById(std::uint8_t id, float renderTime, glm::vec3* feet, float* yaw,
+                                     float* pitch) const {
+    if (m_count == 0 || m_newest < 0) return false;
+    const SnapshotSample& newest = m_samples[m_newest];
+    if (findActorById(newest.snapshot, id) < 0) return false;
+
+    const SnapshotSample* older = nullptr;
+    const SnapshotSample* newer = nullptr;
+    for (int step = 0; step < m_count; ++step) {
+        const int index = (m_newest - step + kHistory) % kHistory;
+        const SnapshotSample& sample = m_samples[index];
+        if (findActorById(sample.snapshot, id) < 0) continue;
+        if (sample.time <= renderTime) {
+            older = &sample;
+            break;
+        }
+        newer = &sample;
+    }
+    if (!older && !newer) return false;
+    if (!older) older = newer;
+    if (!newer) newer = older;
+    return interpolateActor(*older, findActorById(older->snapshot, id), *newer,
+                            findActorById(newer->snapshot, id), renderTime, feet, yaw, pitch);
+}
+
 } // namespace sf

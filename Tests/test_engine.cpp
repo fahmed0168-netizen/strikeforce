@@ -1337,6 +1337,35 @@ void testSnapshotsInterpolate() {
     CHECK(buffer.sampleActor(0, 10.0f, &feet, &yaw, &pitch));
     CHECK_NEAR(feet.x, 10.0f, 1e-3);
     CHECK(!buffer.sampleActor(4, 0.05f, &feet, &yaw, &pitch));
+
+    // A player joining reorders the list: the body must be found by its id, not
+    // by the slot it happened to sit in last time.
+    sf::SnapshotBuffer reordered;
+    reordered.reset();
+    sf::SnapshotMessage before;
+    before.actorCount = 2;
+    before.actors[0].id = 0;
+    before.actors[0].x = 1.0f;
+    before.actors[1].id = 7;
+    before.actors[1].x = 100.0f;
+    sf::SnapshotMessage after = before;
+    after.actorCount = 3;
+    after.actors[0].id = 0;
+    after.actors[0].x = 3.0f;
+    after.actors[1].id = 9;
+    after.actors[1].x = 500.0f;
+    after.actors[2].id = 7;
+    after.actors[2].x = 102.0f;
+    reordered.push(before, 0.0f);
+    reordered.push(after, 0.1f);
+    CHECK(reordered.sampleActorById(7, 0.05f, &feet, &yaw, &pitch));
+    CHECK_NEAR(feet.x, 101.0f, 1e-3);
+    CHECK(reordered.sampleActorById(0, 0.05f, &feet, &yaw, &pitch));
+    CHECK_NEAR(feet.x, 2.0f, 1e-3);
+    // A body that only exists in the newest snapshot poses at that snapshot.
+    CHECK(reordered.sampleActorById(9, 0.05f, &feet, &yaw, &pitch));
+    CHECK_NEAR(feet.x, 500.0f, 1e-3);
+    CHECK(!reordered.sampleActorById(11, 0.05f, &feet, &yaw, &pitch));
 }
 
 void testBombSitePlanWeighsWhatItKnows() {

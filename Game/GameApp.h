@@ -75,6 +75,8 @@ struct AppOptions {
     bool combatCheck = false;
     /// Headless: does the carrier pick a site, walk to it and plant there.
     bool bombSiteCheck = false;
+    /// Headless: two real clients over loopback against a real server.
+    bool netCheck = false;
     /// Screenshots one menu screen and exits: menu, settings, controls, paused.
     std::string screenshotScreen;
     /// How hard the bots play, from the command line for checks.
@@ -335,12 +337,22 @@ private:
         PlayerInputState input;
         float yaw = 0.0f;
         float pitch = 0.0f;
+        /// The server's weapon state for this player: the same Arsenal the host
+        /// uses, so ammunition, fire rate and reloads are the server's call.
+        Arsenal arsenal;
+        bool triggerHeld = false;
+        bool triggerWasHeld = false;
+        float horizontalSpeed = 0.0f;
         glm::vec3 spawnFeet{0.0f};
         int team = 1;
         float health = 100.0f;
         bool alive = true;
         CharacterRig rig;
         float walkPhase = 0.0f;
+        /// Where this body was drawn last frame, for the walk cycle.
+        glm::vec3 lastDrawnFeet{0.0f};
+        /// True once a snapshot has described this body.
+        bool inSnapshot = false;
     };
     std::vector<RemotePlayer> m_remotePlayers;
     NetSession m_netSession;
@@ -352,6 +364,10 @@ private:
     static constexpr float kReconcileSnapDistance = 1.5f;
 
     void updateRemotePlayers(double stepSeconds);
+    /// Resolves this tick's trigger pulls for every remote player against the
+    /// bodies around them, so damage is the server's to deal.
+    void updateRemoteCombat(double stepSeconds);
+    void dropRemotePlayer(std::uint32_t id);
     void reconcileLocalPlayer(const SnapshotMessage& snapshot);
     void syncRemotePlayerEntities();
     std::vector<GroundWeapon> m_groundWeapons;

@@ -39,6 +39,8 @@ struct NetActor {
     /// Player id for a human body, or 0 for a bot. The client uses it to find
     /// its own body and to tell the other players apart.
     std::uint8_t id = 0;
+    /// Rounds left in that body's magazine, as the server counts them.
+    std::uint8_t ammo = 0;
 };
 
 struct HelloMessage {
@@ -65,6 +67,15 @@ struct InputMessage {
     std::uint8_t crouch = 0;
     std::uint8_t sprint = 0;
     std::uint8_t firing = 0;
+    /// Edge-triggered actions for this tick. The server applies them to this
+    /// player's own body and weapon, never to anybody else's.
+    std::uint8_t reload = 0;
+    /// 0 none, 1..7 the buy-menu slot, 200 next weapon, 199 previous.
+    std::uint8_t switchWeapon = 0;
+    /// 1 smoke, 2 flash, 0 nothing.
+    std::uint8_t grenade = 0;
+    /// 1 = use what is in front of me: pick up, plant, defuse.
+    std::uint8_t use = 0;
 };
 
 struct SnapshotMessage {

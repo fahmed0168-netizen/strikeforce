@@ -93,6 +93,11 @@ public:
     bool sampleActor(int actorIndex, float renderTime, glm::vec3* feet, float* yaw,
                      float* pitch) const;
 
+    /// Same interpolation, but found by the body's id instead of its slot, so a
+    /// player joining or leaving cannot slide another player's pose onto it.
+    bool sampleActorById(std::uint8_t id, float renderTime, glm::vec3* feet, float* yaw,
+                         float* pitch) const;
+
     /// How far behind the newest snapshot the client should draw, in seconds.
     static constexpr float kInterpolationDelay = 0.1f;
 
