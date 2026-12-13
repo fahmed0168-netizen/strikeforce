@@ -16,9 +16,12 @@ namespace sf {
 namespace {
 
 const QualityPreset kPresets[] = {
-    {"LOW", false, 512, true, 2, false},
-    {"MEDIUM", true, 1024, true, 4, true},
-    {"HIGH", true, 2048, true, 8, true},
+    // shadows, shadow map, fog, point lights, anisotropy, render scale, particles,
+    // effects. LOW is the safe configuration for the GT 210 target: no shadow pass,
+    // two lights, no anisotropy, fewest smoke puffs, no full-screen effect wash.
+    {"LOW", false, 512, true, 2, false, 1.0f, 0, 0},
+    {"MEDIUM", true, 1024, true, 4, true, 1.0f, 1, 1},
+    {"HIGH", true, 2048, true, 8, true, 1.0f, 2, 2},
 };
 
 bool equalsIgnoreCase(const std::string& a, const std::string& b) {

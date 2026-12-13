@@ -47,6 +47,30 @@ Status: **in progress**. Target: GeForce GT 210 / GT218 on OpenGL 3.3.
   gap are computed from the window height, which was needed again when these two
   went in (the frame showed the last row sitting on the hint line before that).
 
+**Preset contents and the OpenGL 3.3 audit**
+
+Presets now set every control, not just the shadow map, so choosing one is a
+complete configuration:
+
+| preset | shadows | shadow map | lights | aniso | render scale | particles | effects |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| LOW | off | - | 2 | off | 100% | LOW | LOW |
+| MEDIUM | on | 1024 | 4 | on | 100% | MEDIUM | MEDIUM |
+| HIGH | on | 2048 | 8 | on | 100% | HIGH | HIGH |
+
+Verified by running each from a settings file: "Quality preset: HIGH (shadows on,
+fog on, point lights 8)", "MEDIUM (... 4)", "LOW (... 2)". LOW is a genuinely
+smaller configuration than before this phase: fewer smoke puffs and no full-screen
+flash wash, which is what "reduced particle quality, disabled or reduced expensive
+effects" asks for.
+
+OpenGL 3.3 audit: the context is requested as 3.3 core (with a plain 3.3 retry if
+MSAA is refused), every shader is #version 330 core, and the only post-3.0 entry
+points used are glBindVertexArray, glGenerateMipmap and glBlitFramebuffer - all
+3.0. Anisotropic filtering goes through the EXT tokens behind a capability query,
+not a 4.x sampler object. Nothing added this phase needs 4.x: the render-scale
+target is a plain FBO with a colour texture and a 24-bit depth renderbuffer.
+
 ## Measured on this machine
 
 `--benchmark-5v5` (nine bots, 60 sampled frames, 1280x720, software rasteriser):
@@ -73,6 +97,4 @@ at LOW with nine bots, and the 40.43 ms CPU frame.
 
 ## Still to do in this phase
 
-- MEDIUM and HIGH preset contents filled out to what the document asks for.
-- OpenGL 3.3 compatibility audit: nothing in the new settings may pull a 4.x
-  requirement in.
+- Package and publish 2.5.0 with the settings screen and menu frames attached.

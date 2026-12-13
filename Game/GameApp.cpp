@@ -507,6 +507,9 @@ void GameApp::adoptPreset(const QualityPreset& preset) {
     m_graphics.pointLights = preset.maxPointLights;
     m_graphics.fog = preset.fog;
     m_graphics.anisotropy = preset.anisotropy;
+    m_graphics.renderScale = preset.renderScale;
+    m_graphics.particleQuality = preset.particleQuality;
+    m_graphics.effectsQuality = preset.effectsQuality;
     applyGraphicsControls();
 }
 

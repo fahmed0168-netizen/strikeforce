@@ -26,6 +26,12 @@ struct QualityPreset {
     bool fog = true;
     int maxPointLights = 4;
     bool anisotropy = true;
+    /// Render scale, particle and effects quality belong to a preset too: LOW has
+    /// to be the safe configuration for a card with no fill rate, not just the one
+    /// with the smallest shadow map.
+    float renderScale = 1.0f;
+    int particleQuality = 1;
+    int effectsQuality = 1;
 };
 
 const QualityPreset* qualityPresetByName(const std::string& name);
