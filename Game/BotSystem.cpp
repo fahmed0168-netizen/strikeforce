@@ -30,8 +30,18 @@ namespace sf {
 // link between a bot's state and the entity that draws it.
 
 void GameApp::spawnBots(int count) {
-    const glm::vec3 allySpawns[] = {{-1.5f, 0, 26.5f}, {1.5f, 0, 26.5f}, {-3, 0, 26.5f}, {3, 0, 26.5f}};
-    const glm::vec3 defenderSpawns[] = {{0, 0, -26}, {-1.5f, 0, -26.5f}, {1.5f, 0, -26.5f}, {3, 0, -26.5f}, {-3, 0, -26.5f}};
+    // The map places ten bodies: slot 0 of each side is the player's, the rest are
+    // the bots'. The arrays are swapped with the sides so an ally always stands on
+    // the side it is fighting for.
+    const bool sidesSwapped = m_round.sidesSwapped();
+    glm::vec3 allySpawns[5];
+    glm::vec3 defenderSpawns[5];
+    for (int slot = 0; slot < 5; ++slot) {
+        const SpawnPoint& attacking = m_mapSpawns.attackerSlots[slot];
+        const SpawnPoint& defending = m_mapSpawns.defenderSlots[slot];
+        allySpawns[slot] = sidesSwapped ? defending.feetPosition : attacking.feetPosition;
+        defenderSpawns[slot] = sidesSwapped ? attacking.feetPosition : defending.feetPosition;
+    }
     const int total = std::clamp(count, 0, m_characterLineup ? kLineupCount : kMaxMatchBots);
     // At least one bot has to be an enemy, otherwise a round ends the moment it
     // starts; any bots beyond that split into allies and enemies. The line-up
@@ -92,8 +102,8 @@ void GameApp::spawnBots(int count) {
             m_lineupMotions.push_back(kLineupMotions[index % kLineupMotionCount]);
         } else {
             const int slot = i < allies ? i : i - allies;
-            spot = attacker ? (swapped && slot == 4 ? m_spawnPoint.feetPosition : allySpawns[slot])
-                            : (swapped ? defenderSpawns[slot + 1] : defenderSpawns[slot]);
+            spot = attacker ? allySpawns[std::min(slot + 1, 4)]
+                            : defenderSpawns[swapped ? std::min(slot + 1, 4) : std::min(slot, 4)];
             yaw = attacker ? m_spawnPoint.yawDegrees : 90.0f;
         }
         bot.spawn(spot, yaw);
