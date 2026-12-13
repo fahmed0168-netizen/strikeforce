@@ -80,7 +80,14 @@ Result: the player walks the Yard Catwalk route for the first time (11.89 s, all
 nine waypoints) and bots reach the Yard catwalk deck at 2.40 m in 8.1 s from
 either spawn. Yard's bot route check is six of six.
 
-Foundry's walkway is still not reachable by a bot, though the map itself is
+Correction to an earlier line in this file: Foundry's walkway is not reachable by
+the player either. The `Foundry-walkway` walk route climbs the first few treads
+and then stops at (31.0, 13.9) with the same behaviour, so the stair is climbed
+part way and then refused, on a rise of the same 0.22 m as the treads below it.
+That is a step-up that stops firing part way up a flight, not a bot steering
+problem, and it is the live defect to chase.
+
+Foundry's walkway is also not reachable by a bot, though the map itself is
 sound: nothing occupies (29.9, 15.65), the only geometry there is the west face
 of the stair's bottom tread, and a body sliding along it has a clear run north.
 The bot stops there for the whole 30 s, which reads as its own stuck handling
