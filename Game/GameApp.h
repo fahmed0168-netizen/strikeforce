@@ -250,6 +250,8 @@ private:
     bool playerAtBombSite() const;
     bool playerAtBomb() const;
     void placeBombVisual(bool visible);
+    /// Points around the planted bomb an attacker can hold and still see it.
+    const std::vector<glm::vec3>& postPlantHolds();
     bool captureScreenshot(const std::string& name);
     /// Points this client's camera at the nearest other player's body.
     void watchNearestPlayer();
@@ -314,6 +316,14 @@ private:
     int m_bombCarrier = -2;
     /// The connected player carrying the bomb, 0 when nobody connected is.
     int m_bombPlayerCarrier = 0;
+    /// Points around a planted bomb that can see it, best cover first.
+    std::vector<glm::vec3> m_postPlantHolds;
+    bool m_postPlantHoldsReady = false;
+    /// Post-plant: when the bomb went down, how long the first defender took to
+    /// reach it, and whether that moment has been logged.
+    float m_postPlantClock = -1.0f;
+    float m_firstDefenderAtBomb = -1.0f;
+    bool m_postPlantLogged = false;
     /// How far off the site a defender holds the approach, in metres.
     static constexpr float kDefenderHoldDistance = 9.0f;
     /// How far along its line a thrown grenade actually lands, as a fraction of

@@ -2816,6 +2816,56 @@ bool GameApp::playerAtBomb() const {
            m_world.lineOfSight(m_player.eyePosition(), m_bombPosition + glm::vec3(0,.12f,0));
 }
 
+const std::vector<glm::vec3>& GameApp::postPlantHolds() {
+    // Worked out once per plant: a ring of points around the bomb that can see it,
+    // ordered by how much cover they have from the defenders' side. A defuser has
+    // to be visible to be shot, and the man watching him should not be standing in
+    // the open doing it.
+    if (m_postPlantHoldsReady) return m_postPlantHolds;
+    m_postPlantHolds.clear();
+    m_postPlantHoldsReady = true;
+    glm::vec3 approach = m_spawnPoint.feetPosition - m_bombPosition;
+    approach.y = 0.0f;
+    if (glm::length(approach) < 1.0f) approach = glm::vec3(1.0f, 0.0f, 0.0f);
+    approach = glm::normalize(approach);
+    const glm::vec3 bombEye = m_bombPosition + glm::vec3(0.0f, 0.12f, 0.0f);
+    const float eyeHeight = m_player.eyePosition().y - m_player.feetPosition().y;
+    struct Candidate {
+        glm::vec3 point;
+        int cover;
+        float distance;
+    };
+    std::vector<Candidate> candidates;
+    for (int step = 0; step < 16; ++step) {
+        const float angle = static_cast<float>(step) * 6.2831853f / 16.0f;
+        const glm::vec3 dir(std::cos(angle), 0.0f, std::sin(angle));
+        for (float radius : {8.0f, 11.0f}) {
+            const glm::vec3 point = m_nav.nearestWalkable(m_bombPosition + dir * radius);
+            const float distance = glm::length(point - m_bombPosition);
+            if (distance < 6.0f || distance > 13.0f) continue;
+            const glm::vec3 eye = point + glm::vec3(0.0f, eyeHeight, 0.0f);
+            if (!m_world.lineOfSight(eye, bombEye)) continue;
+            // Cover from the defenders' side: something between the point and the
+            // direction they come from.
+            const bool blocked = !m_world.lineOfSight(eye, eye + approach * 14.0f);
+            candidates.push_back({point, blocked ? 1 : 0, distance});
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
+        if (a.cover != b.cover) return a.cover > b.cover;
+        return a.distance < b.distance;
+    });
+    for (const Candidate& candidate : candidates) {
+        bool tooClose = false;
+        for (const glm::vec3& taken : m_postPlantHolds) {
+            if (glm::length(taken - candidate.point) < 4.0f) tooClose = true;
+        }
+        if (!tooClose) m_postPlantHolds.push_back(candidate.point);
+    }
+    SF_INFO("POSTPLANT_HOLDS %zu points around the bomb", m_postPlantHolds.size());
+    return m_postPlantHolds;
+}
+
 void GameApp::placeBombVisual(bool visible) {
     if (m_bombEntity == kInvalidEntity) return;
     Entity& bomb = m_scene.entity(m_bombEntity);
@@ -2868,6 +2918,11 @@ void GameApp::beginRoundSpawns() {
     m_flashPeak = 0.0f;
     m_bombCarrier = swapped ? (static_cast<std::size_t>(m_allyCount) < m_bots.size() ? m_allyCount : -2) : -1;
     m_attackArrivals.assign(m_bots.size(), -1.0f);
+    m_postPlantClock = -1.0f;
+    m_firstDefenderAtBomb = -1.0f;
+    m_postPlantLogged = false;
+    m_postPlantHoldsReady = false;
+    m_postPlantHolds.clear();
     m_firstArrivalLogged = false;
     m_dropper = -2;
     m_pickupCooldown = 0;
@@ -2965,6 +3020,56 @@ void GameApp::updateRound(float stepSeconds) {
             }
         }
         if (m_round.bomb() != BombState::Planted) updateBombPlan(stepSeconds);
+        // Post-plant: what the attacking side does once the bomb is down decides
+        // whether the round is held. Measured at the moment the first defender
+        // reaches the bomb, which is the decision point, not at the round end.
+        if (m_round.bomb() == BombState::Planted && !m_postPlantLogged) {
+            const float roundClock =
+                static_cast<float>(m_round.config().roundSeconds - m_round.timeRemaining());
+            if (m_postPlantClock < 0.0f) m_postPlantClock = roundClock;
+            if (m_firstDefenderAtBomb < 0.0f) {
+                float nearestDefender = 1.0e9f;
+                for (const Bot& other : m_bots) {
+                    if (!other.alive() || other.team() != RoundManager::kDefendingTeam) continue;
+                    nearestDefender =
+                        std::min(nearestDefender,
+                                 glm::length(other.feetPosition() - m_bombPosition));
+                }
+                if (nearestDefender <= 3.5f) {
+                    m_firstDefenderAtBomb = roundClock - m_postPlantClock;
+                    SF_INFO("POSTPLANT_ARRIVE after=%.1fs nearest_defender=%.1f bomb=%.1f,%.1f,%.1f",
+                            static_cast<double>(m_firstDefenderAtBomb),
+                            static_cast<double>(nearestDefender), m_bombPosition.x,
+                            m_bombPosition.y, m_bombPosition.z);
+                }
+            }
+            if (m_firstDefenderAtBomb >= 0.0f) {
+                int alive = 0;
+                int onBomb = 0;
+                int covering = 0;
+                float nearest = 1.0e9f;
+                float total = 0.0f;
+                for (const Bot& other : m_bots) {
+                    if (!other.alive() || other.team() != RoundManager::kAttackingTeam) continue;
+                    ++alive;
+                    const float distance = glm::length(other.feetPosition() - m_bombPosition);
+                    nearest = std::min(nearest, distance);
+                    total += distance;
+                    if (distance <= 3.0f) {
+                        ++onBomb;
+                    } else if (distance <= 20.0f &&
+                               m_world.lineOfSight(other.eyePosition(),
+                                                   m_bombPosition + glm::vec3(0.0f, 0.12f, 0.0f))) {
+                        ++covering;
+                    }
+                }
+                SF_INFO("POSTPLANT alive=%d on_bomb=%d covering=%d nearest=%.1f mean=%.1f "
+                        "defender_at_bomb=%.1fs",
+                        alive, onBomb, covering, alive ? nearest : 0.0f,
+                        alive ? total / static_cast<float>(alive) : 0.0f, m_firstDefenderAtBomb);
+                m_postPlantLogged = true;
+            }
+        }
         {
             // Entry timing and togetherness: when each attacker first reached the
             // site, and how many of the side were there when the first one was.
@@ -3007,7 +3112,18 @@ void GameApp::updateRound(float stepSeconds) {
             bot.setObjectiveIsUrgent((carrier && bombState == BombState::Carried) ||
                                      (attacker && bombState == BombState::Dropped) ||
                                      (!attacker && bombState == BombState::Planted));
-            if ((attacker && m_round.bomb() == BombState::Dropped) ||
+            if (attacker && m_round.bomb() == BombState::Planted) {
+                // Hold the bomb, do not stand on it. Each attacker takes a point
+                // 7-12 m off it with a line to it, so a defuser can be shot, and
+                // prefers one with something between it and the way the defenders
+                // come from.
+                const std::vector<glm::vec3>& holds = postPlantHolds();
+                if (!holds.empty()) {
+                    bot.goToObjective(holds[i % holds.size()]);
+                } else {
+                    bot.goToObjective(m_bombPosition);
+                }
+            } else if ((attacker && m_round.bomb() == BombState::Dropped) ||
                 (!attacker && m_round.bomb() == BombState::Planted)) bot.goToObjective(m_bombPosition);
             else if (attacker) {
                 // The carrier goes to the site the plan picked, and the rest of

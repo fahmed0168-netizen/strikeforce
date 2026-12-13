@@ -148,6 +148,27 @@ approach gives the attack its plant rate back and the defenders their defuses.
   reported near gets two of every three, and with no contact at all the side splits
   evenly instead of guessing.
 
+**Holding the bomb after the plant**
+
+- Attackers used to walk to the bomb once it was down, which put one of them
+  standing on it on average and left almost nobody able to see it. They now take
+  hold points on a ring around the bomb: walkable, 6-13 m off it, with a line of
+  sight to it, ordered so that points with something between them and the
+  defenders' approach come first, and spread at least 4 m apart.
+- New `POSTPLANT` line logs, at the moment the first defender reaches the bomb,
+  how many attackers are alive, how many are standing on the bomb, how many are
+  within 20 m with a line to it, the nearest and mean distance, and how long the
+  first defender took to get there.
+
+| build | rounds | planted | wins | defused | elim | on bomb | covering | nearest | mean |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| attackers walk to the bomb | 62 | 56 (90%) | 21 | 36 | 24 | 1.00 | 0.42 | 3.85 m | 7.41 m |
+| attackers hold the ring | 58 | 54 (93%) | 26 | 29 | 27 | 0.19 | 0.95 | 5.25 m | 9.87 m |
+
+That is the post-plant problem in numbers: 56 plants and 35 of them defused, with
+one attacker standing on the bomb and fewer than one able to see it. Taking the
+ring costs seven defuses and returns five attacker wins.
+
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
 133, bot accuracy 3.6% -> 2.2%, and the round now ends by elimination instead of a
