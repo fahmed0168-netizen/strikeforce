@@ -1042,11 +1042,52 @@ SpawnPoint buildFoundryMap(Scene& scene, GpuResources& resources, CollisionWorld
                false, "walkway-leg");
     }
 
+    // The furnace block is eighteen metres of flat wall on each face, and from
+    // the spawn it read as one orange slab. Buttresses break it into bays, a
+    // plinth and a lintel give it a base and a top, and a pipe run with drops
+    // gives the eye something at eye height. All boxes, all in the same batch.
+    for (int face = 0; face < 4; ++face) {
+        const bool alongX = face < 2;
+        const float sign = (face % 2 == 0) ? 1.0f : -1.0f;
+        for (int bay = 0; bay < 6; ++bay) {
+            const float along = -7.5f + 3.0f * static_cast<float>(bay);
+            const glm::vec3 position = alongX ? glm::vec3(along, 2.7f, sign * 7.25f)
+                                              : glm::vec3(sign * 9.25f, 2.7f, along * 0.78f);
+            addBox(scene, world, meshes, steelId, position,
+                   alongX ? glm::vec3(0.45f, 5.4f, 0.5f) : glm::vec3(0.5f, 5.4f, 0.45f), 0.0f,
+                   false, "furnace-buttress");
+        }
+        const glm::vec3 plinth = alongX ? glm::vec3(0.0f, 0.22f, sign * 7.35f)
+                                        : glm::vec3(sign * 9.35f, 0.22f, 0.0f);
+        addBox(scene, world, meshes, concreteId, plinth,
+               alongX ? glm::vec3(18.8f, 0.45f, 0.7f) : glm::vec3(0.7f, 0.45f, 14.8f), 0.0f,
+               false, "furnace-plinth");
+        const glm::vec3 lintel = alongX ? glm::vec3(0.0f, 4.55f, sign * 7.3f)
+                                        : glm::vec3(sign * 9.3f, 4.55f, 0.0f);
+        addBox(scene, world, meshes, steelId, lintel,
+               alongX ? glm::vec3(18.8f, 0.5f, 0.6f) : glm::vec3(0.6f, 0.5f, 14.8f), 0.0f,
+               false, "furnace-lintel");
+    }
+    // Pipe run along the south face with three drops to the floor.
+    addBox(scene, world, meshes, steelId, glm::vec3(0.0f, 3.2f, 7.55f),
+           glm::vec3(16.0f, 0.26f, 0.26f), 0.0f, false, "furnace-pipe");
+    for (int drop = -1; drop <= 1; ++drop) {
+        addBox(scene, world, meshes, steelId,
+               glm::vec3(static_cast<float>(drop) * 6.0f, 1.6f, 7.55f),
+               glm::vec3(0.2f, 3.2f, 0.2f), 0.0f, false, "furnace-pipe-drop");
+    }
+
     // Overhead dressing, clear of the walkable ground and of the walkway.
-    addDecor(scene, meshes, steelId, {0.0f, 5.5f, 0.0f}, {18.0f, 0.26f, 14.0f}, 0.0f, false, "furnace-roof");
+    // A roof seen from underneath is a black band when it is bare steel. Concrete
+    // catches the lamps, and beams under it give the ceiling structure.
+    addDecor(scene, meshes, concreteId, {0.0f, 5.5f, 0.0f}, {18.0f, 0.26f, 14.0f}, 0.0f, false, "furnace-roof");
+    for (int beam = -1; beam <= 1; ++beam) {
+        addDecor(scene, meshes, steelId, {0.0f, 5.2f, static_cast<float>(beam) * 3.6f},
+                 {18.0f, 0.3f, 0.4f}, 0.0f, false, "furnace-beam");
+    }
     addDecor(scene, meshes, rustId, {0.0f, 4.9f, 0.0f}, {6.0f, 0.5f, 4.0f}, 0.0f, false, "furnace-stack");
     addDecor(scene, meshes, concreteId, {17.0f, 5.5f, 0.0f}, {14.0f, 0.24f, 12.0f}, 0.0f, false, "casting-roof");
-    addDecor(scene, meshes, steelId, {-17.0f, 5.5f, 0.0f}, {14.0f, 0.24f, 12.0f}, 0.0f, false, "loading-roof");
+    addDecor(scene, meshes, concreteId, {-17.0f, 5.5f, 0.0f}, {14.0f, 0.24f, 12.0f}, 0.0f, false, "loading-roof");
     addDecor(scene, meshes, materials.lamp, {0.0f, 5.2f, 0.0f}, {2.4f, 0.06f, 0.18f}, 0.0f, false, "furnace-fixture");
 
     addLampPost(scene, world, meshes, materials, glm::vec3(-27.0f, 0.0f, 0.0f));
