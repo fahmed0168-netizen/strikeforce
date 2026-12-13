@@ -22,6 +22,7 @@
 #include "Game/CombatSystem.h"
 #include "Game/BotLoadout.h"
 #include "Game/BombPlan.h"
+#include "Game/NetSession.h"
 #include "Game/Economy.h"
 #include "Game/Round.h"
 #include "Game/BuyMenu.h"
@@ -1242,6 +1243,102 @@ void testCombatWallBlocksShots() {
 // sound it makes and the gun it drops - comes from that one definition.
 // Phase 3 of the master spec: the carrier picks a site on the evidence instead of
 // walking to A whatever the map looks like.
+// Phase 4 of the master spec: the server owns the players. A packet from one
+// client can only ever move that client's own body, a stale or malformed packet
+// moves nothing, and a silent client is dropped.
+void testNetSessionKeepsPlayersIndependent() {
+    sf::NetSession session;
+    session.reset();
+    const std::uint32_t first = session.accept("10.0.0.1", 40000, 0, glm::vec3(0.0f, 0.0f, 0.0f));
+    const std::uint32_t second = session.accept("10.0.0.2", 40001, 1, glm::vec3(2.0f, 0.0f, 0.0f));
+    CHECK(first != 0);
+    CHECK(second != 0);
+    CHECK(first != second);
+    CHECK(session.playerCount() == 2);
+
+    sf::InputMessage input;
+    input.sequence = 1;
+    input.yaw = 90.0f;
+    input.pitch = -10.0f;
+    std::string error;
+    CHECK(session.receiveInput(first, input, &error));
+    const sf::NetPlayerState* one = session.find(first);
+    const sf::NetPlayerState* two = session.find(second);
+    CHECK(one != nullptr && two != nullptr);
+    if (one && two) {
+        CHECK_NEAR(one->yaw, 90.0f, 1e-4);
+        CHECK_NEAR(two->yaw, 0.0f, 1e-4);
+        CHECK(one->acknowledgedSequence == 1);
+        CHECK(two->acknowledgedSequence == 0);
+    }
+
+    const float yawBefore = one ? one->yaw : 0.0f;
+    sf::InputMessage stale = input;
+    stale.yaw = 45.0f;
+    CHECK(!session.receiveInput(first, stale, &error));
+    CHECK(error == "stale sequence");
+    CHECK_NEAR(session.find(first)->yaw, yawBefore, 1e-4);
+
+    sf::InputMessage unknown = input;
+    unknown.sequence = 9;
+    CHECK(!session.receiveInput(999, unknown, &error));
+
+    sf::InputMessage nan = input;
+    nan.sequence = 2;
+    nan.yaw = std::nanf("");
+    CHECK(!session.receiveInput(first, nan, &error));
+    sf::InputMessage far = input;
+    far.sequence = 3;
+    far.pitch = 400.0f;
+    CHECK(!session.receiveInput(first, far, &error));
+    sf::InputMessage dash = input;
+    dash.sequence = 4;
+    dash.moveZ = 25.0f;
+    CHECK(!session.receiveInput(first, dash, &error));
+    CHECK(session.find(first)->acknowledgedSequence == 1);
+
+    session.tick(sf::NetSession::kTimeoutSeconds * 0.5f);
+    sf::InputMessage keepAlive = input;
+    keepAlive.sequence = 2;
+    CHECK(session.receiveInput(first, keepAlive, &error));
+    session.tick(sf::NetSession::kTimeoutSeconds * 0.5f);
+    CHECK(session.find(first) != nullptr);
+    CHECK(session.find(second) == nullptr);
+    CHECK(session.playerCount() == 1);
+
+    sf::NetSession full;
+    full.reset();
+    for (int i = 0; i < sf::NetSession::kMaxPlayers; ++i) {
+        CHECK(full.accept("h", 1, 0, glm::vec3(0.0f)) != 0);
+    }
+    CHECK(full.accept("h", 1, 0, glm::vec3(0.0f)) == 0);
+    CHECK(full.playerCount() == sf::NetSession::kMaxPlayers);
+}
+
+void testSnapshotsInterpolate() {
+    sf::SnapshotBuffer buffer;
+    buffer.reset();
+    sf::SnapshotMessage first;
+    first.actorCount = 1;
+    first.actors[0].x = 0.0f;
+    first.actors[0].yaw = 0.0f;
+    sf::SnapshotMessage second = first;
+    second.actors[0].x = 10.0f;
+    second.actors[0].yaw = 90.0f;
+    buffer.push(first, 0.0f);
+    buffer.push(second, 0.1f);
+
+    glm::vec3 feet(0.0f);
+    float yaw = 0.0f;
+    float pitch = 0.0f;
+    CHECK(buffer.sampleActor(0, 0.05f, &feet, &yaw, &pitch));
+    CHECK_NEAR(feet.x, 5.0f, 1e-3);
+    CHECK_NEAR(yaw, 45.0f, 1e-3);
+    CHECK(buffer.sampleActor(0, 10.0f, &feet, &yaw, &pitch));
+    CHECK_NEAR(feet.x, 10.0f, 1e-3);
+    CHECK(!buffer.sampleActor(4, 0.05f, &feet, &yaw, &pitch));
+}
+
 void testBombSitePlanWeighsWhatItKnows() {
     sf::SiteReport a;
     a.position = glm::vec3(10.0f, 0.0f, 0.0f);
@@ -2256,6 +2353,8 @@ int main() {
     testBotCannotSeeThroughSmokeAndGoesBlind();
     testCombatHitscan();
     testCombatWallBlocksShots();
+    testNetSessionKeepsPlayersIndependent();
+    testSnapshotsInterpolate();
     testBombSitePlanWeighsWhatItKnows();
     testBotFiresItsOwnWeapon();
     testBotLoadoutFollowsMoneyAndLevel();

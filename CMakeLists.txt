@@ -87,6 +87,7 @@ set(SF_ENGINE_SOURCES
     Game/Bot.cpp
     Game/BotLoadout.cpp
     Game/BombPlan.cpp
+    Game/NetSession.cpp
     Game/Difficulty.cpp
     Game/CharacterModel.cpp
     Game/WeaponModels.cpp
