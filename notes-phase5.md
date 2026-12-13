@@ -209,6 +209,25 @@ ring costs seven defuses and returns five attacker wins.
   and 53% of rounds against 48.5%, defuses down eleven. It fires about once a round
   (142 times in 122 rounds) and 42 of 122 rounds had none.
 
+**Sequential entry: built, measured twice, reverted**
+
+Half the side went at the site directly and the other half staged 14 m wide and
+6 m back, pushing once a direct attacker was within 15 m of the site. The carrier
+always went direct, because the bomb is the reason the side walks.
+
+| version | rounds | planted | wins | defused | elim |
+| --- | --- | --- | --- | --- | --- |
+| no split (baseline) | 122 | 116 (95%) | 65 | 52 | 64 |
+| pair direct, pair staged wide, push at 15 m | 124 | 118 (95%) | 60 | 62 | 54 |
+| same, staged 12 m wide 3 m back, push at 22 m | 117 | 113 (97%) | 52 | 62 | 47 |
+
+Both are worse than no split at all: five fewer attacker wins in the first and
+thirteen fewer in the second, with defuses up by ten. Holding an element back
+takes half the pressure off the site for as long as it waits, and the defenders
+were already winning the site fight. The next thing to try is not a held element
+but two elements moving at once on different bearings, timed a few seconds apart,
+so the second threat arrives while the first is still alive. Not built.
+
 **Balance note.** Bots smoking when they are losing a trade is new behaviour in a
 match. In the 60 s REGULAR match: bot shots 140 -> 184, damage to the player 122 ->
 133, bot accuracy 3.6% -> 2.2%, and the round now ends by elimination instead of a
