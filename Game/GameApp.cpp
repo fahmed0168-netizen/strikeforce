@@ -379,7 +379,7 @@ void GameApp::startMatch() {
 int GameApp::menuItemCount() const {
     switch (m_screen) {
         case Screen::MainMenu: return 4;
-        case Screen::Settings: return 16;
+        case Screen::Settings: return 18;
         case Screen::Controls: return 1;
         case Screen::Paused: return 4;
         case Screen::MatchOver: return 2;
@@ -414,6 +414,8 @@ std::string GameApp::menuLabel(int index) const {
                 case 12: return "Render distance";
                 case 13: return "MSAA (restart)";
                 case 14: return "Render scale";
+                case 15: return "Particle quality";
+                case 16: return "Effects quality";
                 default: return "BACK";
             }
         case Screen::Controls: return "BACK";
@@ -465,6 +467,12 @@ std::string GameApp::menuValue(int index) const {
         case 14:
             std::snprintf(buffer, sizeof(buffer), "%.0f%%", m_graphics.renderScale * 100.0f);
             return buffer;
+        case 15:
+            return m_graphics.particleQuality == 0 ? "LOW"
+                   : m_graphics.particleQuality == 1 ? "MEDIUM" : "HIGH";
+        case 16:
+            return m_graphics.effectsQuality == 0 ? "LOW"
+                   : m_graphics.effectsQuality == 1 ? "MEDIUM" : "HIGH";
         default: return std::string();
     }
 }
@@ -599,6 +607,14 @@ void GameApp::adjustMenuItem(int index, int direction) {
             applyGraphicsControls();
             break;
         }
+        case 15:
+            m_graphics.particleQuality = (m_graphics.particleQuality + direction + 3) % 3;
+            m_presetName = "CUSTOM";
+            break;
+        case 16:
+            m_graphics.effectsQuality = (m_graphics.effectsQuality + direction + 3) % 3;
+            m_presetName = "CUSTOM";
+            break;
         case 14: {
             static const float scales[3] = {0.5f, 0.75f, 1.0f};
             int current = 2;
@@ -1076,16 +1092,18 @@ void GameApp::drawMenu() {
     // settings list outgrew a 720p screen when the individual graphics controls
     // were added, and rows past the fold would be unreachable.
     float rowHeightBase = theme.px(44.0f);
+    float rowGapBase = rowGap;
     {
-        const float available = std::max(theme.px(200.0f), h - top - theme.px(104.0f));
-        const float needed = static_cast<float>(count) * (rowHeightBase + rowGap);
-        if (needed > available && count > 0) {
-            rowHeightBase = std::max(theme.px(26.0f),
-                                     (available - static_cast<float>(count) * rowGap) /
+        const float available = std::max(theme.px(200.0f), h - top - theme.px(96.0f));
+        if (static_cast<float>(count) * (rowHeightBase + rowGapBase) > available && count > 0) {
+            rowGapBase = theme.px(2.0f);
+            rowHeightBase = std::max(theme.px(22.0f),
+                                     (available - static_cast<float>(count) * rowGapBase) /
                                          static_cast<float>(count));
         }
     }
-    const float listHeight = theme.px(28.0f) + static_cast<float>(count) * (rowHeightBase + rowGap);
+    const float listHeight =
+        theme.px(28.0f) + static_cast<float>(count) * (rowHeightBase + rowGapBase);
     // The context panel is never shorter than its own content.
     const float sideHeight = std::max(listHeight, theme.px(m_screen == Screen::MatchOver ? 210.0f : 420.0f));
     uiPanel(m_overlay, theme, margin, top, listWidth, listHeight);
@@ -1097,7 +1115,7 @@ void GameApp::drawMenu() {
                                       listWidth - theme.px(16.0f), menuLabel(i), menuValue(i), state,
                                       rowHeightBase);
         m_menuHits.push_back({margin + theme.px(8.0f), y, listWidth - theme.px(16.0f), rowHeight, i});
-        y += rowHeight + rowGap;
+        y += rowHeight + rowGapBase;
     }
 
     // Context panel: what the highlighted row means, or what the match looks like.
@@ -1534,7 +1552,12 @@ void GameApp::drawSmoke() {
     m_smoke.beginFrame();
     // Each cloud is a stack of puffs on a fixed spiral, so it reads as a volume
     // with a lit side and a soft edge instead of one flat card.
-    constexpr int kPuffsPerCloud = 40;
+    // Particle quality scales how many puffs a cloud is built from. The puff count
+    // is the whole cost of a smoke cloud, so this is the knob that matters on a
+    // card with no fill rate to spare.
+    const int kPuffsPerCloud = m_graphics.particleQuality == 0   ? 14
+                              : m_graphics.particleQuality == 1 ? 40
+                                                                : 64;
     // A cheap deterministic hash, so a cloud's shape is irregular but the same
     // every time it is drawn.
     const auto hash01 = [](int index, int salt) {
@@ -1572,7 +1595,9 @@ void GameApp::drawSmoke() {
         }
         // Billows over the top, so the cloud's outline is lumpy rather than the
         // flat lid a sphere of puffs gives on its own.
-        for (int billow = 0; billow < 10; ++billow) {
+        const int billows =
+            m_graphics.particleQuality == 0 ? 4 : m_graphics.particleQuality == 1 ? 10 : 16;
+        for (int billow = 0; billow < billows; ++billow) {
             const float angle = static_cast<float>(billow) * 2.39996f;
             const float height = 0.35f + 0.75f * hash01(billow, 7);
             const float ring = std::sqrt(std::max(0.0f, 1.0f - height * height));
@@ -1998,8 +2023,13 @@ void GameApp::buildOverlay() {
         // the enemy through is a squint, not a blind. The world only ghosts back
         // in once the burn has dropped below three quarters.
         const float wash = strength > 0.75f ? 1.0f : (strength / 0.75f) * (strength / 0.75f);
-        m_overlay.drawRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height),
-                           glm::vec4(1.0f, 0.99f, 0.96f, wash));
+        // Effects quality LOW drops the full-screen wash: a blind still works
+        // through the bots' own sight and the sound, and a full-screen overlay is
+        // the most expensive thing the HUD does on a card with no fill rate.
+        if (m_graphics.effectsQuality > 0) {
+            m_overlay.drawRect(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height),
+                               glm::vec4(1.0f, 0.99f, 0.96f, wash));
+        }
     }
 
     if (!m_showDebugOverlay) {
@@ -2191,7 +2221,7 @@ void GameApp::drawFrame() {
             }
         }
 
-        if (m_muzzleFlash > 0.0f && weaponId != "knife") {
+        if (m_muzzleFlash > 0.0f && weaponId != "knife" && m_graphics.effectsQuality > 0) {
             const float muzzleZ = held != nullptr ? held->geometry.muzzleZ * 0.82f : -0.55f;
             glm::mat4 flash(1.0f);
             const glm::vec3 muzzle = gripOrigin ? glm::vec3(model * glm::vec4(held->muzzle + glm::vec3(0, 0, -.018f), 1))
@@ -2448,6 +2478,10 @@ void GameApp::loadSettings() {
             m_graphics.fog = value == "on" || value == "1" || value == "true";
         } else if (key == "aniso") {
             m_graphics.anisotropy = value == "on" || value == "1" || value == "true";
+        } else if (key == "particles") {
+            m_graphics.particleQuality = std::clamp(std::atoi(value.c_str()), 0, 2);
+        } else if (key == "effects") {
+            m_graphics.effectsQuality = std::clamp(std::atoi(value.c_str()), 0, 2);
         } else if (key == "renderscale") {
             m_graphics.renderScale =
                 clampf(static_cast<float>(std::atof(value.c_str())), 0.5f, 1.0f);
@@ -2466,13 +2500,14 @@ void GameApp::saveSettings() const {
     std::snprintf(buffer, sizeof(buffer),
                   "sensitivity %.3f\nfov %.0f\nvolume %.2f\npreset %s\nmsaa %d\ndebug %s\n"
                   "difficulty %s\nshadows %s\nshadowmap %d\nlights %d\nfog %s\naniso %s\n"
-                  "distance %.0f\nrenderscale %.2f\n",
+                  "distance %.0f\nrenderscale %.2f\nparticles %d\neffects %d\n",
                   m_sensitivity, m_fieldOfView, m_volume, m_presetName.c_str(), m_options.msaa,
                   m_showDebugOverlay ? "on" : "off", difficultyKey(m_difficulty),
                   m_graphics.shadows ? "on" : "off", m_graphics.shadowMapSize,
                   m_graphics.pointLights, m_graphics.fog ? "on" : "off",
                   m_graphics.anisotropy ? "on" : "off", m_graphics.renderDistance,
-                  m_graphics.renderScale);
+                  m_graphics.renderScale, m_graphics.particleQuality,
+                  m_graphics.effectsQuality);
     if (!fsutil::writeTextFile(m_settingsPath, buffer)) {
         SF_WARN("Could not write the settings file %s", m_settingsPath.c_str());
     }

@@ -33,6 +33,20 @@ Status: **in progress**. Target: GeForce GT 210 / GT218 on OpenGL 3.3.
   CPU-bound at LOW, and render scale only shortens the GPU side. It is there for a
   fill-rate-bound card, for MEDIUM and HIGH, and for anyone on a bigger window.
 
+**Particle and effects quality**
+
+- Particle quality sets how many puffs a smoke cloud is built from (14 / 40 / 64)
+  and how many billows sit over its top (4 / 10 / 16). The puff count is the whole
+  cost of a cloud, so this is the knob that matters on a card with no fill rate.
+- Effects quality LOW drops the full-screen flash wash and the muzzle-flash view
+  model flash. A blind still works at LOW - it blinds the bots through their own
+  sight and it still bangs - but the most expensive thing the HUD does per frame is
+  skipped.
+- Both are settings rows, persisted in strikeforce.cfg and applied at launch. The
+  settings list is now eighteen rows and still fits a 720p window: row height and
+  gap are computed from the window height, which was needed again when these two
+  went in (the frame showed the last row sitting on the hint line before that).
+
 ## Measured on this machine
 
 `--benchmark-5v5` (nine bots, 60 sampled frames, 1280x720, software rasteriser):
@@ -59,8 +73,6 @@ at LOW with nine bots, and the 40.43 ms CPU frame.
 
 ## Still to do in this phase
 
-- Particle quality and effects quality: the smoke puffs and the flash tint are the
-  only effects and neither has a quality knob yet.
 - MEDIUM and HIGH preset contents filled out to what the document asks for.
 - OpenGL 3.3 compatibility audit: nothing in the new settings may pull a 4.x
   requirement in.

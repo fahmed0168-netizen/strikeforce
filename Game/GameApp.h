@@ -189,6 +189,8 @@ private:
         bool anisotropy = false;
         float renderDistance = 400.0f;
         float renderScale = 1.0f;
+        int particleQuality = 1;   // 0 low, 1 medium, 2 high
+        int effectsQuality = 1;    // 0 low, 1 medium, 2 high
     };
     GraphicsControls m_graphics;
     /// The preset the controls were last taken from, so the menu can name it.
