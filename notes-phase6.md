@@ -47,8 +47,6 @@ at LOW with nine bots, and the 40.43 ms CPU frame.
 
 ## Still to do in this phase
 
-- Render-resolution scaling: needs an offscreen target and a blit, which the
-  renderer does not have yet.
 - Particle quality and effects quality: the smoke puffs and the flash tint are the
   only effects and neither has a quality knob yet.
 - MEDIUM and HIGH preset contents filled out to what the document asks for.
